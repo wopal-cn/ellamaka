@@ -30,10 +30,8 @@ describe("planLayer layer x package mapping", () => {
     ])
   })
 
-  test("e2e + ellamaka-desktop maps to test:e2e", () => {
-    expect(planLayer("e2e", "ellamaka-desktop")).toEqual([
-      { pkg: "ellamaka-desktop", command: ["bun", "run", "test:e2e"] },
-    ])
+  test("e2e + ellamaka-desktop throws (no e2e layer)", () => {
+    expect(() => planLayer("e2e", "ellamaka-desktop")).toThrow(/has no e2e layer/)
   })
 
   test("unit + ellamaka-cordis maps to test:unit", () => {
@@ -74,12 +72,11 @@ describe("planLayer layer x package mapping", () => {
     expect(() => planLayer("e2e", "wopalspace")).toThrow(/has no e2e layer/)
   })
 
-  test("e2e + all maps each of the four packages to its own test:e2e command", () => {
+  test("e2e + all maps each of the two packages to its own test:e2e command", () => {
     const commands = planLayer("e2e", "all")
     expect(commands).toEqual([
       { pkg: "opencode", command: ["bun", "run", "test:e2e"] },
       { pkg: "ellamaka-app", command: ["bun", "run", "test:e2e"] },
-      { pkg: "ellamaka-desktop", command: ["bun", "run", "test:e2e"] },
     ])
   })
 

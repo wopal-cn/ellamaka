@@ -120,7 +120,7 @@ describe("Workbench boundary checker", () => {
         source: 'import { ptyManager } from "../pty-manager"',
       },
       {
-        file: "src/pages/workbench/workbench-actions-context.ts",
+        file: "src/pages/workbench/workbench-actions-ports.ts",
         source: 'import { ptyManager } from "./pty-manager"',
       },
     )

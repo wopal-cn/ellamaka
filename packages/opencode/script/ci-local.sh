@@ -22,6 +22,15 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   exit 0
 fi
 
+# --print-steps lists the steps run_all would execute, without running them.
+# The CI contract test consumes this instead of matching this file's text, so
+# the local replica and the workflow are compared as executed behaviour rather
+# than as strings.
+if [[ "${1:-}" == "--print-steps" ]]; then
+  grep -oE 'run_step "[a-z0-9-]+"' "$0" | sed -E 's/run_step "([a-z0-9-]+)"/\1/' | grep -v '^$'
+  exit 0
+fi
+
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 ROOT="$(cd "$(dirname "$SCRIPT")/../../.." && pwd)"
 
@@ -159,10 +168,20 @@ run_all() {
   run_step "lint-gate-tests"        cienv bun run test:lint-gate || return 0
   run_step "format-check"           cienv bun run format:check || return 0
   run_step "css-check"              cienv bun run --cwd packages/ellamaka-app lint:css || return 0
-  run_step "test-order-isolation"   cienv bun run --cwd packages/ellamaka-app check:test-order-isolation || return 0
+  # Unit tests run before the order check so a plain assertion regression fails
+  # here instead of being wrapped as an order-isolation failure.
   # --force: CI never has a warm turbo cache; replaying local cache hits would
   # report stale greens.
   run_step "unit-tests"             cienv bunx turbo run test:ci --force || return 0
+  # Root convenience-script tests live outside every package's test:ci.
+  run_step "root-script-tests"      cienv bun test --config /dev/null scripts/lib/*.test.ts || return 0
+  run_step "test-order-isolation"   cienv bun run --cwd packages/ellamaka-app check:test-order-isolation || return 0
+  # Browser and process end-to-end suites, mirroring the CI `e2e` job. The
+  # Playwright browser is not installed by `bun install`; provision it the same
+  # way CI does so a missing browser fails here rather than only at night.
+  run_step "e2e-browser-install"    cienv bunx playwright install --with-deps chromium || return 0
+  run_step "e2e-opencode"           cienv bun run --cwd packages/opencode test:e2e || return 0
+  run_step "e2e-app"                cienv bun run --cwd packages/ellamaka-app test:e2e || return 0
   if [[ "$(uname -s)" == "Darwin" ]]; then
     # The sandbox probe above already proved sandbox-exec works on this host;
     # scripts/ci/prepare-dsh-sandbox.sh is Linux/bwrap-only and does not apply.

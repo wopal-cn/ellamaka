@@ -36,6 +36,36 @@ export interface LoadModelCatalogOptions {
   readonly timeoutMs?: number
 }
 
+/**
+ * The environment inputs the generator adapter reads for the catalog.
+ *
+ * Kept pure so the Ellamaka-namespaced mapping is provable without importing
+ * the generator script itself (it runs top-level await and chdirs at import
+ * time). Only the branded `ELLAMAKA_*` names are recognized; upstream names
+ * resolve to `undefined` so a stale environment cannot smuggle a catalog in.
+ */
+export function catalogEnvironment(env: Record<string, string | undefined>): {
+  explicitPath: string | undefined
+  sourceUrl: string | undefined
+} {
+  return {
+    explicitPath: env.ELLAMAKA_MODELS_API_JSON,
+    sourceUrl: env.ELLAMAKA_MODELS_URL,
+  }
+}
+
+/**
+ * The build-time define key every bundling entry must set so the compiled
+ * binary carries the inline catalog under the branded identifier. Centralised
+ * so the build scripts and the runtime global
+ * (`@wopal/ellamaka-core/models-dev`) cannot drift to a different identifier.
+ */
+export const MODELS_DEV_DEFINE_KEY = "ELLAMAKA_MODELS_DEV"
+
+export function modelsDevDefine(modelsData: string): Record<string, string> {
+  return { [MODELS_DEV_DEFINE_KEY]: modelsData }
+}
+
 function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === "object" && input !== null && !Array.isArray(input)
 }

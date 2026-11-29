@@ -1,6 +1,7 @@
 ---
 name: ellamaka-desktop rules
 description: Long-lived Electron shell, IPC, sidecar ownership, and verification rules
+maintenance: Keep only durable constraints unique to ellamaka-desktop; update AGENTS.zh-CN.md in the same change.
 ---
 
 # Agent Development Rules
@@ -37,13 +38,13 @@ Keep these ownership facts:
 
 Run from packages/ellamaka-desktop/.
 
-| Scenario                | Command                                                | When                         |
-| ----------------------- | ------------------------------------------------------ | ---------------------------- |
-| Tests                   | bun test --preload ./electron-mock.ts --force-exit src | Main/preload/renderer logic  |
-| Typecheck               | bun run typecheck                                      | After TypeScript changes     |
-| Build                   | bun run build                                          | After Desktop changes        |
-| Package macOS dev build | bun run package:mac                                    | Packaging/resource checks    |
-| Dev server help         | ../../scripts/dev.sh help                              | Cross-package GUI validation |
+| Scenario                | Command                   | When                         |
+| ----------------------- | ------------------------- | ---------------------------- |
+| Tests                   | bun run test              | Main/preload/renderer logic  |
+| Typecheck               | bun run typecheck         | After TypeScript changes     |
+| Build                   | bun run build             | After Desktop changes        |
+| Package macOS dev build | bun run package:mac       | Packaging/resource checks    |
+| Dev server help         | ../../scripts/dev.sh help | Cross-package GUI validation |
 
 Build the opencode sidecar with `bun ../opencode/script/build-node.ts` before the Desktop build when sidecar code changes.
 

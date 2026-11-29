@@ -447,6 +447,56 @@ process.stdout.write(JSON.stringify((w.products && w.products['$PRODUCT']) || []
   echo "$result"
 }
 
+# bump_package_versions <repo_root> <version> <base> <subcommand> <raise_root>
+#
+# Write the release version into the product package.json, and (when
+# raise_root) mirror the pure base into the root plus every internal workspace
+# support package. The public npm release line (@wopal/ellamaka-sdk and
+# @wopal/ellamaka-plugin) keeps its own SemVer, so `plugin` is excluded from
+# the mirror loop — a product release never bumps it.
+#
+# Extracted from run_release so the write contract (which manifests change,
+# which stay untouched) can be exercised directly.
+bump_package_versions() {
+  node -e "
+const fs = require('fs')
+const path = require('path')
+const root = process.argv[1]
+const version = process.argv[2]
+const depBase = process.argv[3]
+const sub = process.argv[4]
+const raiseRoot = process.argv[5] === 'true'
+
+const write = (p, v) => {
+  const pkg = JSON.parse(fs.readFileSync(p, 'utf8'))
+  if (pkg.version === v) return false
+  pkg.version = v
+  fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n')
+  return true
+}
+
+let changed = 0
+// 本产品 package.json 写完整目标版本（发布成功即成为记录）
+if (sub === 'cli') {
+  if (write(path.join(root, 'packages/ellamaka-cli/package.json'), version)) changed++
+} else {
+  if (write(path.join(root, 'packages/ellamaka-desktop/package.json'), version)) changed++
+}
+// 根 + 产品内部 workspace 支持包统一镜像纯 base，仅当本次 BASE 更高时抬升。
+// plugin（公开 npm 包）由独立 npm release line 管自己的 SemVer，永不在此抬升。
+if (raiseRoot) {
+  for (const d of fs.readdirSync(path.join(root, 'packages'))) {
+    const p = path.join(root, 'packages', d, 'package.json')
+    if (!fs.existsSync(p)) continue
+    if (d === 'ellamaka-cli' || d === 'ellamaka-desktop' || d === 'plugin') continue
+    if (write(p, depBase)) changed++
+  }
+  if (write(path.join(root, 'package.json'), depBase)) changed++
+}
+console.log('  bumped ' + changed + ' package.json files')
+" "$@"
+}
+
 # ── 发布主流程（由薄壳脚本在设置好上下文后调用）──────────
 
 # run_release — 薄壳脚本约定：调用前必须设置
@@ -662,42 +712,7 @@ $([ "$PROD_WRITE" = false ] && [ "$RAISE_ROOT" = false ] && echo "  （产品与
     echo "→ 产品已是 ${VERSION} 且依赖包不需抬升，跳过 bump 与提交（直接以当前 HEAD 打 tag）"
   else
     echo "→ 写入版本 $VERSION..."
-    node -e "
-const fs = require('fs')
-const path = require('path')
-const root = process.argv[1]
-const version = process.argv[2]
-const depBase = process.argv[3]
-const sub = process.argv[4]
-const raiseRoot = process.argv[5] === 'true'
-
-const write = (p, v) => {
-  const pkg = JSON.parse(fs.readFileSync(p, 'utf8'))
-  if (pkg.version === v) return false
-  pkg.version = v
-  fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n')
-  return true
-}
-
-let changed = 0
-// 本产品 package.json 写完整目标版本（发布成功即成为记录）
-if (sub === 'cli') {
-  if (write(path.join(root, 'packages/ellamaka-cli/package.json'), version)) changed++
-} else {
-  if (write(path.join(root, 'packages/ellamaka-desktop/package.json'), version)) changed++
-}
-// 根 + 产品内部 workspace 支持包统一镜像纯 base，仅当本次 BASE 更高时抬升
-if (raiseRoot) {
-  for (const d of fs.readdirSync(path.join(root, 'packages'))) {
-    const p = path.join(root, 'packages', d, 'package.json')
-    if (!fs.existsSync(p)) continue
-    if (d === 'ellamaka-cli' || d === 'ellamaka-desktop' || d === 'plugin') continue
-    if (write(p, depBase)) changed++
-  }
-  if (write(path.join(root, 'package.json'), depBase)) changed++
-}
-console.log('  bumped ' + changed + ' package.json files')
-" "$REPO_ROOT" "$VERSION" "$BASE" "$SUBCOMMAND" "$RAISE_ROOT"
+    bump_package_versions "$REPO_ROOT" "$VERSION" "$BASE" "$SUBCOMMAND" "$RAISE_ROOT"
 
     echo "→ 刷新 bun.lock..."
     (cd "$REPO_ROOT" && bun install --lockfile-only 2>/dev/null) || die "bun install --lockfile-only 失败"

@@ -34,6 +34,7 @@ import { FileProvider } from "@/context/file"
 import { ServerSDKProvider } from "@/context/server-sdk"
 import { useServerSDK } from "@/context/server-sdk"
 import { ServerSyncProvider } from "@/context/server-sync"
+import { isBareSurfacePath, shouldBootstrapGlobalConfig, shouldBootstrapInstance } from "@/context/bootstrap-policy"
 import { HighlightsProvider } from "@/context/highlights"
 import { LanguageProvider, type Locale, useLanguage } from "@/context/language"
 import { ELLAMAKA_THEME_ID, ellamakaTheme } from "@/theme/ellamaka-theme"
@@ -153,8 +154,9 @@ function RouterRoot(props: ParentProps<{ appChildren?: JSX.Element }>) {
       // Ignore useNavigate failure in server-side/test environments
     }
   })
-  const isOnboarding = () => location.pathname.startsWith("/onboarding")
-  const isBareSurface = () => location.pathname.startsWith("/workbench") || isOnboarding()
+  const isBareSurface = () => isBareSurfacePath(location.pathname)
+  const instanceBootstrap = () => shouldBootstrapInstance(location.pathname)
+  const globalConfigBootstrap = () => shouldBootstrapGlobalConfig(location.pathname)
 
   return (
     <StartupGate
@@ -166,8 +168,8 @@ function RouterRoot(props: ParentProps<{ appChildren?: JSX.Element }>) {
         return { locked: result.data.home.binding.locked, completed: result.data.state.completed }
       }}
     >
-      <ServerSyncProvider instanceBootstrap={() => !isBareSurface()} globalConfigBootstrap={() => !isOnboarding()}>
-        <AppShellProviders instanceBootstrap={() => !isBareSurface()}>
+      <ServerSyncProvider instanceBootstrap={instanceBootstrap} globalConfigBootstrap={globalConfigBootstrap}>
+        <AppShellProviders instanceBootstrap={instanceBootstrap}>
           {props.appChildren}
           <Show when={isBareSurface()} fallback={<Layout>{props.children}</Layout>}>
             {props.children}

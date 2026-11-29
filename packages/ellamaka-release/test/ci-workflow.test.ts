@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "fs"
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
+import { planLayer } from "../../opencode/script/run-tests-root"
 import { countOccurrences, expectStepOrder, getJob, indexOfStep, jobSteps, parseWorkflow } from "./workflow-helpers"
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
@@ -9,6 +10,7 @@ const root = resolve(currentDir, "..", "..", "..")
 const workflowDir = join(root, ".github", "workflows")
 
 const ciText = readFileSync(join(workflowDir, "ci.yml"), "utf8")
+
 const ci = parseWorkflow(ciText)
 
 describe("ci workflow — trigger and runner contract", () => {
@@ -39,27 +41,84 @@ describe("ci workflow — trigger and runner contract", () => {
   })
 })
 
+// The release gate reads test:contracts, while nightly test:ci now runs the
+// whole Cordis suite instead of a hardcoded 7-file list. These are the upgrade
+// safety contracts both must keep reaching.
+const cordisContractSuites = [
+  "src/runtime/home-generation.test.ts",
+  "src/runtime/home-guard.test.ts",
+  "script/check-dsh-home-generation.test.ts",
+  "script/upgrade-dsh.test.ts",
+  "test/bun-subprocess.test.ts",
+  "test/bun-subprocess-child.test.ts",
+  "test/bun-subprocess-stdio-integration.test.ts",
+]
+
+const separateValueFlags = new Set(["--reporter", "--reporter-outfile", "--timeout", "--conditions", "--preload"])
+
+/** Split a `bun test` command into the paths it runs and its ignore globs. */
+function bunTestInvocation(command: string): { positionals: string[]; ignore: string[] } {
+  const marker = command.indexOf("bun test")
+  if (marker < 0) throw new Error("not a bun test command: " + command)
+  const tokens = command.slice(marker + "bun test".length).match(/"[^"]*"|'[^']*'|\S+/g) ?? []
+  const positionals: string[] = []
+  const ignore: string[] = []
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]
+    if (token === undefined) continue
+    if (!token.startsWith("-")) {
+      positionals.push(token.replace(/^['"]|['"]$/g, ""))
+      continue
+    }
+    const [flag, inline] = token.split("=", 2) as [string, string | undefined]
+    if (flag === "--path-ignore-patterns") {
+      const value = inline ?? tokens[++index]?.replace(/^['"]|['"]$/g, "")
+      if (value) ignore.push(value)
+    } else if (inline === undefined && separateValueFlags.has(flag)) {
+      index++
+    }
+  }
+  return { positionals, ignore }
+}
+
+/**
+ * Whether a whole-package `bun test` invocation reaches `file`: an explicit
+ * positional must name it (or a parent directory), and it must not be ignored.
+ */
+function cordisTestCiCovers(command: string, file: string): boolean {
+  const { positionals, ignore } = bunTestInvocation(command)
+  if (ignore.some((glob) => new Bun.Glob(glob).match(file))) return false
+  if (positionals.length === 0) return true
+  return positionals.some((path) => file === path || file.startsWith(path.replace(/\/$/, "") + "/"))
+}
+
 describe("ci workflow — jobs", () => {
-  test("nightly test:ci reaches every Cordis upgrade safety contract", () => {
+  test("nightly test:ci still covers every Cordis upgrade safety contract", () => {
     const pkg = JSON.parse(readFileSync(join(root, "packages/ellamaka-cordis/package.json"), "utf8"))
-    expect(pkg.scripts["test:ci"]).toBe(
-      `mkdir -p test-results/unit && ${pkg.scripts["test:contracts"]} --reporter=junit --reporter-outfile=test-results/unit/junit.xml`,
-    )
-    for (const suite of [
-      "src/runtime/home-generation.test.ts",
-      "src/runtime/home-guard.test.ts",
-      "script/check-dsh-home-generation.test.ts",
-      "script/upgrade-dsh.test.ts",
-      "test/bun-subprocess.test.ts",
-      "test/bun-subprocess-child.test.ts",
-    ])
-      expect(pkg.scripts["test:contracts"]).toContain(suite)
+    expect(pkg.scripts["test:ci"]).toContain("--reporter=junit")
+    expect(pkg.scripts["test:ci"]).toContain("--reporter-outfile=test-results/unit/junit.xml")
+    for (const suite of cordisContractSuites) {
+      // The release gate consumes test:contracts ...
+      expect(pkg.scripts["test:contracts"], `${suite} missing from test:contracts`).toContain(suite)
+      // ... and nightly test:ci must still reach each contract file.
+      expect(cordisTestCiCovers(pkg.scripts["test:ci"], suite), `${suite} not covered by test:ci`).toBe(true)
+    }
   })
 
-  test("checks job installs, typechecks, lints, then runs the packages' test:ci scripts", () => {
+  test("checks job runs the packages' test:ci scripts before the order-isolation check", () => {
+    // A plain assertion regression must fail in Unit tests, not be reported as
+    // an order-isolation failure, so the order check runs after the suites.
     const job = getJob(ci, "checks")
-    expectStepOrder(job, "checks", ["bun install", "bun run typecheck", "bun run lint", "turbo run test:ci"])
-    expect(indexOfStep(job, "checks", "turbo run test:ci")).toBe(jobSteps(job, "checks").length - 1)
+    expectStepOrder(job, "checks", [
+      "bun install",
+      "bun run typecheck",
+      "bun run lint",
+      "turbo run test:ci",
+      "check:test-order-isolation",
+    ])
+    expect(indexOfStep(job, "checks", "turbo run test:ci")).toBeLessThan(
+      indexOfStep(job, "checks", "check:test-order-isolation"),
+    )
   })
 
   test("checks job gates formatting and CSS between lint and the test suites", () => {
@@ -95,6 +154,48 @@ describe("ci workflow — jobs", () => {
   test("slow job is the only place the DSH tool tests run in the nightly workflow", () => {
     expect(countOccurrences(ciText, "test:tools")).toBe(1)
     expect(countOccurrences(ciText, "scripts/ci/prepare-dsh-sandbox.sh")).toBe(1)
+  })
+
+  test("e2e job installs the browser and runs both e2e suites from their own packages", () => {
+    // The nightly suite has no browser by default, so the job must provision
+    // chromium itself; a missing install fails at run time, not at review time.
+    const job = getJob(ci, "e2e")
+    expect(job["runs-on"]).toBe("ubuntu-24.04")
+    expect(job.strategy).toBeUndefined()
+    expectStepOrder(job, "e2e", [
+      "bun install",
+      "playwright install",
+      "bun run --cwd packages/opencode test:e2e",
+      "bun run --cwd packages/ellamaka-app test:e2e",
+    ])
+    const browser = jobSteps(job, "e2e").find((step) => step.run?.includes("playwright install"))
+    // `--with-deps` is what makes chromium runnable on the clean runner.
+    expect(browser?.run).toContain("--with-deps")
+    expect(browser?.run).toContain("chromium")
+  })
+
+  test("e2e job is not allowed to skip or soften a failing suite", () => {
+    // These suites protect user flows that no unit test can observe; a
+    // tolerated failure is the same as not running them at all.
+    expect(ciText).not.toContain("continue-on-error")
+    for (const step of jobSteps(getJob(ci, "e2e"), "e2e")) {
+      expect(step.if).toBeUndefined()
+      expect(step["continue-on-error"]).toBeUndefined()
+      expect(step.run ?? "").not.toContain("|| true")
+      expect(step.run ?? "").not.toContain("--reporter=dot --passWithNoTests")
+    }
+  })
+
+  test("every e2e suite the root runner plans is actually reachable from CI", () => {
+    // planLayer is the single source of truth for which packages own an e2e
+    // layer. A package added there but never invoked by the workflow would be
+    // silently uncovered again, which is exactly the regression this job fixed.
+    const planned = planLayer("e2e", "all")
+    for (const entry of planned) {
+      expect(ciText, `${entry.pkg} e2e layer is never invoked by CI`).toContain(
+        `bun run --cwd packages/${entry.pkg} test:e2e`,
+      )
+    }
   })
 })
 

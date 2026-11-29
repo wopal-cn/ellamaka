@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test"
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createCompatibilityFixture, type CompatibilityFixture } from "../../fixtures/compatibility/git-space"
-import { systemGit } from "../../../src/space/git"
+import { spaceGit } from "../../fixtures/compatibility/space"
 import { spaceByName } from "../../../src/space/lookup"
 import { readSpaceStatus } from "../../../src/space/status"
 import { transactAssemblyState, readAssemblyState } from "../../../src/space/snapshot"
@@ -24,13 +24,13 @@ afterEach(() => {
 const status = (value: CompatibilityFixture, mode: "fork" | "clone" = "clone") =>
   readSpaceStatus(
     { space: spaceByName(value.home, "demo-space"), ontologyPath: value.ontology, ontologyMode: mode },
-    systemGit,
+    spaceGit(value),
   )
 
 describe("space status", () => {
   it("reports the tracked assembly identity and an aligned branch", () => {
     const value = fixture()
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     const result = status(value)
     expect(result.space).toEqual({
       name: "demo-space",
@@ -49,7 +49,7 @@ describe("space status", () => {
 
   it("reports contributions and behind commits with a merge prediction", () => {
     const value = fixture()
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     value.commit(value.worktree, "config/note.md", "# note\n", "feat: space note")
     const ahead = status(value)
     expect(ahead.sync.contributions.map((commit) => commit.subject)).toEqual(["feat: space note"])
@@ -65,7 +65,7 @@ describe("space status", () => {
 
   it("reports a conflict and its file without touching the worktree", () => {
     const value = fixture()
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     value.commit(value.ontology, "rules/typescript.md", "# host content\n")
     value.commit(value.worktree, "rules/typescript.md", "# space content\n")
     const before = value.git(value.worktree, "status", "--porcelain=v1")
@@ -80,7 +80,7 @@ describe("space status", () => {
 
   it("lists complete unmanaged worktree assets as actionable candidates and nothing else", () => {
     const value = fixture()
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     mkdirSync(join(value.worktree, "skills", "new-one"), { recursive: true })
     writeFileSync(join(value.worktree, "skills", "new-one", "SKILL.md"), "# new\n")
     // Incomplete: a directory without SKILL.md.
@@ -123,7 +123,7 @@ describe("space status", () => {
 
   it("reports selections, unregistered strays and the dirty count separately", () => {
     const value = fixture()
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     value.write(value.worktree, "notes/stray.md", "# stray\n")
     const clean = status(value)
     expect(clean.unregistered).toContain("notes/stray.md")
@@ -136,7 +136,7 @@ describe("space status", () => {
 
   it("reports the root repository state commit situation", () => {
     const value = fixture()
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     // The compatibility Space root is already a repository with an uncommitted snapshot.
     const before = status(value)
     expect(before.rootState?.tracked).toBe(false)
@@ -153,7 +153,7 @@ describe("space status", () => {
 
   it("reports fork-mode remote delta and omits it in clone mode", () => {
     const value = fixture("fork")
-    applySparsePatterns(systemGit, value.worktree, materializationPatterns)
+    applySparsePatterns(spaceGit(value), value.worktree, materializationPatterns)
     value.commit(value.worktree, "config/fork-note.md", "# fork\n", "feat: fork note")
     value.git(value.ontology, "push", "-q", "origin", "space/demo-space")
     const fork = status(value, "fork")
@@ -182,7 +182,7 @@ describe("space status", () => {
     const same = buildAssemblyState({ type: "coding", schema: "coding-space-schema.yaml", ontology: "test-onto" })
     const first = transactAssemblyState(
       { spacePath: value.space, expectedRaw: initial.status === "ok" ? initial.raw : null, state: same },
-      systemGit,
+      spaceGit(value),
     )
     // The fixture snapshot already equals the canonical bytes: no write, no commit.
     expect(first.changed).toBe(false)
@@ -197,13 +197,13 @@ describe("space status", () => {
     const current = readAssemblyState(value.space)
     const second = transactAssemblyState(
       { spacePath: value.space, expectedRaw: current.status === "ok" ? current.raw : null, state: changedState },
-      systemGit,
+      spaceGit(value),
     )
     expect(second.changed).toBe(true)
     const third = readAssemblyState(value.space)
     const repeat = transactAssemblyState(
       { spacePath: value.space, expectedRaw: third.status === "ok" ? third.raw : null, state: changedState },
-      systemGit,
+      spaceGit(value),
     )
     expect(repeat.changed).toBe(false)
     expect(repeat.committed).toBe(false)

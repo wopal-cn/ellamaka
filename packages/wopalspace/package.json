@@ -7,6 +7,7 @@
   "private": true,
   "scripts": {
     "test": "bun test",
+    "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 test/unit test/integration --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
     "test:unit": "bun test test/unit",
     "test:integration": "bun test test/integration",
     "typecheck": "tsgo --noEmit"

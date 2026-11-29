@@ -1,53 +1,59 @@
-import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { afterEach, describe, expect, test } from "bun:test"
+import { GlobalRegistrator } from "@happy-dom/global-registrator"
+import { createComponent } from "solid-js"
+import { render } from "solid-js/web"
 
-describe("desktop renderer platform", () => {
-  test("platform type is desktop", () => {
-    // The desktop renderer sets platform="desktop" in PlatformProvider
-    // This is verified by the Platform interface's platform field
-    const platformType: "desktop" | "web" = "desktop"
-    expect(platformType).toBe("desktop")
+describe("desktop renderer router", () => {
+  let registered = false
+
+  afterEach(async () => {
+    if (registered) {
+      await GlobalRegistrator.unregister()
+      registered = false
+    }
   })
 
-  test("WSL getter methods are not exposed on desktop platform", () => {
-    // WSL is out of scope for ellamaka-desktop first delivery.
-    // The platform must not expose getWslEnabled / setWslEnabled.
-    const platformKeys = [
-      "platform",
-      "os",
-      "version",
-      "openLink",
-      "openPath",
-      "restart",
-      "back",
-      "forward",
-      "notify",
-      "openDirectoryPickerDialog",
-      "openFilePickerDialog",
-      "saveFilePickerDialog",
-      "storage",
-      "checkUpdate",
-      "updateAndRestart",
-      "fetch",
-      "getDisplayBackend",
-      "setDisplayBackend",
-      "parseMarkdown",
-      "webviewZoom",
-      "runDesktopMenuAction",
-      "checkAppExists",
-      "readClipboardImage",
-      "exportDebugLogs",
-      "recordFatalRendererError",
-    ]
-    // WSL keys must not be in platform
-    expect(platformKeys).not.toContain("getWslEnabled")
-    expect(platformKeys).not.toContain("setWslEnabled")
-  })
+  test("mounts DesktopRouter on the neutral /startup route before StartupGate chooses a stage", async () => {
+    GlobalRegistrator.register()
+    registered = true
 
-  test("default route is the neutral startup surface", () => {
-    // The shared Application Startup Gate chooses Onboarding or Workbench
-    // after consulting Setup facts; the Desktop shell must not preselect one.
-    const router = readFileSync(new URL("./desktop-router.tsx", import.meta.url), "utf8")
-    expect(router).toContain('value: "/startup"')
+    const [{ Route, useLocation }, { DesktopRouter, createDesktopHistory }] = await Promise.all([
+      import("@solidjs/router"),
+      import("./desktop-router"),
+    ])
+
+    // Verify both the history factory and the mounted DesktopRouter itself start at /startup.
+    expect(createDesktopHistory().get()).toBe("/startup")
+
+    let initialPathname = ""
+    let rootForwarded = false
+    const Probe = () => {
+      initialPathname = useLocation().pathname
+      return null
+    }
+    const RootShell = (props: { children?: unknown }) => {
+      rootForwarded = true
+      return props.children as never
+    }
+
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const dispose = render(
+      () =>
+        createComponent(DesktopRouter, {
+          root: RootShell,
+          get children() {
+            return createComponent(Route, { path: "*", component: Probe })
+          },
+        }),
+      host,
+    )
+    try {
+      expect(rootForwarded).toBe(true)
+      expect(initialPathname).toBe("/startup")
+    } finally {
+      dispose()
+      host.remove()
+    }
   })
 })

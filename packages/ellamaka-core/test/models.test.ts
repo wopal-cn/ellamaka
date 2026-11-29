@@ -1,4 +1,4 @@
-import { describe, expect, beforeAll, beforeEach, afterAll } from "bun:test"
+import { describe, expect, beforeAll, beforeEach, afterEach, afterAll } from "bun:test"
 import { Effect, Layer, Ref } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/unstable/http"
 import { AppFileSystem } from "@wopal/ellamaka-core/filesystem"
@@ -7,6 +7,7 @@ import { ModelsDev } from "@wopal/ellamaka-core/models-dev"
 import { EventV2 } from "@wopal/ellamaka-core/event"
 import { Flock } from "@wopal/ellamaka-core/util/flock"
 import { it } from "./lib/effect"
+import { scopedEnv } from "./fixture/process-env"
 import { existsSync } from "fs"
 import { mkdtemp, readFile, rm, writeFile, utimes, mkdir } from "fs/promises"
 import os from "os"
@@ -16,9 +17,7 @@ import path from "path"
 // suite in that mode except in the individual tests that exercise network
 // recovery, so the scheduled refresh cannot race their assertions.
 const COMPLETION_ARG = "--get-yargs-completions"
-const originalUrl = process.env.ELLAMAKA_MODELS_URL
-const originalPath = process.env.ELLAMAKA_MODELS_PATH
-const originalFallbackPath = process.env.ELLAMAKA_MODELS_FALLBACK_PATH
+const MODELS_ENV_KEYS = ["ELLAMAKA_MODELS_URL", "ELLAMAKA_MODELS_PATH", "ELLAMAKA_MODELS_FALLBACK_PATH"] as const
 const bundled = globalThis as typeof globalThis & { ELLAMAKA_MODELS_DEV?: unknown }
 const originalSnapshot = bundled.ELLAMAKA_MODELS_DEV
 const hadCompletionArg = process.argv.includes(COMPLETION_ARG)
@@ -28,35 +27,33 @@ const testRoot = await mkdtemp(path.join(os.tmpdir(), "ellamaka-models-test-"))
 const testCachePath = path.join(testRoot, "cache")
 const testStatePath = path.join(testRoot, "state")
 
-function restoreEnv(
-  key: "ELLAMAKA_MODELS_URL" | "ELLAMAKA_MODELS_PATH" | "ELLAMAKA_MODELS_FALLBACK_PATH",
-  value: string | undefined,
-) {
-  if (value === undefined) delete process.env[key]
-  else process.env[key] = value
-}
-
 beforeAll(() => {
   Global.Path.cache = testCachePath
   Flock.setGlobal({ state: testStatePath })
-  delete process.env.ELLAMAKA_MODELS_URL
-  delete process.env.ELLAMAKA_MODELS_PATH
-  delete process.env.ELLAMAKA_MODELS_FALLBACK_PATH
   delete bundled.ELLAMAKA_MODELS_DEV
   if (!hadCompletionArg) process.argv.push(COMPLETION_ARG)
 })
 afterAll(() => {
   Global.Path.cache = originalCachePath
   Flock.setGlobal({ state: originalStatePath })
-  restoreEnv("ELLAMAKA_MODELS_URL", originalUrl)
-  restoreEnv("ELLAMAKA_MODELS_PATH", originalPath)
-  restoreEnv("ELLAMAKA_MODELS_FALLBACK_PATH", originalFallbackPath)
   if (originalSnapshot === undefined) delete bundled.ELLAMAKA_MODELS_DEV
   else bundled.ELLAMAKA_MODELS_DEV = originalSnapshot
   if (!hadCompletionArg) {
     const index = process.argv.lastIndexOf(COMPLETION_ARG)
     if (index >= 0) process.argv.splice(index, 1)
   }
+})
+
+// Every test starts with the three model-source keys unset and gets them back
+// afterwards. The scope is opened per test and closed in afterEach, so an
+// exception or an early return cannot leave a key dirty for the next file.
+let clearedModelsEnv: Disposable | undefined
+beforeEach(() => {
+  clearedModelsEnv = scopedEnv(Object.fromEntries(MODELS_ENV_KEYS.map((key) => [key, undefined])))
+})
+afterEach(() => {
+  clearedModelsEnv?.[Symbol.dispose]()
+  clearedModelsEnv = undefined
 })
 
 const cacheFile = path.join(testCachePath, "models.json")
@@ -168,12 +165,20 @@ const enableFetch = <A, E>(effect: Effect.Effect<A, E>) =>
 const provided = <A, E>(state: Ref.Ref<MockState>, eff: Effect.Effect<A, E, ModelsDev.Service>) =>
   eff.pipe(Effect.provide(buildLayer(state)))
 
+// The service snapshots its env keys when the layer is built, so a test that
+// needs a non-default source must set them for exactly the duration of that
+// layer's use. acquireUseRelease restores the previous values even when the
+// effect fails, so nothing leaks to the next test or test file.
+const withModelsEnv = <A, E, R>(values: Record<string, string | undefined>, effect: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => scopedEnv(values)),
+    () => effect,
+    (scope) => Effect.sync(() => scope[Symbol.dispose]()),
+  )
+
 beforeEach(async () => {
   await rm(cacheFile, { force: true })
   await rm(explicitCacheFile, { force: true })
-  delete process.env.ELLAMAKA_MODELS_URL
-  delete process.env.ELLAMAKA_MODELS_PATH
-  delete process.env.ELLAMAKA_MODELS_FALLBACK_PATH
   delete bundled.ELLAMAKA_MODELS_DEV
 })
 
@@ -282,19 +287,21 @@ describe("ModelsDev Service", () => {
 
   it.live("get() preserves an invalid explicit snapshot while recovering from the network", () =>
     enableFetch(
-      Effect.gen(function* () {
-        process.env.ELLAMAKA_MODELS_PATH = explicitCacheFile
-        const invalid = '{"acme":'
-        yield* writeCacheText(invalid, explicitCacheFile)
-        const state = yield* Ref.make(initialState)
-        const result = yield* provided(
-          state,
-          ModelsDev.Service.use((s) => s.get()),
-        )
-        expect(result).toEqual(fixture)
-        expect(yield* readCacheText(explicitCacheFile)).toBe(invalid)
-        expect(yield* readCacheText(cacheFile)).toBe(JSON.stringify(fixture))
-      }),
+      withModelsEnv(
+        { ELLAMAKA_MODELS_PATH: explicitCacheFile },
+        Effect.gen(function* () {
+          const invalid = '{"acme":'
+          yield* writeCacheText(invalid, explicitCacheFile)
+          const state = yield* Ref.make(initialState)
+          const result = yield* provided(
+            state,
+            ModelsDev.Service.use((s) => s.get()),
+          )
+          expect(result).toEqual(fixture)
+          expect(yield* readCacheText(explicitCacheFile)).toBe(invalid)
+          expect(yield* readCacheText(cacheFile)).toBe(JSON.stringify(fixture))
+        }),
+      ),
     ),
   )
 
@@ -330,44 +337,47 @@ describe("ModelsDev Service", () => {
 
   it.live("get() falls back to the developer snapshot when a live catalog request is invalid", () =>
     enableFetch(
-      Effect.gen(function* () {
-        process.env.ELLAMAKA_MODELS_URL = "https://catalog.example.test"
-        process.env.ELLAMAKA_MODELS_FALLBACK_PATH = explicitCacheFile
-        const fallback = JSON.stringify(fixture)
-        yield* writeCacheText(fallback, explicitCacheFile)
-        const state = yield* Ref.make({ ...initialState, body: "{}" })
-        const result = yield* provided(
-          state,
-          ModelsDev.Service.use((s) => s.get()),
-        )
-        expect(result).toEqual(fixture)
-        expect(yield* readCacheText(explicitCacheFile)).toBe(fallback)
-        const final = yield* Ref.get(state)
-        expect(final.calls.length).toBeGreaterThanOrEqual(1)
-        expect(final.calls[0]?.url).toBe("https://catalog.example.test/api.json")
-      }),
+      withModelsEnv(
+        { ELLAMAKA_MODELS_URL: "https://catalog.example.test", ELLAMAKA_MODELS_FALLBACK_PATH: explicitCacheFile },
+        Effect.gen(function* () {
+          const fallback = JSON.stringify(fixture)
+          yield* writeCacheText(fallback, explicitCacheFile)
+          const state = yield* Ref.make({ ...initialState, body: "{}" })
+          const result = yield* provided(
+            state,
+            ModelsDev.Service.use((s) => s.get()),
+          )
+          expect(result).toEqual(fixture)
+          expect(yield* readCacheText(explicitCacheFile)).toBe(fallback)
+          const final = yield* Ref.get(state)
+          expect(final.calls.length).toBeGreaterThanOrEqual(1)
+          expect(final.calls[0]?.url).toBe("https://catalog.example.test/api.json")
+        }),
+      ),
     ),
   )
 
   it.live("get() prefers a live catalog over stale cache and the developer snapshot", () =>
     enableFetch(
-      Effect.gen(function* () {
-        process.env.ELLAMAKA_MODELS_FALLBACK_PATH = explicitCacheFile
-        const fallback = JSON.stringify(fixture)
-        yield* writeCache(fixture)
-        yield* writeCacheText(fallback, explicitCacheFile)
-        const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
-        const result = yield* provided(
-          state,
-          ModelsDev.Service.use((s) => s.get()),
-        )
-        expect(result).toEqual(fixture2)
-        expect(yield* readCacheText()).toBe(JSON.stringify(fixture2))
-        expect(yield* readCacheText(explicitCacheFile)).toBe(fallback)
-        const final = yield* Ref.get(state)
-        expect(final.calls.length).toBeGreaterThanOrEqual(1)
-        expect(final.calls[0]?.url).toBe("https://models.opencode.ai/api.json")
-      }),
+      withModelsEnv(
+        { ELLAMAKA_MODELS_FALLBACK_PATH: explicitCacheFile },
+        Effect.gen(function* () {
+          const fallback = JSON.stringify(fixture)
+          yield* writeCache(fixture)
+          yield* writeCacheText(fallback, explicitCacheFile)
+          const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
+          const result = yield* provided(
+            state,
+            ModelsDev.Service.use((s) => s.get()),
+          )
+          expect(result).toEqual(fixture2)
+          expect(yield* readCacheText()).toBe(JSON.stringify(fixture2))
+          expect(yield* readCacheText(explicitCacheFile)).toBe(fallback)
+          const final = yield* Ref.get(state)
+          expect(final.calls.length).toBeGreaterThanOrEqual(1)
+          expect(final.calls[0]?.url).toBe("https://models.opencode.ai/api.json")
+        }),
+      ),
     ),
   )
 

@@ -1,39 +1,52 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { resolveDshLaunchPaths } from "./dsh-launch"
 
-describe("Desktop sidecar CorePreparation wiring", () => {
-  test("starts the native listener before shared DSH preparation and no longer calls the legacy manager", () => {
-    const source = readFileSync(join(import.meta.dir, "sidecar.ts"), "utf8")
-    expect(source).toContain("prepareDshProfiles")
-    expect(source).not.toContain("initializeDshRuntime")
-    const listener = source.indexOf("listener = serverListener")
-    const mount = source.indexOf("dshInitialization = initializeDsh(effectiveCommand)")
-    expect(listener).toBeGreaterThan(-1)
-    expect(mount).toBeGreaterThan(listener)
+const HOME = join("/", "home", "tester")
+
+describe("Desktop sidecar DSH launch paths", () => {
+  test("defaults the product root, plugin log dir and runtime log under the home directory", () => {
+    const paths = resolveDshLaunchPaths({}, {}, HOME)
+
+    expect(paths.wopalHome).toBe(join(HOME, ".wopal"))
+    expect(paths.logDir).toBe(join(HOME, ".wopal", "logs"))
+    expect(paths.runtimeLogFile).toBe(join(HOME, ".wopal", "logs", "dsh-runtime.log"))
+    expect(paths.home).toBe(join(HOME, ".wopal", "dsh"))
   })
 
-  test("activates Web and Tools independently after shared preparation", () => {
-    const source = readFileSync(join(import.meta.dir, "sidecar.ts"), "utf8")
-    expect(source).toContain("Promise.all([")
-    expect(source).toContain("mountDshIfPresent(command, legacyAdoptionConfirmed)")
-    expect(source).toContain("mountDshToolsIfPresent(command, legacyAdoptionConfirmed)")
+  test("a custom WOPAL_HOME in the sidecar env stays authoritative", () => {
+    // A packaged user's custom product root must resolve DSH paths under their
+    // own home, not the default ~/.wopal.
+    const custom = join("/", "custom", "wopal")
+    const paths = resolveDshLaunchPaths({}, { WOPAL_HOME: custom }, HOME)
+
+    expect(paths.wopalHome).toBe(custom)
+    expect(paths.logDir).toBe(join(custom, "logs"))
+    expect(paths.runtimeLogFile).toBe(join(custom, "logs", "dsh-runtime.log"))
   })
 
-  test("reports server readiness before DSH preparation so the window never waits for DSH", () => {
-    const source = readFileSync(join(import.meta.dir, "sidecar.ts"), "utf8")
-    const ready = source.indexOf('parentPort.postMessage({ type: "ready" })')
-    const initialize = source.indexOf("await ensureDshMounted()")
-    expect(ready).toBeGreaterThan(-1)
-    expect(initialize).toBeGreaterThan(ready)
+  test("explicit start-command values win over the environment", () => {
+    // The forwarded command carries the root Main resolved for this launch, so
+    // a stale env value in the utility process must not override it.
+    const command = {
+      wopalHome: join("/", "launch-root"),
+      pluginLogDir: join("/", "launch-root", "plugin-logs"),
+      runtimeLogFile: join("/", "launch-root", "runtime.log"),
+    }
+    const paths = resolveDshLaunchPaths(command, { WOPAL_HOME: join("/", "stale-env-root") }, HOME)
+
+    expect(paths.wopalHome).toBe(command.wopalHome)
+    expect(paths.logDir).toBe(command.pluginLogDir)
+    expect(paths.runtimeLogFile).toBe(command.runtimeLogFile)
+    expect(paths.home).toBe(join("/", "launch-root", "dsh"))
   })
 
-  test("adoption runs the confirmed preparation and waits for the startup attempt", () => {
-    const source = readFileSync(join(import.meta.dir, "sidecar.ts"), "utf8")
-    const adoption = source.indexOf("async function adoptLegacyDshHome")
-    expect(adoption).toBeGreaterThan(-1)
-    const body = source.slice(adoption)
-    expect(body).toContain("await dshInitialization?.catch")
-    expect(body).toContain("await initializeDsh(command, true)")
+  test("each override is independent, so a partial command keeps derived defaults", () => {
+    const wopalHome = join("/", "partial-root")
+    const paths = resolveDshLaunchPaths({ wopalHome }, {}, HOME)
+
+    expect(paths.logDir).toBe(join(wopalHome, "logs"))
+    expect(paths.runtimeLogFile).toBe(join(wopalHome, "logs", "dsh-runtime.log"))
+    expect(paths.home).toBe(join(wopalHome, "dsh"))
   })
 })

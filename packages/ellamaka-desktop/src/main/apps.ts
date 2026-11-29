@@ -27,6 +27,16 @@ export function checkAppExists(
   return checkMacosApp(appName, env)
 }
 
+/**
+ * The discovery callback Desktop Main registers for the renderer's
+ * `check-app-exists` IPC channel. It closes over the resolved Host Environment
+ * exactly once, so a login-shell-only executable stays discoverable without
+ * writing the shell environment back into `process.env`.
+ */
+export function createAppDiscovery(env: AppDiscoveryEnv): (appName: string) => boolean | Promise<boolean> {
+  return (appName) => checkAppExists(appName, env)
+}
+
 export function resolveAppPath(appName: string) {
   if (process.platform !== "win32") return appName
   return resolveWindowsAppPath(appName)

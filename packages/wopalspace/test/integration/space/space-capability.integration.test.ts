@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, wr
 import { join } from "node:path"
 import { createCompatibilityFixture, type CompatibilityFixture } from "../../fixtures/compatibility/git-space"
 import { createSpaceService } from "../../../src/space/service"
-import { systemGit } from "../../../src/space/git"
+import { spaceGit } from "../../fixtures/compatibility/space"
 import { SpaceServiceError, spaceErrorCodes } from "../../../src/space/types"
 import materializationPatterns from "../../fixtures/compatibility/materialization-patterns.json"
 
@@ -19,7 +19,8 @@ afterEach(() => {
   while (fixtures.length > 0) fixtures.pop()?.dispose()
 })
 
-const service = (value: CompatibilityFixture) => createSpaceService({ host: { wopalHome: value.home }, git: systemGit })
+const service = (value: CompatibilityFixture) =>
+  createSpaceService({ host: { wopalHome: value.home }, git: spaceGit(value) })
 const snapshot = (value: CompatibilityFixture, path = ".wopal-space/space-meta.json") =>
   JSON.parse(readFileSync(join(value.space, path), "utf8"))
 

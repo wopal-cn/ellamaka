@@ -166,13 +166,6 @@ describe("unified level env contract", () => {
     }
     expect(hits).toEqual([])
   })
-
-  test("desktop main uses the double-L desktop prefix", () => {
-    const sidecar = readFileSync(join(root, "packages/ellamaka-desktop/src/main/sidecar.ts"), "utf8")
-    const desktopIndex = readFileSync(join(root, "packages/ellamaka-desktop/src/main/index.ts"), "utf8")
-    expect(sidecar).toContain("ELLAMAKA_DESKTOP_DEV")
-    expect(desktopIndex).toContain("ELLAMAKA_DESKTOP_CDP")
-  })
 })
 
 /** True when any written record carries the given level prefix. */

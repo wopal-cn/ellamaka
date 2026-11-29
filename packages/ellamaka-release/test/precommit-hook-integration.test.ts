@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,8 +20,6 @@ const root = resolve(currentDir, "..", "..", "..")
 const workflowText = (file: string) => readFileSync(join(root, ".github", "workflows", file), "utf8")
 
 const hook = readFileSync(join(root, ".husky", "pre-commit"), "utf8")
-const wrapper = readFileSync(join(root, "scripts", "ci", "run-gitleaks.sh"), "utf8")
-const prepare = readFileSync(join(root, "scripts", "ci", "prepare-dsh-sandbox.sh"), "utf8")
 const gitleaksIgnore = readFileSync(join(root, ".gitleaksignore"), "utf8")
 
 /** Gitleaks release pinned by the wrapper, plus the official checksums. */
@@ -436,25 +435,396 @@ describe("pre-commit hook", () => {
   })
 })
 
-describe("gitleaks bootstrap", () => {
-  test("pins the release version and the official checksums for every supported asset", () => {
-    expect(wrapper).toContain(`GITLEAKS_VERSION="${PINNED_VERSION}"`)
-    for (const checksum of Object.values(PINNED_CHECKSUMS)) expect(wrapper).toContain(checksum)
+describe("pre-commit test isolation gate", () => {
+  interface HookRepoOptions {
+    staged: string[]
+    contents?: Record<string, string>
+    /**
+     * Paths committed in a base commit and then removed from the index, so the
+     * staged diff really carries a `D` status instead of a mere absence.
+     */
+    deleted?: string[]
+    /** `[from, to]` pairs committed as `from` and staged as a real `R` rename. */
+    renamed?: [string, string][]
+    baseline?: { version: number; entries: unknown[] }
+    realGate?: boolean
+    isolationExit?: number
+  }
+
+  function parseCalls(capture: string, callMarker: string): string[][] {
+    const tokens = capture.split("\0")
+    if (tokens[tokens.length - 1] === "") tokens.pop()
+    const calls: string[][] = []
+    for (const token of tokens) {
+      if (token === callMarker) {
+        calls.push([])
+        continue
+      }
+      const current = calls[calls.length - 1]
+      if (!current) throw new Error("the capture starts with an argument instead of a call marker")
+      current.push(token)
+    }
+    return calls
+  }
+
+  /** The hook made no `bun`/`bunx` call at all, so the capture file never appeared. */
+  function readCalls(capture: string, callMarker: string): string[][] {
+    if (!existsSync(capture)) return []
+    return parseCalls(readFileSync(capture, "utf8"), callMarker)
+  }
+
+  /**
+   * Drive the real hook inside a throwaway repository.
+   *
+   * `realGate` swaps the `check:test-isolation` stage from a stub for the real
+   * gate script, so the isolation tests prove the actual rule and baseline
+   * behaviour rather than only the argv shape.
+   */
+  function runHookRepo(options: HookRepoOptions) {
+    const repo = mkdtempSync(join(scratch, "hook-isolation-"))
+    const bin = join(repo, "test-bin")
+    const capture = join(repo, "bun-argv")
+    const callMarker = "<call>"
+    mkdirSync(bin)
+    mkdirSync(join(repo, "scripts", "ci"), { recursive: true })
+    writeFileSync(
+      join(bin, "bun"),
+      [
+        "#!/bin/sh",
+        'printf \'%s\\0\' "$CALL_MARKER" >> "$ELLAMAKA_TEST_CAPTURE"',
+        'printf \'%s\\0\' "$@" >> "$ELLAMAKA_TEST_CAPTURE"',
+        'case "$*" in',
+        "  *format/files.ts*) cat >/dev/null; exit 0 ;;",
+        "esac",
+        'if [ "$1" = "run" ] && [ "$2" = "check:test-isolation" ]; then',
+        '  if [ "${REAL_GATE:-0}" = "1" ]; then',
+        "    shift 2",
+        '    [ "${1:-}" = "--" ] && shift',
+        '    exec "$REAL_BUN" "$GATE_SCRIPT" "$@"',
+        "  fi",
+        '  exit "${ISOLATION_EXIT:-0}"',
+        "fi",
+        "exit 0",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    )
+    writeFileSync(join(repo, "scripts", "ci", "run-gitleaks.sh"), "exit 0\n")
+
+    if (options.realGate) {
+      cpSync(
+        join(root, "packages", "opencode", "script", "test-isolation"),
+        join(repo, "packages", "opencode", "script", "test-isolation"),
+        { recursive: true },
+      )
+      symlinkSync(join(root, "node_modules"), join(repo, "node_modules"), "dir")
+      const baseline = options.baseline ?? { version: 1, entries: [] }
+      mkdirSync(join(repo, ".ci"), { recursive: true })
+      writeFileSync(join(repo, ".ci", "test-isolation-baseline.json"), JSON.stringify(baseline, null, 2) + "\n")
+    }
+
+    // A rename destination is written after `git mv`; creating it here first
+    // would make the move fail on an existing file.
+    const renameTargets = new Set((options.renamed ?? []).map(([, to]) => to))
+    for (const [file, content] of Object.entries(options.contents ?? {})) {
+      if (renameTargets.has(file)) continue
+      mkdirSync(dirname(join(repo, file)), { recursive: true })
+      writeFileSync(join(repo, file), content)
+    }
+    git(repo, ["init", "-q"])
+    git(repo, ["config", "user.email", "hook-test@example.com"])
+    git(repo, ["config", "user.name", "hook test"])
+    // Deletions and renames only produce a `D`/`R` status against a base
+    // commit: a file that was never committed and is simply absent is invisible
+    // to `git diff --cached`. Commit the source paths first, then remove or
+    // move them in the index.
+    const renamedFrom = (options.renamed ?? []).map(([from]) => from)
+    const baseFiles = [...(options.deleted ?? []), ...renamedFrom]
+    if (baseFiles.length > 0) {
+      for (const file of baseFiles) {
+        if (existsSync(join(repo, file))) continue
+        mkdirSync(dirname(join(repo, file)), { recursive: true })
+        writeFileSync(join(repo, file), "expect(1).toBe(1)\n")
+      }
+      git(repo, ["add", "--", ...baseFiles])
+      git(repo, ["commit", "-q", "-m", "base"])
+      if (options.deleted?.length) git(repo, ["rm", "-q", "--", ...options.deleted])
+      for (const [from, to] of options.renamed ?? []) {
+        mkdirSync(dirname(join(repo, to)), { recursive: true })
+        git(repo, ["mv", "--", from, to])
+        const content = options.contents?.[to]
+        if (content !== undefined) writeFileSync(join(repo, to), content)
+      }
+    }
+    // A deletion-only commit has nothing to add; `git add` with no pathspec
+    // fails, so only run it when the staged set is non-empty.
+    if (options.staged.length > 0) git(repo, ["add", "--", ...options.staged])
+
+    const result = Bun.spawnSync({
+      cmd: ["sh", "-c", hook],
+      cwd: repo,
+      env: {
+        ...cleanGitEnv(),
+        PATH: `${bin}:${minimalPath}`,
+        ELLAMAKA_TEST_CAPTURE: capture,
+        CALL_MARKER: callMarker,
+        ISOLATION_EXIT: String(options.isolationExit ?? 0),
+        REAL_GATE: options.realGate ? "1" : "0",
+        REAL_BUN: process.execPath,
+        GATE_SCRIPT: "./packages/opencode/script/test-isolation/check.ts",
+      },
+    })
+    return {
+      exitCode: result.exitCode,
+      calls: readCalls(capture, callMarker),
+      output: `${result.stdout.toString()}${result.stderr.toString()}`,
+    }
+  }
+
+  const isolationCalls = (calls: string[][]) => calls.filter((call) => call.includes("check:test-isolation"))
+
+  test("Tier 1 re-scans the whole repository when a harness path is staged", () => {
+    for (const harness of [
+      "packages/demo/bunfig.toml",
+      "packages/demo/test/preload.ts",
+      "packages/opencode/script/test-isolation/gate.ts",
+    ]) {
+      const result = runHookRepo({ staged: [harness], contents: { [harness]: "x\n" } })
+      expect(result.exitCode, harness).toBe(0)
+      expect(isolationCalls(result.calls), harness).toEqual([["run", "check:test-isolation"]])
+    }
   })
+
+  test("Tier 2 runs the local mode on exactly the staged test files", () => {
+    const staged = [
+      "packages/demo/src/thing.test.ts",
+      "packages/demo/src/thing.ts",
+      "packages/demo/test/fixtures/sample.json",
+    ]
+    const result = runHookRepo({
+      staged,
+      contents: {
+        "packages/demo/src/thing.test.ts": "expect(1).toBe(1)\n",
+        "packages/demo/src/thing.ts": "export const value = 1\n",
+        "packages/demo/test/fixtures/sample.json": "{}\n",
+      },
+    })
+    expect(result.exitCode).toBe(0)
+    const calls = isolationCalls(result.calls)
+    expect(calls).toHaveLength(1)
+    const [call] = calls
+    if (!call) throw new Error("expected one isolation call")
+    expect(call.slice(0, 4)).toEqual(["run", "check:test-isolation", "--", "--files"])
+    // Only the test file is handed to `--files`. A non-code fixture such as
+    // sample.json is not a test file, so `--files` would skip it while still
+    // printing a pass; routing it there produced a false green.
+    expect(call.slice(4)).toEqual(["packages/demo/src/thing.test.ts"])
+  })
+
+  test("Tier 1 runs the full scan for a staged code fixture or helper", () => {
+    // A helper outside any test directory still lives under `*/test/lib/`, and
+    // a fixture module under `*/test/fixtures/` participates in the package
+    // level TISO009 reachable-helper analysis. `--files` never scans either
+    // one, so both have to take the full-scan route.
+    for (const helper of ["packages/demo/test/fixtures/helper.ts", "packages/demo/test/lib/util.ts"]) {
+      const result = runHookRepo({ staged: [helper], contents: { [helper]: "export const helper = 1\n" } })
+      expect(result.exitCode, helper).toBe(0)
+      expect(isolationCalls(result.calls), helper).toEqual([["run", "check:test-isolation"]])
+    }
+  })
+
+  test("Tier 3 skips the gate for a non-code fixture alone", () => {
+    // A data fixture holds no code and is not a test file: no rule in either
+    // mode can inspect it, so paying for a scan would be pure overhead.
+    const result = runHookRepo({
+      staged: ["packages/demo/test/fixtures/sample.json"],
+      contents: { "packages/demo/test/fixtures/sample.json": "{}\n" },
+    })
+    expect(result.exitCode).toBe(0)
+    expect(isolationCalls(result.calls)).toEqual([])
+  })
+
+  test("Tier 1 runs the full scan for a deleted harness file on a deletion-only commit", () => {
+    // `staged` only collects ACMRT, so a commit that just deletes a harness
+    // file leaves it empty. The deletion still needs the full scan: a removed
+    // preload or bunfig changes how every test in the package runs.
+    for (const harness of ["packages/demo/bunfig.toml", "packages/demo/test/preload.ts"]) {
+      const result = runHookRepo({ staged: [], deleted: [harness], contents: { [harness]: "x\n" } })
+      expect(result.exitCode, harness).toBe(0)
+      expect(isolationCalls(result.calls), harness).toEqual([["run", "check:test-isolation"]])
+    }
+  })
+
+  test("Tier 1 runs the full scan for a deleted test file on a deletion-only commit", () => {
+    // Deleting a baselined test file leaves a stale TISO007 entry behind, and
+    // only the full scan can see it.
+    const result = runHookRepo({ staged: [], deleted: ["packages/demo/src/old.test.ts"] })
+    expect(result.exitCode).toBe(0)
+    expect(isolationCalls(result.calls)).toEqual([["run", "check:test-isolation"]])
+  })
+
+  test("Tier 1 runs the full scan when a test file is renamed", () => {
+    // A rename reports the new path under ACMRT and hides the old one from the
+    // `D` filter unless `--no-renames` is used. The old name may still own
+    // baseline entries, so the full scan has to run either way.
+    const result = runHookRepo({
+      staged: ["packages/demo/src/bar.test.ts"],
+      renamed: [["packages/demo/src/foo.test.ts", "packages/demo/src/bar.test.ts"]],
+      contents: { "packages/demo/src/bar.test.ts": "expect(2).toBe(2)\n" },
+    })
+    expect(result.exitCode).toBe(0)
+    expect(isolationCalls(result.calls)).toEqual([["run", "check:test-isolation"]])
+  })
+
+  test("Tier 3 skips the gate when an ordinary business file is deleted", () => {
+    // A deleted product file carries no test harness meaning and has no
+    // baseline entry, so the deletion must stay on the zero-overhead path.
+    const result = runHookRepo({ staged: [], deleted: ["packages/demo/src/thing.ts"] })
+    expect(result.exitCode).toBe(0)
+    expect(isolationCalls(result.calls)).toEqual([])
+  })
+
+  test("Tier 3 leaves the isolation gate untouched for unrelated changes", () => {
+    const result = runHookRepo({
+      staged: ["packages/demo/src/thing.ts", "docs/notes.md"],
+      contents: {
+        "packages/demo/src/thing.ts": "export const value = 1\n",
+        "docs/notes.md": "notes\n",
+      },
+    })
+    expect(result.exitCode).toBe(0)
+    expect(isolationCalls(result.calls)).toEqual([])
+  })
+
+  test("blocks the commit when the local gate finds a new TISO010 violation", () => {
+    const testFile = "packages/demo/src/thing.test.ts"
+    const result = runHookRepo({
+      staged: [testFile],
+      contents: {
+        [testFile]: [
+          'const source = await Bun.file(new URL("./thing.ts", import.meta.url)).text()',
+          'expect(source).toContain("value")',
+        ].join("\n"),
+        "packages/demo/src/thing.ts": "export const value = true\n",
+      },
+      realGate: true,
+    })
+    // The real `--files` entry point reports the TISO010 violation and exits 1;
+    // the hook must surface that failure instead of swallowing it.
+    expect(result.exitCode).not.toBe(0)
+    expect(result.output).toContain("TISO010")
+    const calls = isolationCalls(result.calls)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain("--files")
+  })
+
+  test("does not block an unrelated commit on stale baseline entries outside the staged set", () => {
+    const stagedFile = "packages/demo/src/clean.test.ts"
+    const result = runHookRepo({
+      staged: [stagedFile],
+      contents: { [stagedFile]: "expect(1).toBe(1)\n" },
+      realGate: true,
+      baseline: {
+        version: 1,
+        entries: [{ rule: "TISO001", file: "packages/demo/src/other.test.ts", detail: "mock.module(x)", count: 1 }],
+      },
+    })
+    // The full gate would fail TISO007 on that stale entry; local mode must not
+    // look at files the commit does not touch.
+    expect(result.exitCode).toBe(0)
+    expect(result.output).not.toContain("STALE")
+    expect(result.output).not.toContain("TISO007")
+  })
+})
+
+/** A PATH entry with stubbed `uname` for one platform, prepended to minimalPath. */
+function platformBin(os: string, arch: string): string {
+  const dir = mkdtempSync(join(scratch, "bin-"))
+  writeFileSync(
+    join(dir, "uname"),
+    [
+      "#!/bin/sh",
+      'case "$1" in',
+      `  -s) echo ${JSON.stringify(os)} ;;`,
+      `  -m) echo ${JSON.stringify(arch)} ;;`,
+      `  *) echo ${JSON.stringify(os)} ;;`,
+      "esac",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  )
+  return dir
+}
+
+/** A PATH entry with the Linux prerequisites stubbed and a scripted bwrap. */
+function sandboxBin(bwrap: string): string {
+  const dir = mkdtempSync(join(scratch, "sandbox-bin-"))
+  writeFileSync(join(dir, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 })
+  writeFileSync(join(dir, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 })
+  writeFileSync(join(dir, "bwrap"), bwrap, { mode: 0o755 })
+  return dir
+}
+
+function runSandbox(bwrap: string) {
+  const bin = sandboxBin(bwrap)
+  const result = Bun.spawnSync({
+    cmd: ["bash", join(root, "scripts", "ci", "prepare-dsh-sandbox.sh")],
+    env: { ...cleanGitEnv(), PATH: `${bin}:${minimalPath}` },
+  })
+  return {
+    exitCode: result.exitCode,
+    output: `${result.stdout.toString()}${result.stderr.toString()}`,
+  }
+}
+
+describe("gitleaks bootstrap", () => {
+  test("pins the release version and the official checksum for every supported asset", () => {
+    // For each platform the wrapper must resolve the pinned checksum for that
+    // asset. A corrupted download makes it name the expected digest, which
+    // proves version + per-asset pin by real execution.
+    const cases = [
+      { os: "Darwin", arch: "arm64", key: "darwin_arm64" },
+      { os: "Darwin", arch: "x86_64", key: "darwin_x64" },
+      { os: "Linux", arch: "aarch64", key: "linux_arm64" },
+      { os: "Linux", arch: "x86_64", key: "linux_x64" },
+    ] as const
+    for (const c of cases) {
+      const bin = platformBin(c.os, c.arch)
+      const mirror = mkdtempSync(join(scratch, "mirror-"))
+      const cache = mkdtempSync(join(scratch, "cache-"))
+      const asset = `gitleaks_${PINNED_VERSION}_${c.key}.tar.gz`
+      writeFileSync(join(mirror, asset), "not the pinned artifact")
+
+      const result = runWrapper(["version"], root, {
+        PATH: `${bin}:${minimalPath}`,
+        GITLEAKS_DOWNLOAD_BASE_URL: `file://${mirror}`,
+        XDG_CACHE_HOME: cache,
+      })
+      expect(result.exitCode, c.key).not.toBe(0)
+      expect(result.output, c.key).toContain(PINNED_VERSION)
+      expect(result.output, c.key).toContain(PINNED_CHECKSUMS[c.key]!)
+      // Nothing is installed from a rejected archive.
+      expect(existsSync(join(cache, "ellamaka", "gitleaks", PINNED_VERSION, "gitleaks")), c.key).toBe(false)
+    }
+  }, 300_000)
+
+  test("resolves the verified binary from its cache, never from PATH", () => {
+    // A decoy `gitleaks` on PATH must never be executed: the wrapper always
+    // runs the checksum-verified cache copy.
+    const bin = mkdtempSync(join(scratch, "decoy-"))
+    const marker = join(scratch, "decoy-ran")
+    writeFileSync(join(bin, "gitleaks"), `#!/bin/sh\ntouch ${JSON.stringify(marker)}\nexit 1\n`, { mode: 0o755 })
+
+    const result = runWrapper(["version"], root, { PATH: `${bin}:${minimalPath}` })
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain(PINNED_VERSION)
+    expect(existsSync(marker)).toBe(false)
+  }, 300_000)
 
   test("verifies the checksum before executing and never needs a global install", () => {
-    expect(wrapper).toContain("sha256sum")
-    expect(wrapper).toContain("shasum -a 256")
-    expect(wrapper).toMatch(/checksum mismatch/i)
-    // The binary is resolved from the cache, not from PATH.
-    expect(wrapper).not.toMatch(/command -v gitleaks/)
-  })
-
-  test("caches the verified binary under the user cache directory", () => {
-    expect(wrapper).toContain("XDG_CACHE_HOME:-$HOME/.cache")
-    expect(wrapper).toContain("ellamaka/gitleaks")
-    expect(wrapper).toContain("ellamaka/gitleaks/${GITLEAKS_VERSION}")
-    // Nothing is vendored into the repository.
+    // Covered behaviorally above: a corrupted archive is rejected and never
+    // installed, and a PATH copy is never used. Here we keep the repository
+    // clean of any vendored binary.
     expect(existsSync(join(root, "vendor", "gitleaks"))).toBe(false)
     expect(existsSync(join(root, "scripts", "ci", "gitleaks"))).toBe(false)
   })
@@ -517,15 +887,42 @@ describe("gitleaks bootstrap", () => {
 })
 
 describe("DSH sandbox preparation", () => {
-  test("probes bubblewrap for real and fails the job when it cannot confine", () => {
-    expect(prepare).toContain("bwrap")
-    expect(prepare).toContain("--unshare-pid")
-    expect(prepare).toContain("apparmor_restrict_unprivileged_userns")
-    expect(prepare).toContain("unprivileged_userns_clone")
-    // Probe failure is a hard failure, never a skip.
-    expect(prepare).toMatch(/probe failed|cannot create/i)
-    expect(prepare).not.toContain("|| true")
-    expect(prepare).not.toContain("exit 0")
+  test("probes bubblewrap for real and passes the job when it can confine", () => {
+    // A working bwrap: read-only and workspace-write probes succeed, and the
+    // read-only enforcement probe (writing at /) is denied.
+    const result = runSandbox(
+      [
+        "#!/bin/sh",
+        'case "$*" in',
+        "  *ellamaka-sandbox-probe*) exit 1 ;;",
+        '  *--version*) echo "bwrap 0.9.0" ;;',
+        "  *) exit 0 ;;",
+        "esac",
+        "",
+      ].join("\n"),
+    )
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain("ok: DSH system sandbox is available")
+  })
+
+  test("fails the job when a namespace cannot be created", () => {
+    // The read-only profile probe fails: the script must exit non-zero instead
+    // of skipping, so a release gate cannot pass without a working sandbox.
+    const result = runSandbox(
+      ["#!/bin/sh", 'case "$*" in', '  *--version*) echo "bwrap 0.9.0" ;;', "  *) exit 1 ;;", "esac", ""].join("\n"),
+    )
+    expect(result.exitCode).not.toBe(0)
+    expect(result.output).toMatch(/probe failed|cannot create/i)
+  })
+
+  test("fails when confinement is not enforced (a write to / succeeds)", () => {
+    const result = runSandbox(
+      ["#!/bin/sh", 'case "$*" in', '  *--version*) echo "bwrap 0.9.0" ;;', "  *) exit 0 ;;", "esac", ""].join("\n"),
+    )
+    // The read-only enforcement probe must be denied; here every invocation
+    // succeeds, so the script reports that confinement is missing.
+    expect(result.exitCode).not.toBe(0)
+    expect(result.output).toMatch(/read-only|confine/i)
   })
 
   test("the Publish workflows call the probe instead of installing ad hoc", () => {

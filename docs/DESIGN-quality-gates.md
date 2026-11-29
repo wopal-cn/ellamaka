@@ -171,13 +171,17 @@ bun run format:check               # 对同一范围执行 prettier --check
 `src/wopal/`、`src/workbench/` 以外的本地定制文件既不在 lint 保护内、也不在格式化范围内，这是为避免与上游
 合并冲突而接受的已知缺口，不得据此宣称上游代码同样受保护。
 
-**新增门禁必须同时进入两处。** CI 只在 nightly 与手动触发运行（CI 额度是明确的产品约束，不在 push/PR 上触发）；
-实时拦截由提交钩子承担，nightly 覆盖 `--verify` 绕过与本地环境漂移。`bun run ci:local` 是 nightly 的手写步骤副本，
-不读取 workflow 定义。新增任何门禁步骤必须同步加入 `ci-local.sh`，否则会出现「本地预检全绿、nightly 失败」的错位。
+**新增门禁必须同时进入两处，且常规单测先于顺序隔离。** CI 只在 nightly 与手动触发运行（CI 额度是明确的产品约束，不在 push/PR 上触发）；
+实时拦截由提交钩子承担，nightly 覆盖 `--no-verify` 绕过与本地环境漂移。`bun run ci:local` 是 nightly 的手写步骤副本，
+不读取 workflow 定义。两处均在 lint / format / CSS 门禁之后先执行 `Unit tests`（`bunx turbo run test:ci`）与 `Root script tests`（`scripts/lib/*.test.ts`），
+再执行 `Test order isolation`。新增任何门禁步骤必须同步加入 `ci-local.sh`，否则会出现「本地预检全绿、nightly 失败」的错位。
 
-**提交钩子的已知限制。** 钩子读取工作区内容而非索引内容，部分暂存（同一文件既有已暂存改动又有未暂存改动）
-存在漏检。修复路径是显式运行 `bun run format`，不接受钩子改写索引。钩子内的密钥扫描、lint、格式化三项相互独立执行，
-任一项失败整体即失败。
+**提交钩子的四项独立检查与已知限制。** `.husky/pre-commit` 并行汇集 lint、formatting、test isolation 与 secrets（gitleaks）四项检查状态，
+任一项失败不短路其余检查，整体即失败；钩子兼容 macOS bash 3.2 与 Linux dash，不运行 `bun test`，也不改写索引。
+其中 test isolation 检查按三档路由触发：暂存或删除/重命名旧路径（`--no-renames --diff-filter=D`）含 `bunfig.toml`、含 `preload` 路径、`packages/opencode/script/test-isolation/**`、测试辅助/fixture 代码文件（`*/test/fixture*`、`*/__fixtures__/*`、`*/test/lib/*`、`*/test/helper*`），或删除/重命名测试文件（`*.test.*` / `*.spec.*`）时运行全量
+`bun run check:test-isolation`；未命中但暂存含测试文件（`*.test.*` / `*.spec.*`）时仅对该批测试文件运行 `bun run check:test-isolation -- --files <staged...>`
+（拦截新增文件级违规且不受未暂存 stale 基线干扰）；普通业务代码、文档与非代码 fixture 数据变更零开销跳过。钩子读取工作区内容而非索引内容，部分暂存（同一文件既有已暂存改动又有未暂存改动）
+存在漏检；修复路径是显式运行 `bun run format` / `bun run lint:fix`，不接受钩子改写索引。
 
 **失败后果。** lint 失败时输出每个违规的文件、规则、消息与「基线/当前」次数，并区分新键、次数上升、stale 三类；
 stale 提示运行 `lint:fix`。`lint:fix` 在检测到放大时拒绝写入，基线文件逐字节不变。格式化失败时提示运行

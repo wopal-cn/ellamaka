@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { app } from "electron"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { scopedEnv } from "../../test/fixture/process-env"
+import { dshPluginLogger } from "./dsh-plugin-logger"
 import {
   createSidecarEnv,
   createSidecarOutputForwarder,
@@ -117,14 +118,48 @@ describe("createSidecarEnv", () => {
 })
 
 describe("sidecar diagnostic routing", () => {
-  test("suppresses Node's raw warning printer after the structured logger is installed", () => {
-    const server = readFileSync(join(import.meta.dir, "server.ts"), "utf8")
-    const sidecar = readFileSync(join(import.meta.dir, "sidecar.ts"), "utf8")
+  test("dsh plugin records route through the mounted profile logger", () => {
+    // A mounted profile owns its own routing; the plugin logger must use it
+    // rather than the sidecar fallback, so a plugin line keeps its container's
+    // routing and redaction.
+    const records: string[] = []
+    const ctx = {
+      logger: (service: string) => ({
+        info: (message: string) => records.push(`info:${service}:${message}`),
+        warn: (message: string) => records.push(`warn:${service}:${message}`),
+        error: (message: string) => records.push(`error:${service}:${message}`),
+      }),
+    }
+    const fallback = {
+      info: (message?: unknown) => records.push(`fallback-info:${String(message)}`),
+      warn: (message?: unknown) => records.push(`fallback-warn:${String(message)}`),
+      error: (message?: unknown) => records.push(`fallback-error:${String(message)}`),
+    }
 
-    expect(server).toContain('"--no-warnings"')
-    expect(sidecar).toContain("await Log.init({\n      print: false,")
-    expect(sidecar).not.toContain("console.warn(")
-    expect(sidecar).toContain("logger: dshPluginLogger(")
+    const logger = dshPluginLogger(ctx, fallback)
+    logger.info("mounted")
+    logger.warn("degraded")
+    logger.error("failed")
+
+    expect(records).toEqual(["info:dsh-plugins:mounted", "warn:dsh-plugins:degraded", "error:dsh-plugins:failed"])
+  })
+
+  test("without a usable profile logger the structured sidecar logger stays the fallback", () => {
+    // The fallback is the sidecar's structured logger, never a raw console
+    // call, so a plugin record cannot bypass routing and redaction.
+    const records: string[] = []
+    const fallback = {
+      info: (message?: unknown) => records.push(`fallback-info:${String(message)}`),
+      warn: (message?: unknown) => records.push(`fallback-warn:${String(message)}`),
+      error: (message?: unknown) => records.push(`fallback-error:${String(message)}`),
+    }
+
+    for (const ctx of [undefined, null, {}, { logger: "not-a-function" }]) {
+      const logger = dshPluginLogger(ctx, fallback)
+      logger.warn("kept")
+    }
+
+    expect(records).toEqual(["fallback-warn:kept", "fallback-warn:kept", "fallback-warn:kept", "fallback-warn:kept"])
   })
 
   test("bounds repetitive sidecar stdout or stderr relays with an explicit summary", () => {
@@ -144,31 +179,6 @@ describe("sidecar diagnostic routing", () => {
     forward.write("after-window\n")
 
     expect(output).toEqual(["first", "second", "sidecar output suppressed 2 records in 1000ms", "after-window"])
-  })
-})
-
-describe("Desktop startup wiring", () => {
-  test("resolves the Host Environment exactly once and passes it to the sidecar and IPC", () => {
-    const index = readFileSync(join(import.meta.dir, "index.ts"), "utf8")
-
-    // One resolution per launch (AC#5): restarts reuse the captured snapshot.
-    expect(index.match(/resolveDesktopHostEnvironment\(/g)).toHaveLength(1)
-    // The second WOPAL_HOME shell probe is gone.
-    expect(index).not.toContain("probeWopalHomeFromShell")
-    // The root is bound through the owning Home API (rebases Global.Path);
-    // assigning process.env alone would leave the initialized view stale.
-    expect(index).toContain("bindDesktopProductRoot(host.home)")
-    expect(index).not.toContain("process.env.WOPAL_HOME = host.home")
-    expect(index.indexOf("bindDesktopProductRoot(host.home)")).toBeLessThan(index.indexOf("yield* startWorkbench("))
-    expect(index).toContain("createSidecarSpawner(needsMigration, opts.host)")
-    expect(index).toContain("homePath: opts.host.home")
-  })
-
-  test("never rebuilds the sidecar env from the Main process environment", () => {
-    const server = readFileSync(join(import.meta.dir, "server.ts"), "utf8")
-
-    expect(server).not.toContain("preferAppEnv")
-    expect(server).not.toContain("process.env.WOPAL_HOME")
   })
 })
 
@@ -273,7 +283,12 @@ describe("sidecar credentials cleanup", () => {
 type ForkCall = {
   modulePath: string
   args: string[]
-  options: { env: Record<string, string | undefined>; cwd: string; serviceName: string }
+  options: {
+    env: Record<string, string | undefined>
+    cwd: string
+    serviceName: string
+    execArgv: string[]
+  }
 }
 
 type StartMessage = {
@@ -302,7 +317,12 @@ function createFakeFork() {
     calls.push({
       modulePath,
       args: args ?? [],
-      options: { env: options?.env ?? {}, cwd: options?.cwd ?? "", serviceName: options?.serviceName ?? "" },
+      options: {
+        env: options?.env ?? {},
+        cwd: options?.cwd ?? "",
+        serviceName: options?.serviceName ?? "",
+        execArgv: options?.execArgv ?? [],
+      },
     })
     const process = new EventEmitter()
     const child = Object.assign(process, {
@@ -386,6 +406,9 @@ describe("spawnLocalServer fork contract", () => {
 
       for (const call of fake.calls) {
         expect(call.modulePath.endsWith("sidecar.js")).toBe(true)
+        // Node's raw warning printer stays off so a dependency warning cannot
+        // flood the Desktop log; `Log.init()` in the sidecar still records it.
+        expect(call.options.execArgv).toContain("--no-warnings")
         expect(call.options.env.PATH).toBe("/opt/homebrew/bin:/usr/bin:/bin")
         expect(call.options.env.WOPAL_HOME).toBe(root)
         expect(call.options.env.DSH_HOME).toBe(join(root, "dsh", "home"))

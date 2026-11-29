@@ -31,7 +31,6 @@ const LAYER_SCRIPTS: Record<Layer, Partial<Record<ConcretePackage, string>>> = {
   e2e: {
     opencode: "test:e2e",
     "ellamaka-app": "test:e2e",
-    "ellamaka-desktop": "test:e2e",
   },
 }
 

@@ -7,20 +7,28 @@ import { prepareInstancePluginDependencies } from "./instance-preparation"
 
 const compatibilityPreparation = new Map<string, Promise<void>>()
 
+const HOST_PLUGIN_CONTRACT = "@wopal/ellamaka-plugin"
+
+/**
+ * The branded plugin contract dependency every non-Space compatibility
+ * directory installs.
+ *
+ * The version follows the prerelease-stripped base (`InstallationVersionBase`)
+ * so a candidate build (`2.0.5-rc.7`) still resolves the published `2.0.5`
+ * contract; a local build leaves it unpinned so the workspace link wins. Kept
+ * pure so the pin is provable without reading this file's text.
+ */
+export function compatibilityPluginDependency(): { name: string; version: string | undefined } {
+  return { name: HOST_PLUGIN_CONTRACT, version: InstallationLocal ? undefined : InstallationVersionBase }
+}
+
 function prepareCompatibilityDirectory(dir: string): Promise<void> {
   const key = path.resolve(dir)
   const active = compatibilityPreparation.get(key)
   if (active) return active
   const run = (async () => {
     await ensureInstallGitignore(dir)
-    await Npm.install(dir, {
-      add: [
-        {
-          name: "@wopal/ellamaka-plugin",
-          version: InstallationLocal ? undefined : InstallationVersionBase,
-        },
-      ],
-    })
+    await Npm.install(dir, { add: [compatibilityPluginDependency()] })
   })().finally(() => compatibilityPreparation.delete(key))
   compatibilityPreparation.set(key, run)
   return run

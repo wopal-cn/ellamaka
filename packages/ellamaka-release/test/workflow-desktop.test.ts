@@ -2,15 +2,25 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "fs"
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
+import { planWithdraw } from "../src/cleanup/core"
+import { PRODUCTS } from "../src/cleanup/products"
+import { scopedEnv } from "./fixture/process-env"
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
 const root = resolve(currentDir, "..", "..", "..")
 const workflow = readFileSync(join(root, ".github", "workflows", "publish-ellamaka-desktop.yml"), "utf8")
-const builderConfig = readFileSync(join(root, "packages", "ellamaka-desktop", "electron-builder.config.ts"), "utf8")
-const finalizeScript = readFileSync(
-  join(root, "packages", "ellamaka-desktop", "scripts", "finalize-latest-json.ts"),
-  "utf8",
-)
+
+/**
+ * `electron-builder.config.ts` resolves the build channel at import time, so
+ * the module needs a vocabulary-valid channel in the environment around the
+ * dynamic import. The real config is then built per channel and asserted on
+ * as an object — the packaging targets are the product behavior, not a string
+ * in the file.
+ */
+const builder = await (async () => {
+  using _scope = scopedEnv({ ELLAMAKA_CHANNEL: "stable" })
+  return await import("../../ellamaka-desktop/electron-builder.config")
+})()
 
 /** The `release` job's YAML, so npm/OIDC assertions cannot match another job. */
 function releaseJob(): string {
@@ -49,11 +59,19 @@ describe("publish-ellamaka-desktop workflow", () => {
   })
 
   test("no longer produces or uploads rpm packages", () => {
+    // The workflow must not mention rpm artifacts at all (a glob or MIME type
+    // left behind would drag rpm back into the published set).
     expect(workflow).not.toMatch(/\*\.rpm/)
     expect(workflow).not.toContain("application/x-rpm")
-    expect(builderConfig).toContain('target: ["AppImage", "deb"]')
-    expect(builderConfig).not.toMatch(/rpm/)
-    expect(finalizeScript).not.toMatch(/\.rpm/)
+
+    // Both publishable channels build only AppImage + deb for Linux — proven
+    // by the real config object, so a target added back fails here.
+    for (const channel of ["stable", "beta"] as const) {
+      const config = builder.buildDesktopConfig(channel, {})
+      expect(config.linux?.target).toEqual(["AppImage", "deb"])
+      // No rpm artifact name, target, or extra resource survives anywhere.
+      expect(JSON.stringify(config).toLowerCase()).not.toContain("rpm")
+    }
   })
 
   test("versions updater feeds and blockmaps for withdrawal restore", () => {
@@ -66,13 +84,38 @@ describe("publish-ellamaka-desktop workflow", () => {
   })
 
   test("cleanup withdraw restores the whole latest channel and guards fallback health", () => {
-    const cleanupCli = readFileSync(join(root, "packages", "ellamaka-release", "src", "cli", "cleanup.ts"), "utf8")
-    const core = readFileSync(join(root, "packages", "ellamaka-release", "src", "cleanup", "core.ts"), "utf8")
+    // Drive the real withdrawal planner with the desktop product config: a
+    // beta withdrawal must restore the whole latest channel (manifest + feeds
+    // + updater copies), and a withdrawn fallback must be refused.
+    const desktop = PRODUCTS["ellamaka-desktop"]
+    const snapshot = {
+      versionedPaths: ["ellamaka-desktop/beta/v1.16.0-beta.1", "ellamaka-desktop/beta/v1.15.0-beta.2"],
+      tags: [],
+    }
+    const aliases = { "ellamaka-desktop/beta/latest/manifest.json": "1.16.0-beta.1" }
 
-    // 恢复整个 latest 通道（不止 manifest），fallback 自身已撤回时拒绝
-    expect(core).toContain("restore-latest-channel")
-    expect(cleanupCli).toContain("listR2ObjectKeys")
-    expect(core).toContain("itself withdrawn")
+    const plan = planWithdraw({
+      config: desktop,
+      version: "1.16.0-beta.1",
+      snapshot,
+      aliases,
+      withdrawn: { products: { "ellamaka-desktop": ["1.16.0-beta.1"] } },
+      fallbackVersion: "1.15.0-beta.2",
+    })
+    expect(plan.allowed).toBe(true)
+    // Restores the channel root, not just the manifest file.
+    expect(plan.steps).toContainEqual({ action: "restore-latest-channel", target: "ellamaka-desktop/beta/latest" })
+
+    const blocked = planWithdraw({
+      config: desktop,
+      version: "1.16.0-beta.1",
+      snapshot,
+      aliases,
+      withdrawn: { products: { "ellamaka-desktop": ["1.16.0-beta.1", "1.15.0-beta.2"] } },
+      fallbackVersion: "1.15.0-beta.2",
+    })
+    expect(blocked.allowed).toBe(false)
+    expect(blocked.reason).toContain("itself withdrawn")
   })
 
   test("withdraw purge covers latest feeds and updater copies", () => {

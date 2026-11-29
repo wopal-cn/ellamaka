@@ -10,8 +10,9 @@ import { app, BrowserWindow, dialog } from "electron"
 import contextMenu from "electron-context-menu"
 
 import type { InitStep, SidecarRuntimeState, SqliteMigrationProgress } from "../preload/types"
-import { checkAppExists } from "./apps"
+import { createAppDiscovery } from "./apps"
 import { CHANNEL, UPDATER_ENABLED } from "./constants"
+import { desktopCdpEnabled, resolveDesktopCdpPort } from "./desktop-cdp"
 import {
   broadcastSidecarState,
   registerIpcHandlers,
@@ -294,9 +295,9 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
       setDisplayBackend: async () => undefined,
       parseMarkdown: async (markdown) => parseMarkdown(markdown),
       // Native app discovery runs in Main, which keeps the GUI-minimal inherited
-      // PATH. Pass the resolved Host Environment so a login-shell-only executable
-      // is still found without writing the shell env back into process.env.
-      checkAppExists: (appName) => checkAppExists(appName, opts.host.env),
+      // PATH. Discover against the resolved Host Environment so a login-shell-only
+      // executable is still found without writing the shell env back into process.env.
+      checkAppExists: createAppDiscovery(opts.host.env),
       loadingWindowComplete: () => {
         if (opts.loadingComplete) Deferred.doneUnsafe(opts.loadingComplete, Effect.void)
       },
@@ -395,8 +396,8 @@ const main = Effect.gen(function* () {
   app.commandLine.appendSwitch("proxy-bypass-list", "<-loopback>")
   const features = app.commandLine.getSwitchValue("enable-features")
   app.commandLine.appendSwitch("enable-features", features ? `${jsCallStackFeature},${features}` : jsCallStackFeature)
-  if (!app.isPackaged && process.env.ELLAMAKA_DESKTOP_CDP === "1") {
-    app.commandLine.appendSwitch("remote-debugging-port", process.env.ELLAMAKA_DESKTOP_CDP_PORT ?? "9222")
+  if (desktopCdpEnabled(app.isPackaged, process.env)) {
+    app.commandLine.appendSwitch("remote-debugging-port", resolveDesktopCdpPort(process.env))
   }
 
   if (!app.requestSingleInstanceLock()) {

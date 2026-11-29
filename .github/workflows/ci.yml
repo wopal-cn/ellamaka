@@ -108,16 +108,23 @@ jobs:
       - name: CSS check
         run: bun run --cwd packages/ellamaka-app lint:css
 
+      # Every package that ships a test:ci script runs it through the
+      # existing turbo task (turbo.json already declares its JUnit output).
+      # Unit tests run before the order check so a plain assertion regression
+      # fails here instead of being wrapped as an order-isolation failure.
+      - name: Unit tests
+        run: bunx turbo run test:ci
+
+      # Root convenience-script tests live outside every package's test:ci,
+      # so they need their own step to reach the nightly suite.
+      - name: Root script tests
+        run: bun test --config /dev/null scripts/lib/*.test.ts
+
       # Behavioural order check: the same suite must pass with the test files
       # loaded forwards, backwards, and in the two-file combinations that share
       # state. A suite that only passes in one order is order-dependent.
       - name: Test order isolation
         run: bun run --cwd packages/ellamaka-app check:test-order-isolation
-
-      # Every package that ships a test:ci script runs it through the
-      # existing turbo task (turbo.json already declares its JUnit output).
-      - name: Unit tests
-        run: bunx turbo run test:ci
 
   slow:
     name: DSH tool tests (real system sandbox)
@@ -154,3 +161,48 @@ jobs:
 
       - name: Run DSH tool tests
         run: bun run --cwd packages/ellamaka-cordis test:tools
+
+  # Browser end-to-end suites: Playwright for the shared App renderer, plus the
+  # real-HTTP e2e layer in opencode. These are not unit tests and cannot run
+  # under turbo's test:ci, but they were never executable anywhere before, so a
+  # broken user flow shipped unnoticed. They use mocked transports only, so no
+  # credentials or external network are involved.
+  e2e:
+    name: Browser and process end-to-end tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          for attempt in 1 2 3; do
+            bun install --frozen-lockfile && exit 0
+            echo "bun install failed (attempt $attempt/3), retrying"
+            sleep 20
+          done
+          exit 1
+
+      # The browser binary is not installed by `bun install`; Playwright's own
+      # installer pins it to the version in the dependency graph.
+      - name: Install Playwright browser
+        run: bunx playwright install --with-deps chromium
+
+      # Two independent suites, run from their owning packages so each uses
+      # that package's own runner configuration.
+      - name: Opencode end-to-end layer
+        run: bun run --cwd packages/opencode test:e2e
+
+      - name: App browser end-to-end suite
+        run: bun run --cwd packages/ellamaka-app test:e2e

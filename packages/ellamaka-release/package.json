@@ -18,6 +18,7 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
     "typecheck": "tsgo --noEmit",
     "publish:npm": "bun run src/cli/publish-npm.ts"
   }

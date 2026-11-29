@@ -16,8 +16,8 @@
   },
   "scripts": {
     "typecheck": "tsgo -b",
-    "test": "bun test --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit src",
-    "test:e2e": "bun test --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit e2e",
+    "test": "bun test --conditions=browser --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit src",
+    "test:ci": "mkdir -p test-results/unit && bun test --conditions=browser --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit --timeout 30000 src --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
     "predev": "bun ./scripts/predev.ts",
     "dev": "electron-vite dev",
     "prebuild": "bun ./scripts/prebuild.ts",

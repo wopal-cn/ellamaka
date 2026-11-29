@@ -58,7 +58,8 @@ test("preload process-state guard reports a leak and restores before the next te
 
   expect(result.exitCode).not.toBe(0)
   expect(result.output).toContain("[TISO101] test leaked process-global state:")
-  expect(result.output).toContain(`env.${key}: expected <unset>, got "dirty"`)
+  expect(result.output).toContain(`env.${key}: added`)
+  expect(result.output).not.toContain("dirty")
   expect(result.output).toContain("TISO101_RESTORED_BASELINE")
 })
 
@@ -75,5 +76,6 @@ test("preload process-state guard reports process state leaked by file afterAll"
 
   expect(result.exitCode).not.toBe(0)
   expect(result.output).toContain("[TISO101] test leaked process-global state:")
-  expect(result.output).toContain(`env.${key}: expected <unset>, got "dirty-after-all"`)
+  expect(result.output).toContain(`env.${key}: added`)
+  expect(result.output).not.toContain("dirty")
 })

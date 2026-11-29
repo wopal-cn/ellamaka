@@ -1,6 +1,7 @@
 ---
 name: ellamaka-app agent rules
 description: Long-lived SolidJS UI, state, async, and verification rules for Ellamaka App
+maintenance: Keep only durable constraints unique to ellamaka-app; update AGENTS.zh-CN.md in the same change.
 ---
 
 # Agent Development Rules
@@ -48,6 +49,8 @@ Core ownership facts:
 | Frontend/backend dev help | ../../scripts/dev.sh help          | Integrated development                              |
 
 Unit tests must use the package script, which sets the browser condition and happy-dom preload; raw bun test resolves the wrong SolidJS renderer for component tests. Typecheck uses `tsgo -b`; never run `tsc` directly.
+
+The Playwright suite under `e2e/` is a separate layer: it typechecks through `e2e/tsconfig.json` (`bunx tsgo --noEmit -p e2e`) and runs with `bun run test:e2e`. The nightly CI `e2e` job runs it, so a spec that no longer matches the shipped DOM or route is a real failure to fix or delete, never a spec to leave red.
 
 ## Implementation Rules
 

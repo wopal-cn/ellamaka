@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path"
 import { createCompatibilityFixture, type CompatibilityFixture } from "../../fixtures/compatibility/git-space"
 import { createSpaceService } from "../../../src/space/service"
-import { systemGit } from "../../../src/space/git"
+import { spaceGit } from "../../fixtures/compatibility/space"
 import type { SpacePreparationResult } from "../../../src/space/types"
 
 const fixtures: CompatibilityFixture[] = []
@@ -20,7 +20,7 @@ afterEach(() => {
 function service(value: CompatibilityFixture, prepareInstance?: () => Promise<SpacePreparationResult>) {
   return createSpaceService({
     host: { wopalHome: value.home },
-    git: systemGit,
+    git: spaceGit(value),
     ...(prepareInstance ? { prepareInstance } : {}),
   })
 }
@@ -202,7 +202,7 @@ describe("space init create/reuse", () => {
     let attempts = 0
     const failing = createSpaceService({
       host: { wopalHome: value.home },
-      git: systemGit,
+      git: spaceGit(value),
       prepareInstance: async () => {
         attempts += 1
         return { status: "failed", error: { code: "PREPARE_FAILED", message: "plugin install failed" } }
@@ -277,7 +277,7 @@ describe("space init create/reuse", () => {
     const value = fixture()
     const result = await createSpaceService({
       host: { wopalHome: value.home, directory: value.root },
-      git: systemGit,
+      git: spaceGit(value),
     }).init({ name: "host-space", type: "coding" })
     expect(result.space.path).toBe(join(value.root, "host-space"))
     expect(existsSync(join(value.root, "host-space", ".wopal", "AGENTS.md"))).toBe(true)

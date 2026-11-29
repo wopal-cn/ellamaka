@@ -1,6 +1,7 @@
 ---
 name: ellamaka-desktop rules
 description: Ellamaka Desktop 长期有效的 Electron 壳层、IPC、sidecar 归属与验证规则
+maintenance: 仅保留 ellamaka-desktop 独有的长期约束；改动时同步更新 AGENTS.md。
 ---
 
 # Agent Development Rules
@@ -37,13 +38,13 @@ ellamaka-desktop 是共用 ellamaka-app renderer 的 Electron 宿主。Main 拥�
 
 从 packages/ellamaka-desktop/ 运行。
 
-| Scenario     | Command                                                | When                       |
-| ------------ | ------------------------------------------------------ | -------------------------- |
-| 测试         | bun test --preload ./electron-mock.ts --force-exit src | Main/preload/renderer 逻辑 |
-| 类型检查     | bun run typecheck                                      | 修改 TypeScript 后         |
-| 构建         | bun run build                                          | 修改 Desktop 后            |
-| macOS 开发包 | bun run package:mac                                    | 检查打包和资源路径         |
-| 联调帮助     | ../../scripts/dev.sh help                              | 跨包 GUI 验证              |
+| Scenario     | Command                   | When                       |
+| ------------ | ------------------------- | -------------------------- |
+| 测试         | bun run test              | Main/preload/renderer 逻辑 |
+| 类型检查     | bun run typecheck         | 修改 TypeScript 后         |
+| 构建         | bun run build             | 修改 Desktop 后            |
+| macOS 开发包 | bun run package:mac       | 检查打包和资源路径         |
+| 联调帮助     | ../../scripts/dev.sh help | 跨包 GUI 验证              |
 
 修改 sidecar 代码后，Desktop 构建前先运行 `bun ../opencode/script/build-node.ts` 构建 opencode sidecar。
 

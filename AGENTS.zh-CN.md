@@ -74,12 +74,21 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | 测试隔离    | `bun run check:test-isolation`                         | 新增违规                          |
 | 构建与打包  | `./scripts/build.sh cli`、`./scripts/build.sh desktop` | 构建或打包失败                    |
 
+验证范围按风险边界放大，不要每次改动都跑全量套件。每次变更仍必须跑能证明它的那一层，变的只是范围；完整本地副本在交付前跑一次：
+
+| 变更范围                                   | 验证方式                                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| 单文件、无跨模块契约变化                   | 该文件的测试、`bun run lint:files <files>`、`bun run check:test-isolation -- --files <files>` |
+| 同一包内多个文件                           | 该包的 `test:ci`、`bun run lint`、`bun run format:check`                                      |
+| 跨包改动或类型契约变化                     | 以上再加 `bun run typecheck`                                                                  |
+| 测试基座、preload、门禁脚本、CI 配置或依赖 | `bun run check:test-isolation`、`bun run test:isolation-gate`                                 |
+| 交付前、合并前或多包联动                   | `bun run ci:local`                                                                            |
+
 ## Implementation Rules
 
 - Present-state DESIGN 同步（不可绕过）：改模块契约前先读 `docs/DESIGN.md` 与所属 `docs/DESIGN-<module>.md`。凡可观察行为、公开接口、配置默认值、生效业务规则或失败结果发生变化，必须在同一次变更内加载 `dev-doc-master`、按 `docs/AGENTS.md` 同步所属子设计，并运行其中记录的文档一致性检查；纯内部重构不改 DESIGN。并行开发时只改被授权的模块子设计，跨模块漂移上报协调者，不擅自改共享的 `docs/DESIGN.md`。
 - Server handler 只负责传输适配和领域调用；跨域组合放在 Server composition，不能让 Runtime 向上依赖 WopalSpace。跨包实施同时遵循改动 package 最近的 AGENT 规则。
 - 遵循 directory instance 边界传递配置和插件上下文。变更配置或权限规则后核对实际合并结果，不用能力发现列表代替授权结果。
-- Browser/Desktop 的平台 HTTP contract 由公开 SDK 提供；Official App BFF contract 由 app-private generated client 提供。任一 contract 变化时都必须成组生成对应类型与运行时参数映射，不手改 generated 文件。
 - 跨包动态加载、资源解析或打包行为必须验证真实产品制品，源码态检查不能替代宿主验证。
 - 明确异步任务与子进程的 owner；取消和退出必须等待 owner 所拥有资源完成清理。
 - 临时验证使用隔离 Home、profile、仓库和凭证；不得改写用户真实运行环境。隔离 Home 由 `WOPAL_HOME` 选择（如 `WOPAL_HOME=/path/to/tmp/home`），不是 `HOME`——只设 `HOME` 不会重定向产品路径；启动任何真实进程前，先从其早期输出核对所打印路径全部落在隔离 Home 内。
@@ -88,9 +97,9 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - WopalSpace 集成边界：Setup、Ontology 与基础 Space 业务只在 private WopalSpace 服务内实现一次，并通过 Public Platform SDK 暴露；Product 管理、Evolution、Skill 生命周期与调度继续由 Wopal CLI 拥有。Ellamaka 不依赖 Wopal CLI 的命令处理、共享 schema 包或最低 CLI 版本。Session provisioning 只接受已注册 Space 与安全的相对目录，目录失败不删除 Session。
 - 接口与 SDK：新端点先定领域 owner 与 Root/Instance 归属，走 `HttpApiGroup`。可复用 Runtime/WopalSpace operation 进入 Public Platform contract/公开 SDK；只服务官方 App 的 projection/use case 进入 App BFF 私有 contract，不得进入公开 `/doc` 或 SDK exports。每份 contract 的重生成都必须“全有全无”，同时核对类型和运行时参数映射；生成物一律不手改。
 - 权限规则：agent frontmatter 不声明 `"*": allow` 一类通配，只写显式收窄；合并求值是 LAST-wins，显式规则必须排在通配之后。改完用 `GET /agent` 复核合并后的实际规则顺序。能力发现列表不等于授权结果。
-- 发布纪律：release build 入口是 CLI 二进制的唯一打包点；不引入 Wopal CLI 版本下限或发布顺序依赖。CLI 与 Desktop 独立更新；公开 `@wopal/ellamaka-sdk` / `@wopal/ellamaka-plugin` npm 包拥有独立 SemVer 与独立 workflow，CLI/Desktop 产品发布不得 bump 或发布这些 npm 包；Desktop UI 改动必须在原生 Windows 上验证（macOS 构建不算数）；release workflow 只用 Node 24-native 官方 action，新增/升级 action 前检查其 `runs.using` 为 `node24`；已提交发布不可变，整版撤回流程见 DESIGN-distribution。
+- 发布纪律：release build 入口是 CLI 二进制的唯一打包点；不引入 Wopal CLI 版本下限或发布顺序依赖。CLI 与 Desktop 独立更新；公开 `@wopal/ellamaka-sdk` / `@wopal/ellamaka-plugin` npm 包拥有独立 SemVer 与独立 workflow，CLI/Desktop 产品发布不得 bump 或发布这些 npm 包；Desktop UI 改动必须在原生 Windows 上验证（macOS 构建不算数）；release workflow 只用 Node 24-native 官方 action，新增/升级 action 前检查其 `runs.using === "node24"`；已提交发布不可变，整版撤回流程见 DESIGN-distribution。
 - 日志：由 ellamaka-core 的结构化 logger 统一路由和脱敏，插件只用内置 `ctx.logger`（不 `console.log`、不自建 logger）。必须记：生命周期变化、错误与异常（含降级路径）、关键决策。不得记：循环内逐条、成功路径例行、可从上下文推出的信息。循环要聚合成一条摘要；上下文放结构化字段而非拼进消息；`catch` 不得吞异常。默认 INFO，DEBUG 用于诊断，TRACE 按类别显式开启。任何日志都不得记录凭证、prompt/消息正文、工具参数、命令、路径或无界子进程输出。分级、路由与文件细则见 DESIGN-logging。
-- 排障：放大日志用 `--log-level` / `--trace <类别>`，不要往代码里加临时日志；显式 `--log-level` 覆盖 `--trace` 提升。日志定位（角色分域目录、dev scope、DSH 文件）见 DESIGN-logging。
+- 排障：放大日志用 `--log-level` / `--trace <category>`，不要往代码里加临时日志；显式 `--log-level` 覆盖 `--trace` 提升。日志定位（角色分域目录、dev scope、DSH 文件）见 DESIGN-logging。
 - 启动与进度：只报告真实执行的阶段，有真实总量才给计数/百分比，长阶段发心跳；进度走 stderr 或专用 UI，机器 stdout 保持纯净。`wopal.dsh.web.enabled=false` 且 `ELLAMAKA_DSH_TOOLS=0` 时报告跳过 DSH preparation，并保持零 DSH 文件/网络/mount 副作用。Tools profile 加载失败可以保留 Native Tools；一旦 Tools 已 ready 且当前 Space 采用 `dsh-adapter`，沙箱或工具执行失败必须原样失败，严禁改用 Native Tools 重试。
 - 构建脚本输出：`scripts/build.sh` 所有进度走 stderr，stdout 保持机器可读；`--verbose` 展开捕获的子进程输出（vite 警告、生成器日志）。Desktop 每个 step 只报告真实诊断、不报告进度：`build` 只读 vite 的 stderr；`package` 以 `FORCE_COLOR=1` 运行 electron-builder，因为它把各级别都写 stdout、只有颜色能区分 warn/error。干净的 step 不打印告警段。DSH manifest/lock 生成器接受 `--quiet` 静默成功消息。CLI 构建入口（`build.ts`）捕获 vite 输出，仅在 `ELLAMAKA_BUILD_VERBOSE=1` 时展开，否则只报告警告计数。
 
@@ -99,7 +108,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - 所有测试相关工作统一遵循 WopalSpace 装配的 `testing.md` 规则（**测试最佳实践**），包括 TDD 适用性判定、测试价值、最低成本分层、确定性与隔离、异步同步、资源 owner、并发边界、flaky 根因证明和验证成本。凡 canonical 规则判定适合 RED 循环的行为变更都必须走 TDD；本项目规范只补充 Ellamaka 特有命令与约束。
 - 修改平台宿主、运行时闭包或发布制品时，在对应真实平台/制品路径验证；说明静态检查未覆盖的边界。
 - 手动验证只用于 package/host 自动化检查无法观察的 GUI 或原生宿主行为。
-- 质量门禁是真实失败，不是打印：`bun run lint` 把每条诊断与 `.ci/oxlint-baseline.json` 逐键比较，出现新键、同键次数上升、已修复却未扣除（stale）或基线文件缺失都失败，详见 `docs/DESIGN-quality-gates.md`。基线只能收缩——修掉一条诊断后运行 `bun run lint:fix` 扣除，禁止手工抬高次数或新增条目。基线文件缺失时从记录它的提交恢复；只有 Git 历史上从未建立过基线的仓库才用 `bun run lint:init` 初始化——工作区或可访问历史中已有该文件时拒绝，浅克隆无法判断时同样拒绝（失败关闭）。迭代局部改动时用 `bun run lint:files <文件>`。
+- 质量门禁是真实失败，不是打印：`bun run lint` 把每条诊断与 `.ci/oxlint-baseline.json` 逐键比较，出现新键、同键次数上升、已修复却未扣除（stale）或基线文件缺失都失败，详见 `docs/DESIGN-quality-gates.md`。基线只能收缩——修掉一条诊断后运行 `bun run lint:fix` 扣除，禁止手工抬高次数或新增条目。基线文件缺失时从记录它的提交恢复；只有 Git 历史上从未建立过基线的仓库才用 `bun run lint:init` 初始化——工作区或可访问历史中已有该文件时拒绝，浅克隆无法判断时同样拒绝（失败关闭）。迭代局部改动时用 `bun run lint:files <files>`。
 - 格式化由 `bun run format:check` 门禁，检查集合与 `bun run format` 写入的集合由 `packages/opencode/script/format/files.ts` 从 `git ls-files` 与 `.prettierignore` 推导。上游 `packages/opencode`、`packages/ui`、生成代码与 `poc/` 不在格式化范围；`src/wopal/` 与 `src/workbench/` 只做 lint。需要格式化时运行 `bun run format`，不要手工排版。
 - 提交钩子对暂存文件运行同一套 lint 与格式化判定，并执行密钥扫描；任一项失败时其余检查仍会执行。钩子读工作区内容而非索引：部分暂存的文件可能按与提交内容不同的版本判定。该缺口是已接受的取舍，修复路径是显式运行 `bun run format` / `bun run lint:fix`，不接受改写索引的钩子。
 - 改 TypeScript 必须 typecheck 通过。包内测试从所属 package 运行；仓库根只运行上表明确列出的跨包编排或全仓门禁。
@@ -139,12 +148,12 @@ GUI、Onboarding 与 Desktop 壳层行为的验证入口。Agent 可用 CDP 检�
 | 入口                | 命令                                                      | 隔离                                                  |
 | ------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
 | Desktop（常规）     | `./scripts/dev.sh desktop`                                | 使用真实环境；首次需 `--rebuild` 构建 sidecar         |
-| Desktop（CDP）      | `./scripts/dev.sh desktop --rebuild --cdp-debug [端口]`   | 使用真实环境；5173 与所选 CDP 端口需空闲（默认 9222） |
+| Desktop（CDP）      | `./scripts/dev.sh desktop --rebuild --cdp-debug [port]`   | 使用真实环境；5173 与所选 CDP 端口需空闲（默认 9222） |
 | Workbench / backend | `./scripts/dev.sh serve`                                  | 端口 4096；`--cdp-debug` 打开 9222 CDP                |
 | TUI                 | `./scripts/dev.sh tui`                                    | 默认进程内 backend                                    |
 | 停止                | `./scripts/dev.sh stop <backend\|frontend\|desktop\|all>` | —                                                     |
 
-- Desktop CDP：`agent-browser --session <name> connect <端口>` 连接 Electron 窗口做 UI 验证。9222 被占用时可指定端口，例如 `./scripts/dev.sh desktop --cdp-debug 9333` 后 `connect 9333`；只需所选端口空闲。
+- Desktop CDP：`agent-browser --session <name> connect <port>` 连接 Electron 窗口做 UI 验证。9222 被占用时可指定端口，例如 `./scripts/dev.sh desktop --cdp-debug 9333` 后 `connect 9333`；只需所选端口空闲。
 - 日志（dev 运行）：`.wopal-space/logs/dev/<scope>/ellamaka-dev-{tui,serve,sidecar}.log`。`<scope>` 是拥有 `scripts/dev.sh` 的仓库/工作树根（解析符号链接）的 md5 前 10 个十六进制字符；可从 `.wopal-space/logs/dev/registry` 解析，或按 dev.sh 同样方式计算 `printf '%s' "<root>" | md5 -q | cut -c1-10`。工作树运行记入其 base space 的 ledger。
 - Plan 的 User Validation 必须引用本表并给出用户可直接复制运行的命令；"启动应用"这类泛化措辞不可接受。
 

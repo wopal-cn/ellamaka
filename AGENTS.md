@@ -74,6 +74,16 @@ Run package-local tests from their owning package. Repository-root test commands
 | Test isolation    | `bun run check:test-isolation`                         | new violation                                  |
 | Build / package   | `./scripts/build.sh cli`, `./scripts/build.sh desktop` | build or packaging failure                     |
 
+Widen verification to the risk boundary instead of running the whole suite after every edit. Every change still needs the layer that can prove it; only the scope changes, and the full local replica runs once before delivery:
+
+| Change scope                                                   | Verify with                                                                                       |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| One file, no cross-module contract change                      | that file's test, `bun run lint:files <files>`, `bun run check:test-isolation -- --files <files>` |
+| Several files inside one package                               | the package's `test:ci`, `bun run lint`, `bun run format:check`                                   |
+| Cross-package change or a changed type contract                | the above plus `bun run typecheck`                                                                |
+| Test harness, preload, gate script, CI config, or a dependency | `bun run check:test-isolation`, `bun run test:isolation-gate`                                     |
+| Before delivery, merge, or a multi-package change              | `bun run ci:local`                                                                                |
+
 ## Implementation Rules
 
 - Present-state DESIGN sync (unbypassable): read `docs/DESIGN.md` and the owning `docs/DESIGN-<module>.md` before changing module contracts. Whenever observable behavior, public interfaces, config defaults, active business rules, or failure outcomes change, load `dev-doc-master` in the same change, sync the owning sub-DESIGN per `docs/AGENTS.md`, and run the doc consistency check recorded there; skip DESIGN edits on pure internal refactors. During parallel work, edit only authorized module sub-DESIGNs and report cross-module drift to the coordinator instead of touching shared `docs/DESIGN.md`.

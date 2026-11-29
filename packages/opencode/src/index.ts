@@ -2,6 +2,7 @@ import "@wopal/ellamaka-cordis/runtime/preload"
 import yargs from "yargs"
 import { hideBin } from "yargs/helpers"
 import { RunCommand } from "./cli/cmd/run"
+import { dshToolsOverrideForCommand } from "./cli/cmd/run/native-boundary"
 import { GenerateCommand } from "./cli/cmd/generate"
 import * as Log from "@wopal/ellamaka-core/util/log"
 import { ConsoleCommand } from "./cli/cmd/account"
@@ -121,7 +122,8 @@ const cli = yargs(args)
 
     const command = typeof opts._?.[0] === "string" ? opts._[0] : ""
     // `run` is permanently native, even if the Space requests the sandbox.
-    if (command === "run") process.env.ELLAMAKA_DSH_TOOLS = "0"
+    const dshToolsOverride = dshToolsOverrideForCommand(command)
+    if (dshToolsOverride !== undefined) process.env.ELLAMAKA_DSH_TOOLS = dshToolsOverride
     // Contract generation and native plugin-management children are pure/tooling
     // paths. They do not initialize the runtime Home.
     if (command === "generate" || command === "dsh") return

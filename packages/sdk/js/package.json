@@ -16,6 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",
+    "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
     "build": "tsc && bun ./script/build-examples.ts && bun ./script/bundle-local-worker.ts",
     "generate": "bun ./script/build.ts",
     "verify:local": "bun ./script/verify-local.ts",

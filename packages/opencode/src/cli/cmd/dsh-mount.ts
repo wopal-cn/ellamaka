@@ -1,14 +1,12 @@
 import { Global } from "@wopal/ellamaka-core/global"
 import { trackDshToolsInitialization } from "@wopal/ellamaka-cordis/dsh-adapter/host"
 import * as Log from "@wopal/ellamaka-core/util/log"
-import { join } from "node:path"
 import os from "node:os"
 import type { Listener } from "../../server/server"
 import {
   DEFAULT_DSH_RUNTIME_MANIFEST,
   acquireDshHomeRuntimeAccess,
   resolveInstallAnchor,
-  toDshLogLevel,
 } from "@wopal/ellamaka-cordis/runtime"
 import { createDshRuntimeApi } from "@wopal/ellamaka-cordis/runtime/loader"
 import { resolveInstallCommand } from "@wopal/ellamaka-cordis/plugins/install-command"
@@ -19,6 +17,7 @@ import { setDshStatus } from "@/workbench/dsh-status"
 import { prepareDshProfiles, writeCorePreparationProgress } from "@/core/preparation"
 import { emitRuntimeReloaded } from "@/server/runtime-reload"
 import { resolveDshProfileIntent } from "@/config/wopal-product-settings"
+import { dshMountLogLevel, dshMountPaths } from "./dsh-mount-paths"
 
 /**
  * The DSH connection-fence authorities derived from the user's CORS trust
@@ -225,10 +224,13 @@ async function mountDshEngineImpl(
   opts: DshEngineMountOptions = {},
 ): Promise<DshEngineHandle | undefined> {
   const wopalHome = opts.wopalHome ?? Global.Path.wopalHome
-  const logDir = opts.logDir ?? Global.Path.log
-  const runtimeLogFile = opts.runtimeLogFile ?? join(logDir, "dsh-runtime.log")
+  const paths = dshMountPaths({
+    wopalHome,
+    logDir: opts.logDir ?? Global.Path.log,
+    ...(opts.runtimeLogFile === undefined ? {} : { runtimeLogFile: opts.runtimeLogFile }),
+  })
+  const { logDir, runtimeLogFile, home } = paths
   const manifest = DEFAULT_DSH_RUNTIME_MANIFEST
-  const home = join(wopalHome, "dsh")
   const intent = await resolveDshProfileIntent(wopalHome)
 
   // Runtime availability is owned by activation, not Core Preparation. The
@@ -241,7 +243,7 @@ async function mountDshEngineImpl(
   const preparation = await prepareDshProfiles({
     wopalHome,
     runtimeLogFile,
-    logLevel: toDshLogLevel(process.env.ELLAMAKA_LOG_LEVEL),
+    logLevel: dshMountLogLevel(process.env),
     print: process.argv.includes("--print-logs"),
     onProgress: writeCorePreparationProgress,
     profiles: intent.profiles,
@@ -268,7 +270,7 @@ async function mountDshEngineImpl(
   }
 
   const previousDshHome = process.env.DSH_HOME
-  const activeDshHome = join(home, "home")
+  const activeDshHome = paths.dshHome
   process.env.DSH_HOME = activeDshHome
   const restoreDshHome = () => {
     if (process.env.DSH_HOME !== activeDshHome) return
@@ -396,7 +398,7 @@ async function mountDshEngineImpl(
         home,
         port: 0,
         logDir,
-        logLevel: toDshLogLevel(process.env.ELLAMAKA_LOG_LEVEL),
+        logLevel: dshMountLogLevel(process.env),
         installAnchor: anchor.path,
         runtime,
       })

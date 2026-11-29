@@ -17,6 +17,16 @@
       "outputs": ["test-results/unit/junit.xml"],
       "passThroughEnv": ["*"]
     },
+    "@wopal/ellamaka-sdk#test:ci": {
+      "dependsOn": ["build"],
+      "outputs": ["test-results/unit/junit.xml"],
+      "passThroughEnv": ["*"]
+    },
+    "@wopal/ellamaka-release#test:ci": {
+      "dependsOn": ["@wopal/ellamaka-sdk#build"],
+      "outputs": ["test-results/unit/junit.xml"],
+      "passThroughEnv": ["*"]
+    },
     "ellamaka#test:ci": {
       "dependsOn": ["^build"],
       "outputs": ["test-results/unit/junit.xml"],

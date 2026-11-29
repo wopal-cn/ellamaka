@@ -6,6 +6,8 @@ import { join } from "node:path"
 import { homedir } from "node:os"
 import { listenThenClearCredentials } from "./sidecar-credentials"
 import { currentSidecarLogLevel, setSidecarLogLevel } from "./sidecar-log-level"
+import { resolveDshLaunchPaths } from "./dsh-launch"
+import { dshPluginLogger, type WarningLogger } from "./dsh-plugin-logger"
 
 register(new URL("./source-ts-loader.js", import.meta.url), import.meta.url)
 
@@ -55,15 +57,6 @@ type Listener = {
     request(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): void
     upgrade?(req: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer): void
   }): () => void
-}
-
-type WarningLogger = {
-  warn(message?: unknown, extra?: Record<string, unknown>): void
-}
-
-type DshPluginLogger = WarningLogger & {
-  info(message?: unknown, extra?: Record<string, unknown>): void
-  error(message?: unknown, extra?: Record<string, unknown>): void
 }
 
 const parentPort = getParentPort()
@@ -254,10 +247,7 @@ async function start(command: StartCommand) {
 
 /** Resolve the wopal home plus the DSH runtime log file and plugin-log directory. */
 function dshLaunch(command: StartCommand) {
-  const wopalHome = command.wopalHome ?? process.env.WOPAL_HOME ?? join(homedir(), ".wopal")
-  const logDir = command.pluginLogDir ?? join(wopalHome, "logs")
-  const runtimeLogFile = command.runtimeLogFile ?? join(wopalHome, "logs", "dsh-runtime.log")
-  return { wopalHome, logDir, runtimeLogFile, home: join(wopalHome, "dsh") }
+  return resolveDshLaunchPaths(command)
 }
 
 /**
@@ -720,30 +710,6 @@ function useEnvProxy(log: WarningLogger) {
       error: error instanceof Error ? error.message : String(error),
     })
   }
-}
-
-function dshPluginLogger(ctx: unknown, fallback: DshPluginLogger): DshPluginLogger {
-  if (typeof ctx !== "object" || ctx === null || !("logger" in ctx) || typeof ctx.logger !== "function") {
-    return fallback
-  }
-  try {
-    const logger = ctx.logger("dsh-plugins")
-    if (typeof logger === "object" && logger !== null) {
-      const info = Reflect.get(logger, "info")
-      const warn = Reflect.get(logger, "warn")
-      const error = Reflect.get(logger, "error")
-      if (typeof info === "function" && typeof warn === "function" && typeof error === "function") {
-        return {
-          info: (message, extra) => Reflect.apply(info, logger, [message, extra]),
-          warn: (message, extra) => Reflect.apply(warn, logger, [message, extra]),
-          error: (message, extra) => Reflect.apply(error, logger, [message, extra]),
-        }
-      }
-    }
-  } catch {
-    // The sidecar still has its structured log as a safe fallback.
-  }
-  return fallback
 }
 
 function parseCommand(value: unknown): SidecarCommand | undefined {

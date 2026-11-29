@@ -18,7 +18,7 @@ export function ontologyGit(fixture: CompatibilityFixture): GitRunner {
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 30_000,
-      env: env ?? fixture.env,
+      env: { ...fixture.env, ...env },
     }).trim()
 }
 

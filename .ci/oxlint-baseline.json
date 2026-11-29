@@ -5,12 +5,6 @@
   },
   "entries": [
     {
-      "file": "packages/ellamaka-app/e2e/backend.ts",
-      "rule": "eslint(preserve-caught-error)",
-      "message": "There is no cause error attached to this new thrown error.",
-      "count": 1
-    },
-    {
       "file": "packages/ellamaka-app/public/oc-theme-preload.js",
       "rule": "eslint(block-scoped-var)",
       "message": "'baseSize' is used outside of binding context.",

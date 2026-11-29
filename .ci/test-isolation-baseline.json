@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "seededRules": ["TISO010"],
   "entries": [
     {
       "rule": "TISO001",
@@ -390,42 +391,6 @@
       "file": "packages/ellamaka-core/test/effect/logger-trace.test.ts",
       "detail": "process.env.WOPAL_DEBUG_LOG_DIR",
       "count": 3
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/effect/observability.test.ts",
-      "detail": "process.env.OPENCODE_CLIENT",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/effect/observability.test.ts",
-      "detail": "process.env.OTEL_RESOURCE_ATTRIBUTES",
-      "count": 5
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/models.test.ts",
-      "detail": "process.env.ELLAMAKA_MODELS_FALLBACK_PATH",
-      "count": 4
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/models.test.ts",
-      "detail": "process.env.ELLAMAKA_MODELS_PATH",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/models.test.ts",
-      "detail": "process.env.ELLAMAKA_MODELS_URL",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/models.test.ts",
-      "detail": "process.env[...]",
-      "count": 2
     },
     {
       "rule": "TISO002",
@@ -971,7 +936,7 @@
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/test/bun-hmr.test.ts",
       "detail": "setTimeout(r, 700)",
-      "count": 4
+      "count": 2
     },
     {
       "rule": "TISO003",
@@ -1060,19 +1025,19 @@
     {
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/test/web-child.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"child did not exit after parent stdin EOF\")),",
+      "detail": "setTimeout(()=>reject(new Error(\"child did not exit after parent stdin EOF\")), 1",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/test/web-child.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"child did not exit after shutdown\")), 15_000)",
+      "detail": "setTimeout(()=>reject(new Error(\"child did not exit after shutdown\")), 15_000)",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/test/web-child.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"child did not exit after stdin shutdown\")), 1",
+      "detail": "setTimeout(()=>reject(new Error(\"child did not exit after stdin shutdown\")), 15_",
       "count": 1
     },
     {
@@ -1204,19 +1169,19 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/acp/event.test.ts",
-      "detail": "setTimeout(() => {\n              updates.push(params)\n              resolve()\n  ",
+      "detail": "setTimeout(()=>{updates.push(params)resolve()}, 20)",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/acp/event.test.ts",
-      "detail": "setTimeout(resolve, opts?.intervalMs ?? 5)",
+      "detail": "setTimeout(resolve, opts?.intervalMs??5)",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/acp/permission.test.ts",
-      "detail": "setTimeout(resolve, opts?.intervalMs ?? 5)",
+      "detail": "setTimeout(resolve, opts?.intervalMs??5)",
       "count": 1
     },
     {
@@ -1258,7 +1223,7 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/cli/effect-cmd-signal.test.ts",
-      "detail": "setTimeout(() => {\n      reject(new Error(`timeout waiting for ${text}\\nstderr t",
+      "detail": "setTimeout(()=>{reject(new Error(`timeout waiting for ${text}\\nstderr tail:\\n${s",
       "count": 1
     },
     {
@@ -1288,25 +1253,25 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/cli/run/stream.transport.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"turn timed out\")), 1_000)",
+      "detail": "setTimeout(()=>reject(new Error(\"turn timed out\")), 1_000)",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/cli/serve/dsh-web-child.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"probe ws did not open\")), 5000)",
+      "detail": "setTimeout(()=>reject(new Error(\"probe ws did not open\")), 5000)",
       "count": 2
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/cli/serve/dsh-web-child.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"ws round-trip timed out\")), 5000)",
+      "detail": "setTimeout(()=>reject(new Error(\"ws round-trip timed out\")), 5000)",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/cli/serve/dsh-web-child.test.ts",
-      "detail": "setTimeout(() => resolve(\"timeout\"), 5000)",
+      "detail": "setTimeout(()=>resolve(\"timeout\"), 5000)",
       "count": 1
     },
     {
@@ -1360,7 +1325,7 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/cli/tui/plugin-lifecycle.test.ts",
-      "detail": "setTimeout(() => resolve(\"timeout\"), 500)",
+      "detail": "setTimeout(()=>resolve(\"timeout\"), 500)",
       "count": 1
     },
     {
@@ -1420,7 +1385,7 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/effect/instance-state.test.ts",
-      "detail": "Effect.sleep(Duration.millis(Math.random() * 3))",
+      "detail": "Effect.sleep(Duration.millis(Math.random()*3))",
       "count": 1
     },
     {
@@ -1456,7 +1421,7 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/mcp/oauth-browser.test.ts",
-      "detail": "setTimeout(() => {\n        subprocess.emit(\"error\", new Error(\"spawn xdg-open EN",
+      "detail": "setTimeout(()=>{subprocess.emit(\"error\", new Error(\"spawn xdg-open ENOENT\"))}, 1",
       "count": 1
     },
     {
@@ -1534,13 +1499,13 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/provider/header-timeout-integration.test.ts",
-      "detail": "setTimeout(() => {\n      res.end('data: {\"choices\":[{\"delta\":{\"content\":\"late\"}}",
+      "detail": "setTimeout(()=>{res.end('data: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\\n\\ndat",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/provider/header-timeout-integration.test.ts",
-      "detail": "setTimeout(() => {\n      res.writeHead(200, { \"content-type\": \"text/event-stream",
+      "detail": "setTimeout(()=>{res.writeHead(200, {\"content-type\":\"text/event-stream\"})res.end(",
       "count": 1
     },
     {
@@ -1564,7 +1529,7 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/server/dsh-single-port.test.ts",
-      "detail": "setTimeout(() => reject(new Error(\"upgrade handshake timed out\")), 5000)",
+      "detail": "setTimeout(()=>reject(new Error(\"upgrade handshake timed out\")), 5000)",
       "count": 1
     },
     {
@@ -1582,13 +1547,13 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/server/httpapi-capability.test.ts",
-      "detail": "setTimeout(() => proc.kill(), 8000)",
+      "detail": "setTimeout(()=>proc.kill(), 8000)",
       "count": 2
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/server/httpapi-capability.test.ts",
-      "detail": "setTimeout(() => resolve({ exited: false, code: null }), 3000)",
+      "detail": "setTimeout(()=>resolve({exited:false, code:null}), 3000)",
       "count": 1
     },
     {
@@ -1618,13 +1583,13 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "setTimeout(() => {\n      reject(new Error(`${label}: expected ${count} global ev",
+      "detail": "setTimeout(()=>{reject(new Error(`${label}: expected ${count} global event liste",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "setTimeout(() => {\n      socket.destroy()\n      reject(new Error(\"timed out wait",
+      "detail": "setTimeout(()=>{socket.destroy()reject(new Error(\"timed out waiting for global S",
       "count": 1
     },
     {
@@ -1648,7 +1613,7 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/session/llm.test.ts",
-      "detail": "setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms)",
+      "detail": "setTimeout(()=>reject(new Error(`timed out after ${ms}ms`)), ms)",
       "count": 1
     },
     {
@@ -1696,25 +1661,25 @@
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/util/process-integration.test.ts",
-      "detail": "setTimeout(() => abort.abort(), 25)",
+      "detail": "setTimeout(()=>abort.abort(), 25)",
       "count": 2
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/util/timeout.test.ts",
-      "detail": "setTimeout(() => resolve(\"fast\"), 10)",
+      "detail": "setTimeout(()=>resolve(\"fast\"), 10)",
       "count": 1
     },
     {
       "rule": "TISO003",
       "file": "packages/opencode/test/util/timeout.test.ts",
-      "detail": "setTimeout(() => resolve(\"slow\"), 200)",
+      "detail": "setTimeout(()=>resolve(\"slow\"), 200)",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/script/check-dsh-home-generation.test.ts",
-      "detail": "execFileSync(\"git\", [\"-C\", repoRoot, ...args], {\n    encoding: \"utf8\",\n    stdio",
+      "detail": "execFileSync(\"git\", [\"-C\", repoRoot, ...args], {encoding:\"utf8\", stdio:[\"ignore\"",
       "count": 1
     },
     {
@@ -1726,79 +1691,79 @@
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/src/runtime/home-guard.test.ts",
-      "detail": "Bun.spawn(\n    [\n      process.execPath,\n      path.join(import.meta.dir, \"../..",
+      "detail": "Bun.spawn([process.execPath, path.join(import.meta.dir, \"../../test/fixture/home",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/src/runtime/lock.test.ts",
-      "detail": "Bun.spawn([\"bun\", \"run\", helper, lockPath, ...args], {\n    stdout: \"pipe\",\n    s",
+      "detail": "Bun.spawn([\"bun\", \"run\", helper, lockPath, ...args], {stdout:\"pipe\", stderr:\"pip",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/src/runtime/reify-offline.test.ts",
-      "detail": "execFileSync(\"npm\", [\"pack\", \"--json\", \"--pack-destination\", outDir], {\n    cwd:",
+      "detail": "execFileSync(\"npm\", [\"pack\", \"--json\", \"--pack-destination\", outDir], {cwd:pkgDi",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/bun-subprocess-child.test.ts",
-      "detail": "spawnSync(source ? process.execPath : executable, source ? [fixture, ...args] : ",
+      "detail": "spawnSync(source?process.execPath:executable, source?[fixture, ...args]:args, {e",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/bun-subprocess.test.ts",
-      "detail": "spawnSync(executable, args, {\n    env: { ...process.env, ELLAMAKA_SUBPROCESS_TES",
+      "detail": "spawnSync(executable, args, {env:{...process.env, ELLAMAKA_SUBPROCESS_TEST_PROVI",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + \"/clean\", { redirect: \"manual\" })",
+      "detail": "fetch(baseUrl+\"/clean\", {redirect:\"manual\"})",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + \"/deep/path\", { redirect: \"manual\" })",
+      "detail": "fetch(baseUrl+\"/deep/path\", {redirect:\"manual\"})",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + \"/external\", { redirect: \"manual\" })",
+      "detail": "fetch(baseUrl+\"/external\", {redirect:\"manual\"})",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + \"/login\", { redirect: \"manual\" })",
+      "detail": "fetch(baseUrl+\"/login\", {redirect:\"manual\"})",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + \"/ok\")",
+      "detail": "fetch(baseUrl+\"/ok\")",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + \"/prefixed\", { redirect: \"manual\" })",
+      "detail": "fetch(baseUrl+\"/prefixed\", {redirect:\"manual\"})",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
-      "detail": "fetch(baseUrl + path)",
+      "detail": "fetch(baseUrl+path)",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/test/web-child.test.ts",
-      "detail": "Bun.spawn(childArgv(home), {\n      stdout: \"pipe\",\n      stderr: \"pipe\",\n      s",
+      "detail": "Bun.spawn(childArgv(home), {stdout:\"pipe\", stderr:\"pipe\", stdin:\"pipe\", env:{...",
       "count": 3
     },
     {
@@ -1810,13 +1775,13 @@
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-core/test/util/effect-flock.test.ts",
-      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {\n    cwd: root,\n    stdi",
+      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {cwd:root, stdio:[\"ignore",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-core/test/util/effect-flock.test.ts",
-      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], { cwd: root })",
+      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {cwd:root})",
       "count": 1
     },
     {
@@ -1828,37 +1793,31 @@
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-core/test/util/flock.test.ts",
-      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {\n      cwd: root,\n    })",
+      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {cwd:root, stdio:[\"ignore",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-core/test/util/flock.test.ts",
-      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {\n    cwd: root,\n    stdi",
+      "detail": "spawn(process.execPath, [worker, JSON.stringify(msg)], {cwd:root})",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-desktop/src/main/desktop-cdp.test.ts",
-      "detail": "Bun.spawnSync([\"bash\", \"-c\", script, \"scripts/dev.sh\", ...args], {\n      cwd: RE",
+      "detail": "Bun.spawnSync([\"bash\", \"-c\", script, \"scripts/dev.sh\", ...args], {cwd:REPO_ROOT,",
       "count": 1
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-desktop/src/main/desktop-cdp.test.ts",
-      "detail": "Bun.spawnSync([\"bash\", \"-c\", script], {\n      env: { ...process.env, ELLAMAKA_DE",
-      "count": 1
-    },
-    {
-      "rule": "TISO004",
-      "file": "packages/ellamaka-desktop/src/main/desktop-cdp.test.ts",
-      "detail": "Bun.spawnSync([\"bash\", \"-c\", script], {\n    env: { ...process.env, ELLAMAKA_DESK",
-      "count": 1
+      "detail": "Bun.spawnSync([\"bash\", \"-c\", script], {env:{...process.env, ELLAMAKA_DESKTOP_CDP",
+      "count": 2
     },
     {
       "rule": "TISO004",
       "file": "packages/ellamaka-desktop/src/main/dsh-proxy.test.ts",
-      "detail": "fetch(`http://127.0.0.1:${port}/dsh/?token=t`, { redirect: \"manual\" })",
+      "detail": "fetch(`http://127.0.0.1:${port}/dsh/?token=t`, {redirect:\"manual\"})",
       "count": 1
     },
     {
@@ -1869,14 +1828,8 @@
     },
     {
       "rule": "TISO004",
-      "file": "packages/ellamaka-release/test/npm-publish-execute.test.ts",
-      "detail": "fetch(\"@wopal/ellamaka-plugin\", \"2.0.5\", registry)",
-      "count": 2
-    },
-    {
-      "rule": "TISO004",
       "file": "packages/ellamaka-release/test/npm-publish-roundtrip.test.ts",
-      "detail": "Bun.spawn([\"bun\", script, packageDir, stagingDir, registry], {\n        stdout: \"",
+      "detail": "Bun.spawn([\"bun\", script, packageDir, stagingDir, registry], {stdout:\"pipe\", std",
       "count": 1
     },
     {
@@ -1894,13 +1847,13 @@
     {
       "rule": "TISO005",
       "file": "packages/opencode/test/cli/tui/diff-viewer-file-tree.test.tsx",
-      "detail": "test.skip(\"renders sorted hierarchical file rows\", async () ",
+      "detail": "test.skip(\"renders sorted hierarchical file rows\", async()=>",
       "count": 1
     },
     {
       "rule": "TISO005",
       "file": "packages/opencode/test/file/fsmonitor.test.ts",
-      "detail": "test.skip(\"read does not start fsmonitor for git diffs\", () ",
+      "detail": "test.skip(\"read does not start fsmonitor for git diffs\", ()=",
       "count": 1
     },
     {

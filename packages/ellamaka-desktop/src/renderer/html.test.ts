@@ -1,22 +1,24 @@
 import { describe, expect, test } from "bun:test"
-import { join, dirname, resolve } from "node:path"
-import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import appPlugin from "@wopal/ellamaka-app/vite"
 
 const dir = dirname(fileURLToPath(import.meta.url))
-const root = resolve(dir, "../..")
 
 const html = async (name: string) => Bun.file(join(dir, name)).text()
+
+const RENDERER_ENTRIES = ["index.html", "loading.html"]
 
 /**
  * Packaged Electron windows load renderer HTML via the privileged `oc://`
  * protocol. Root-relative asset paths like `src="/foo.js"` would resolve from
  * the protocol origin root instead of relative to the current HTML entrypoint.
  *
- * All local resource references must use relative paths (`./`).
+ * All local resource references must use relative paths (`./`). These are the
+ * packaged entries themselves — contract files, not product source.
  */
 describe("electron renderer html", () => {
-  for (const name of ["index.html", "loading.html"]) {
+  for (const name of RENDERER_ENTRIES) {
     describe(name, () => {
       test("script src attributes use relative paths", async () => {
         const content = await html(name)
@@ -43,91 +45,55 @@ describe("electron renderer html", () => {
 })
 
 /**
- * The theme preload script must be inlined, not linked. The shared app vite
- * plugin does the replacement, and a mismatch between the pattern it expects
- * and the markup here fails silently: the link stays a classic script, Vite
- * warns that it cannot be bundled, and the theme flashes before the bundle
- * applies it. Pin the contract from both sides so neither can drift.
+ * The theme preload script must be inlined, not linked: a classic script src
+ * cannot be bundled, and the theme would flash before the bundle applies it.
+ * The shared app vite plugin performs the replacement, so this drives the real
+ * plugin over the real markup instead of matching either side's source text.
  */
 describe("theme preload inlining contract", () => {
-  const INLINE_PATTERN = /<script id="oc-theme-preload-script" src="\.?\/oc-theme-preload\.js"><\/script>/
+  const plugins = (Array.isArray(appPlugin) ? appPlugin : [appPlugin]) as {
+    name?: string
+    transformIndexHtml?: { order?: string; handler?: (html: string) => string } | ((html: string) => string)
+  }[]
 
-  for (const name of ["index.html", "loading.html"]) {
-    test(`${name} is matched by the app plugin's inline pattern`, async () => {
-      expect(await html(name)).toMatch(INLINE_PATTERN)
+  const inliner = plugins.find((plugin) => plugin.name === "opencode-desktop:theme-preload")
+  if (!inliner) throw new Error("the app plugin no longer exports opencode-desktop:theme-preload")
+
+  const transform = (content: string) => {
+    const hook = inliner.transformIndexHtml
+    if (!hook) throw new Error("theme-preload plugin has no transformIndexHtml hook")
+    return typeof hook === "function" ? hook(content) : (hook.handler?.(content) ?? content)
+  }
+
+  test("the plugin runs before vite's build-html pass", () => {
+    // A post-order hook runs after vite:build-html already resolved the src and
+    // warned it cannot bundle a classic script.
+    const hook = inliner.transformIndexHtml as { order?: string }
+    expect(hook.order).toBe("pre")
+  })
+
+  for (const name of RENDERER_ENTRIES) {
+    test(`${name} is inlined by the plugin`, async () => {
+      const source = await html(name)
+      const output = transform(source)
+
+      // The inline replacement fired: the linked form is gone and the inline
+      // script carries the theme bootstrap's own code.
+      expect(output).not.toContain('src="./oc-theme-preload.js"')
+      expect(output).not.toContain('src="/oc-theme-preload.js"')
+      expect(output).toContain('<script id="oc-theme-preload-script">')
+      expect(output.length).toBeGreaterThan(source.length)
     })
   }
 
-  test("the app plugin inlines both the relative and root-relative form", async () => {
-    const plugin = await Bun.file(join(root, "../ellamaka-app/vite.js")).text()
-    // String.raw keeps the regex's own backslashes, so this asserts the exact
-    // characters the plugin compiles.
-    expect(plugin).toContain(String.raw`src="\.?\/oc-theme-preload\.js"`)
-    expect(plugin).toContain('order: "pre"')
-  })
+  test("the app's own root-relative markup is still matched", async () => {
+    // The app index.html references the script root-relative while the Electron
+    // renderer references it relatively; both forms must inline, or the desktop
+    // copy silently drifts.
+    const appHtml = await Bun.file(join(dir, "../../../ellamaka-app/index.html")).text()
+    const output = transform(appHtml)
 
-  test("the app's own index.html is still matched", async () => {
-    const appHtml = await Bun.file(join(root, "../ellamaka-app/index.html")).text()
-    expect(appHtml).toMatch(INLINE_PATTERN)
-  })
-})
-
-/**
- * Vite resolves `publicDir` relative to `root`, not the config file.
- * This test reads the actual values from electron.vite.config.ts to catch
- * regressions where the publicDir path no longer resolves correctly
- * after the renderer root is accounted for.
- */
-describe("electron vite publicDir", () => {
-  test("configured publicDir resolves to a directory with oc-theme-preload.js", async () => {
-    const config = await Bun.file(join(root, "electron.vite.config.ts")).text()
-    const pub = config.match(/publicDir:\s*["']([^"']+)["']/)
-    const rendererRoot = config.match(/root:\s*["']([^"']+)["']/)
-    expect(pub).not.toBeNull()
-    expect(rendererRoot).not.toBeNull()
-    const resolved = resolve(root, rendererRoot![1], pub![1])
-    expect(existsSync(resolved)).toBe(true)
-    expect(existsSync(join(resolved, "oc-theme-preload.js"))).toBe(true)
-  })
-})
-
-describe("macOS workbench titlebar", () => {
-  test("keeps traffic lights in a dedicated drag strip above the app toolbar", async () => {
-    const entry = await Bun.file(join(dir, "index.tsx")).text()
-    const styles = await Bun.file(join(dir, "styles.css")).text()
-    const titlebar = await Bun.file(join(root, "../ellamaka-app/src/pages/workbench/parts/top-bar.tsx")).text()
-
-    expect(entry).toContain("document.documentElement.dataset.platform")
-    expect(styles).toContain(".workbench-macos-window-chrome")
-    expect(styles).toContain("height: 28px")
-    expect(titlebar).toContain("workbench-macos-window-chrome")
-    expect(titlebar).toContain("workbench-titlebar-toolbar")
-    expect(titlebar).not.toContain("workbench-titlebar-left-inset")
-
-    // Ensure header uses flex-col two-row layout
-    expect(titlebar).toMatch(/<header[^>]+class="[^"]*flex-col[^"]*"/)
-
-    // Chrome drag strip must precede the toolbar in DOM structure
-    const chromeIndex = titlebar.indexOf("workbench-macos-window-chrome")
-    const toolbarIndex = titlebar.indexOf("workbench-titlebar-toolbar")
-    expect(chromeIndex).toBeGreaterThan(-1)
-    expect(toolbarIndex).toBeGreaterThan(-1)
-    expect(chromeIndex).toBeLessThan(toolbarIndex)
-
-    // Brand logo must be rendered inside the toolbar section
-    const logoIndex = titlebar.indexOf('alt="Logo"')
-    expect(logoIndex).toBeGreaterThan(toolbarIndex)
-  })
-})
-
-describe("desktop initial route", () => {
-  test("starts on the neutral route before the shared startup gate chooses a stage", async () => {
-    const entry = await Bun.file(join(dir, "index.tsx")).text()
-    const router = await Bun.file(join(dir, "desktop-router.tsx")).text()
-
-    expect(entry).toContain('import { DesktopRouter } from "./desktop-router"')
-    expect(entry).not.toContain("WorkbenchRedirect")
-    expect(router).toContain('value: "/startup"')
-    expect(router).toContain("<MemoryRouter {...props} history={desktopHistory} />")
+    expect(output).not.toContain('src="/oc-theme-preload.js"')
+    expect(output).toContain('<script id="oc-theme-preload-script">')
   })
 })

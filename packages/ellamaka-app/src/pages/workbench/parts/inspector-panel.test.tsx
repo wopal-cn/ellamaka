@@ -1,151 +1,157 @@
 import { describe, expect, test } from "bun:test"
+import { createRoot, createSignal } from "solid-js"
+import { createFileLoadEffect, shouldDismissInspector } from "./inspector-behavior"
+import { clampInspectorWidth, resolveFileViewerState, surfaceTabKey, type FileSurfaceTab } from "./inspector-adapter"
 
 /**
- * B-01 regression: the file viewer must load its file on the initial mount so
- * the panel never sits in a permanent "empty" state. The loading effect must
- * NOT be deferred past the first run.
+ * Behavior of the Workbench file inspector.
  *
- * Coverage boundary: a full behavioral mount pulls the File/SDK provider stack
- * plus the `Dynamic` file component and `ScrollView` — that graph does not
- * render under the solid-js/h test harness (empty DOM even with module mocks).
- * Following the `panel-chat-route.test.ts` convention, the regression is gated
- * at the source level: if a future edit reintroduces `{ defer: true }` on the
- * `file.load` effect, this test fails. A behavioral mount test would require a
- * dedicated component harness and is tracked as a follow-up.
+ * The panel's load contract and its outside-press safety guard live in
+ * `inspector-behavior`, and the panel wires them up directly, so these tests
+ * exercise the same units production runs. A whole-panel mount is avoided on
+ * purpose: the file/SDK provider graph is replaced process-wide by other
+ * suites in this package, so the panel is split into testable units instead of
+ * asserting on its source text.
  */
-describe("FileViewerPanel load-on-mount (B-01)", () => {
-  test("triggers file.load on the initial effect run (not deferred)", async () => {
-    const source = await Bun.file(new URL("./inspector-panel.tsx", import.meta.url)).text()
 
-    // The load effect must not defer past mount. `defer: true` would leave the
-    // viewer permanent "empty" until the path changes, which never happens here.
-    const idx = source.indexOf("void file.load(path())")
-    expect(idx).toBeGreaterThan(-1)
-    // Assert on the whole `createEffect(on(path, ...))` block, not a narrow
-    // window: `{ defer: true }` lives in the options argument and may sit far
-    // from `file.load` if the callback grows (formatting, comments, params).
-    const before = source.slice(0, idx)
-    const effectStart = before.lastIndexOf("createEffect(")
-    const effectBlock = source.slice(effectStart, idx + "void file.load(path())".length)
-    expect(effectBlock.startsWith("createEffect(")).toBe(true)
-    expect(effectBlock).not.toMatch(/defer\s*:/)
+const fileTab: FileSurfaceTab = {
+  kind: "file",
+  directory: "/fixtures/space",
+  filePath: "a.txt",
+  name: "a.txt",
+}
 
-    // The loader is wired to the current file path (not a stale captured path).
-    expect(source).toContain("void file.load(path())")
+describe("inspector file load (B-01)", () => {
+  function trackLoads() {
+    const loads: string[] = []
+    return { loads, load: (input: string) => void loads.push(input) }
+  }
+
+  test("loads the viewed file on the initial effect run, not a later one", () => {
+    const { loads, load } = trackLoads()
+    const [path] = createSignal("a.txt")
+
+    createRoot(() => createFileLoadEffect({ path, load }))
+
+    // The B-01 regression: a deferred first run leaves the viewer permanently
+    // empty, because this path never changes on its own.
+    expect(loads).toEqual(["a.txt"])
+  })
+
+  test("reloads when the viewed path changes", () => {
+    const { loads, load } = trackLoads()
+    const [path, setPath] = createSignal("a.txt")
+
+    createRoot(() => createFileLoadEffect({ path, load }))
+    setPath("b.txt")
+
+    expect(loads).toEqual(["a.txt", "b.txt"])
+  })
+
+  test("forwards the exact path to the loader, leaving normalization to useFile", () => {
+    const { loads, load } = trackLoads()
+    const [path] = createSignal("/fixtures/space/a.txt")
+
+    createRoot(() => createFileLoadEffect({ path, load }))
+
+    // `file.load` owns path normalization and its empty-path short-circuit; the
+    // effect must not silently rewrite or drop the path before handing it over.
+    expect(loads).toEqual(["/fixtures/space/a.txt"])
   })
 })
 
-/**
- * B-02: clicking anywhere outside the inspector hides the panel while its tabs
- * stay intact. The contract spans three files (source-gated because the full
- * inspector render does not mount under the solid-js/h harness, see B-01):
- * - `inspector-panel.tsx` attaches a capture-phase document mousedown listener
- *   that calls `onDismiss` for outside presses. Capture wins over any click
- *   handler that would reopen the panel (e.g. a file-tree selection). The
- *   guard consults the composed path (shadow-DOM presses count as "inside")
- *   and skips presses on the topbar toggle marked `data-inspector-toggle`,
- *   so the icon's own toggle is never raced into a hide-then-reopen.
- * - `top-bar.tsx` marks the file-viewer icon with `data-inspector-toggle`.
- * - `index.tsx` wires `onDismiss` to `setDisplay("showFileViewer", false)`,
- *   keeping `showFileViewer` as the single show/hide owner (AGENTS.md §5.1).
- */
-describe("WorkbenchInspector outside-click dismiss (B-02)", () => {
-  test("dismissing a press outside the panel hides it without clearing tabs", async () => {
-    const source = await Bun.file(new URL("./inspector-panel.tsx", import.meta.url)).text()
-
-    // The listener is registered in the capture phase so an outside press wins
-    // over any click that would reopen the panel (e.g. a file-tree selection).
-    expect(source).toMatch(/document\.addEventListener\(["'](?:mousedown|pointerdown)["'], .*?, \{ capture: true \}\)/)
-
-    // A press landing inside the panel must not dismiss: the guard consults the
-    // composed path, which includes shadow-DOM nodes below the panel root.
-    expect(source).toMatch(/composedPath\(\)/)
-    expect(source).toMatch(/path\.includes\(root\)/)
-
-    // Dismiss hides the panel (display flag) instead of closing tabs: the
-    // close-all button keeps its explicit `onClose` contract, outside presses
-    // go through a separate dismiss callback.
-    expect(source).toMatch(/props\.onDismiss\(\)/)
-    expect(source).not.toMatch(/path\.includes\(root\)[^}]*props\.onClose\(\)/)
-
-    // The topbar toggle is exempt from dismissal so its own click can toggle.
-    expect(source).toMatch(/closest\("\[data-inspector-toggle\]"\)/)
+describe("inspector outside-press guard (B-02)", () => {
+  test("an outside press dismisses the panel", () => {
+    const root = document.createElement("div")
+    document.body.appendChild(root)
+    try {
+      expect(
+        shouldDismissInspector({ pinned: false, root, target: document.body, composedPath: [document.body] }),
+      ).toBe(true)
+    } finally {
+      root.remove()
+    }
   })
 
-  test("cleanup removes the outside-pointer listener on unmount", async () => {
-    const source = await Bun.file(new URL("./inspector-panel.tsx", import.meta.url)).text()
-    expect(source).toMatch(/addEventListener\(/)
-    expect(source).toMatch(/removeEventListener\(/)
-
-    // The resize interaction must not dismiss on release: mousedown on the
-    // panel's own resize handle lies inside the panel, so it is excluded; the
-    // drag itself is a pointer move, never a dismissal trigger.
-    expect(source).toMatch(/cursor-col-resize/)
+  test("a press inside the panel does not dismiss it", () => {
+    const root = document.createElement("div")
+    document.body.appendChild(root)
+    const inner = document.createElement("span")
+    root.appendChild(inner)
+    try {
+      expect(shouldDismissInspector({ pinned: false, root, target: inner, composedPath: [inner, root] })).toBe(false)
+    } finally {
+      root.remove()
+    }
   })
 
-  test("topbar toggle mirrors tab existence: blue when tabs exist, disabled when empty", async () => {
-    const topbar = await Bun.file(new URL("./top-bar.tsx", import.meta.url)).text()
-    // The file-viewer icon opts out of outside-dismiss; the shell decides the
-    // toggle semantics.
-    expect(topbar).toMatch(/data-inspector-toggle/)
-
-    // Icon state mirrors the terminal-icon convention: blue (accent) only when
-    // tabs exist, grey and inert when the inspector holds no tabs. Toggle
-    // decision delegates to the Shell via the surface context instead of
-    // writing the display flag directly.
-    expect(topbar).toMatch(/disabled=\{!surface\.hasTabs\(\)\}/)
-    expect(topbar).toMatch(/color: surface\.hasTabs\(\) \? "var\(--v2-icon-icon-accent\)"/)
-    expect(topbar).toMatch(/onClick=\{\(\) => surface\.toggleVisibility\(\)\}/)
-    expect(topbar).not.toMatch(/setDisplay\("showFileViewer"/)
+  test("a shadow-DOM press counts as inside via the composed path", () => {
+    const root = document.createElement("div")
+    document.body.appendChild(root)
+    // The pierre viewer renders into a shadow root: the event target is a
+    // detached node, but the composed path still reaches the panel root.
+    const shadowNode = document.createElement("span")
+    try {
+      expect(
+        shouldDismissInspector({ pinned: false, root, target: shadowNode, composedPath: [shadowNode, root] }),
+      ).toBe(false)
+    } finally {
+      root.remove()
+    }
   })
 
-  test("shell owns surface state and wires dismiss + toggle context", async () => {
-    const shell = await Bun.file(new URL("../index.tsx", import.meta.url)).text()
-    // Hiding goes through the display flag; tabs and activeKey stay untouched.
-    expect(shell).toMatch(/onDismiss=\{.*setDisplay\("showFileViewer", false\)/s)
-
-    // The Shell is the single surface-state owner: it derives hasTabs from its
-    // store, exposes visibility from the display flag, and owns the toggle.
-    expect(shell).toMatch(/WorkbenchSurfaceProvider/)
-    expect(shell).toMatch(/hasTabs=\{\(\) => surfaceTabs\(\)\.length > 0\}/)
-    expect(shell).toMatch(
-      /toggleVisibility=\{\(\) => wb\.setDisplay\("showFileViewer", !wb\.display\(\)\.showFileViewer\)\}/,
-    )
+  test("the topbar toggle press is exempt so its own click can toggle", () => {
+    const root = document.createElement("div")
+    document.body.appendChild(root)
+    const toggle = document.createElement("button")
+    toggle.setAttribute("data-inspector-toggle", "true")
+    document.body.appendChild(toggle)
+    try {
+      expect(shouldDismissInspector({ pinned: false, root, target: toggle, composedPath: [toggle] })).toBe(false)
+    } finally {
+      toggle.remove()
+      root.remove()
+    }
   })
 
-  test("pin action keeps the panel immune to outside-click dismissal", async () => {
-    const source = await Bun.file(new URL("./inspector-panel.tsx", import.meta.url)).text()
-
-    // The pin toggle flips the Shell-owned pinned state via props callback.
-    expect(source).toMatch(/onPinnedChange: \(pinned: boolean\) => void/)
-    expect(source).toMatch(/onClick=\{\(\) => setPinned\(!pinned\(\)\)\}/)
-
-    // Pin affordance follows the icon-state convention: blue + pressed while
-    // pinned, ghost-muted otherwise.
-    expect(source).toMatch(/pinned\(\) \? "var\(--v2-icon-icon-accent\)" : undefined/)
-    expect(source).toMatch(/state=\{pinned\(\) \? "pressed" : undefined\}/)
-
-    // The outside-click listener short-circuits on pinned panels: the guard
-    // runs before composedPath, and pinned panels never call onDismiss.
-    const guardIdx = source.indexOf("if (pinned()) return")
-    expect(guardIdx).toBeGreaterThan(-1)
-    const block = source.slice(guardIdx, guardIdx + 400)
-    expect(block).toMatch(/props\.onDismiss\(\)/)
-    expect(block.indexOf("return")).toBeLessThan(block.indexOf("props.onDismiss()"))
-
-    // i18n labels for the pin button exist.
-    expect(source).toMatch(/workbench\.fileViewer\.pin/)
-    expect(source).toMatch(/workbench\.fileViewer\.unpin/)
+  test("a pinned panel never dismisses", () => {
+    const root = document.createElement("div")
+    document.body.appendChild(root)
+    try {
+      expect(shouldDismissInspector({ pinned: true, root, target: document.body, composedPath: [document.body] })).toBe(
+        false,
+      )
+    } finally {
+      root.remove()
+    }
   })
 
-  test("shell persists pinned in surfaceStore and wires it through", async () => {
-    const shell = await Bun.file(new URL("../index.tsx", import.meta.url)).text()
-    // Pinned is Shell-owned layout state, stored with expanded and persisted.
-    expect(shell).toMatch(/pinned: boolean/)
-    expect(shell).toMatch(/onPinnedChange=\{\(pinned\) => setSurfaceStore\("pinned", pinned\)\}/)
+  test("an unmounted panel (no root) never dismisses", () => {
+    expect(
+      shouldDismissInspector({ pinned: false, root: undefined, target: document.body, composedPath: [document.body] }),
+    ).toBe(false)
+  })
+})
 
-    const en = await Bun.file(new URL("../../../i18n/en.ts", import.meta.url)).text()
-    expect(en).toMatch(/"workbench\.fileViewer\.pin": "Pin panel"/)
-    expect(en).toMatch(/"workbench\.fileViewer\.unpin": "Unpin panel"/)
+describe("inspector surface adapters", () => {
+  test("keeps a stable tab key for the same file and changes it across files", () => {
+    const key = surfaceTabKey(fileTab)
+    expect(surfaceTabKey({ ...fileTab })).toBe(key)
+    expect(surfaceTabKey({ ...fileTab, filePath: "b.txt" })).not.toBe(key)
+    expect(surfaceTabKey({ ...fileTab, directory: "/fixtures/other" })).not.toBe(key)
+  })
+
+  test("resolves the viewer state with loaded taking priority", () => {
+    expect(resolveFileViewerState({ loaded: true, loading: true, error: "x" })).toBe("loaded")
+    expect(resolveFileViewerState({ error: "x", loading: true })).toBe("error")
+    expect(resolveFileViewerState({ loading: true })).toBe("loading")
+    expect(resolveFileViewerState({})).toBe("empty")
+  })
+
+  test("clamps the panel width into the readable range", () => {
+    expect(clampInspectorWidth(100, 1200)).toBe(280)
+    expect(clampInspectorWidth(480, 1200)).toBe(480)
+    expect(clampInspectorWidth(2000, 1200)).toBe(720)
+    expect(clampInspectorWidth(Number.NaN, 1200)).toBe(480)
   })
 })

@@ -20,6 +20,7 @@ import {
   on,
 } from "solid-js"
 import { win32DisableProcessedInput, win32FlushInputBuffer, win32InstallCtrlCGuard } from "./win32"
+import { preparationToast } from "./preparation-toast"
 import { Flag } from "@wopal/ellamaka-core/flag/flag"
 import { BINARY_NAME, BINARY_TITLE } from "@wopal/ellamaka-brand/branding"
 import semver from "semver"
@@ -978,22 +979,7 @@ function App(props: { onSnapshot?: () => Promise<string[]> }) {
   })
 
   event.on("core.preparation", (evt) => {
-    const progress = evt.properties
-    const amount =
-      progress.current === undefined
-        ? ""
-        : progress.total === undefined
-          ? ` · ${progress.current}${progress.unit ? ` ${progress.unit}` : ""}`
-          : ` · ${progress.current}/${progress.total}${progress.unit ? ` ${progress.unit}` : ""}`
-    const code = progress.code ? ` · ${progress.code}` : ""
-    toast.show({
-      title: "Preparing runtime",
-      message: `${progress.step}: ${progress.phase} · ${(Number(progress.elapsedMs) / 1000).toFixed(1)}s${amount}${code}`,
-      variant: progress.state === "DEGRADED" ? "error" : progress.state === "BUSY" ? "warning" : "info",
-      // The Core heartbeat is at most five seconds apart; replacing this toast
-      // keeps one dedicated, continuously visible preparation status surface.
-      duration: 5500,
-    })
+    toast.show(preparationToast(evt.properties))
   })
 
   event.on(TuiEvent.SessionSelect.type, (evt) => {

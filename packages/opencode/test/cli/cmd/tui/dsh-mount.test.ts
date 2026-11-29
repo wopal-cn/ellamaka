@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { inspect } from "node:util"
 import { DEFAULT_DSH_RUNTIME_MANIFEST } from "@wopal/ellamaka-cordis/runtime"
 import { mountDshIfEnabled } from "@/cli/cmd/tui/dsh-mount"
+import { preparationToast } from "@/cli/cmd/tui/preparation-toast"
 import { getDshStatus } from "@/workbench/dsh-status"
 import { seedDshClosure } from "../../../fixture/dsh-closure"
 import { scopedEnv } from "../../../fixture/process-env"
@@ -52,9 +53,42 @@ afterEach(() => {
 
 describe("tui CorePreparation presentation", () => {
   test("renders shared core.preparation events in the dedicated TUI surface", () => {
-    const app = readFileSync(join(import.meta.dir, "../../../../src/cli/cmd/tui/app.tsx"), "utf8")
-    expect(app).toContain('event.on("core.preparation"')
-    expect(app).toContain('title: "Preparing runtime"')
+    const toast = preparationToast({
+      step: "instance.plugin-dependencies",
+      phase: "reconcile",
+      elapsedMs: 1234,
+      state: "PREPARING",
+      current: 2,
+      total: 3,
+      unit: "directory",
+    })
+    expect(toast.title).toBe("Preparing runtime")
+    expect(toast.message).toBe("instance.plugin-dependencies: reconcile · 1.2s · 2/3 directory")
+    expect(toast.variant).toBe("info")
+    // One continuously visible surface: the toast is replaced, not stacked.
+    expect(toast.duration).toBe(5500)
+  })
+
+  test("maps the preparation state to the toast variant", () => {
+    const base = { step: "host.closure", phase: "download", elapsedMs: 0 } as const
+    expect(preparationToast({ ...base, state: "DEGRADED" }).variant).toBe("error")
+    expect(preparationToast({ ...base, state: "BUSY" }).variant).toBe("warning")
+    expect(preparationToast({ ...base, state: "READY" }).variant).toBe("info")
+  })
+
+  test("omits absent progress amounts and appends a diagnostic code", () => {
+    expect(
+      preparationToast({ step: "host.closure", phase: "verify", elapsedMs: 500, state: "PREPARING" }).message,
+    ).toBe("host.closure: verify · 0.5s")
+    expect(
+      preparationToast({
+        step: "host.closure",
+        phase: "verify",
+        elapsedMs: 500,
+        state: "READY",
+        code: "CLOSURE_MISSING",
+      }).message,
+    ).toBe("host.closure: verify · 0.5s · CLOSURE_MISSING")
   })
 })
 

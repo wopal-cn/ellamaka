@@ -10,6 +10,7 @@ import { BINARY_NAME } from "@wopal/ellamaka-brand/branding"
 import { isWopalHomeLockedAtStartup } from "@wopal/ellamaka-core/wopal-home-env"
 import { workbenchAuthUrl } from "./serve"
 import { createDshMountController, setupCompleted } from "./dsh-mount-controller"
+import { dshEntryPlan } from "./dsh-entry-plan"
 import { installDshMountController } from "@/workbench/dsh-mount-registry"
 import { setDshStatus } from "@/workbench/dsh-status"
 
@@ -65,13 +66,16 @@ export const WebCommand = effectCmd({
         ),
     })
     const completed = setupCompleted()
-    const setupReady = isWopalHomeLockedAtStartup(process.env, { completed }) && completed
-    installDshMountController(controller, setupReady)
-    if (setupReady) {
+    const plan = dshEntryPlan({
+      entry: "web",
+      setupCompleted: completed,
+      homeLockedAtStartup: isWopalHomeLockedAtStartup(process.env, { completed }),
+    })
+    installDshMountController(controller, plan.mountAtStartup)
+    if (plan.mountAtStartup) {
       yield* Effect.promise(() => controller.ensure())
     } else {
-      setDshStatus("web", "disabled")
-      setDshStatus("tools", "disabled")
+      for (const surface of plan.deferredStatuses) setDshStatus(surface, "disabled")
     }
 
     if (opts.hostname === "0.0.0.0") {

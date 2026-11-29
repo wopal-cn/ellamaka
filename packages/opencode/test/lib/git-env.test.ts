@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import path from "path"
-import { GIT_LOCATOR_VARS, gitEnv, stripGitLocatorVars } from "./git-env"
+import { GIT_LOCATOR_VARS, gitEnv, stripGitLocatorVars } from "../../../ellamaka-core/test/lib/git-env"
 
 // git documents these as the "repository location" variables it exports to hook
 // processes. The module is the single source of truth for that list, so pin the

@@ -3,7 +3,8 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createCompatibilityFixture, type CompatibilityFixture } from "../../fixtures/compatibility/git-space"
 import { createSpaceService } from "../../../src/space/service"
-import { systemGit, type GitRunner } from "../../../src/space/git"
+import type { GitRunner } from "../../../src/space/git"
+import { spaceGit } from "../../fixtures/compatibility/space"
 import { SpaceServiceError, spaceErrorCodes } from "../../../src/space/types"
 import materializationPatterns from "../../fixtures/compatibility/materialization-patterns.json"
 
@@ -19,7 +20,8 @@ afterEach(() => {
   while (fixtures.length > 0) fixtures.pop()?.dispose()
 })
 
-const service = (value: CompatibilityFixture) => createSpaceService({ host: { wopalHome: value.home }, git: systemGit })
+const service = (value: CompatibilityFixture) =>
+  createSpaceService({ host: { wopalHome: value.home }, git: spaceGit(value) })
 
 /** Every fact a sync preview must leave exactly as it found it. */
 function observe(value: CompatibilityFixture) {
@@ -193,7 +195,7 @@ describe("space sync apply", () => {
       if (args[0] === "update-ref" && (args[2] === preMain || args[2] === preSpace)) {
         throw new Error("ref lock denied")
       }
-      return systemGit(cwd, args)
+      return spaceGit(value)(cwd, args)
     }
 
     const failingService = createSpaceService({

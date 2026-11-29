@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { checkAppExists } from "./apps"
+import { scopedEnv } from "../../test/fixture/process-env"
+import { checkAppExists, createAppDiscovery } from "./apps"
 
 // A GUI cold start inherits only the system directories; the login shell adds
 // user-level ones. Discovery must follow whichever environment it is handed.
@@ -41,11 +42,18 @@ describe("checkAppExists", () => {
     expect(await checkAppExists("definitely-not-installed-tool", { PATH: "/nonexistent" }, "win32")).toBe(true)
   })
 
-  test("Desktop Main hands the resolved Host Environment to app discovery", () => {
-    // The replacement for the removed global PATH merge is explicit input; a
-    // revert to `checkAppExists(appName)` would silently regress open-with.
-    const index = readFileSync(join(import.meta.dir, "index.ts"), "utf8")
-    expect(index).toContain("checkAppExists(appName, opts.host.env)")
-    expect(index).not.toContain("checkAppExists: (appName) => checkAppExists(appName),")
+  test("the IPC discovery callback closes over the resolved Host Environment", async () => {
+    // Desktop Main registers this callback for `check-app-exists`. The
+    // replacement for the removed global PATH merge is explicit input: the
+    // callback must resolve through the snapshot it was built from, never the
+    // ambient Main process environment.
+    await withShellOnlyExecutable("ellamaka-shell-only-tool", async (dir) => {
+      using _scope = scopedEnv({ PATH: GUI_MINIMAL_PATH })
+      const discover = createAppDiscovery({ PATH: `${dir}:${GUI_MINIMAL_PATH}` })
+
+      expect(await discover("ellamaka-shell-only-tool")).toBe(true)
+      // The ambient process PATH still cannot see it; the closure did the work.
+      expect(await checkAppExists("ellamaka-shell-only-tool", { PATH: GUI_MINIMAL_PATH }, "darwin")).toBe(false)
+    })
   })
 })

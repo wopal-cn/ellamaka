@@ -1,5 +1,31 @@
 import { describe, expect, test } from "bun:test"
+import { nextFollowupToSend } from "./panel-chat-followup"
 import { panelChatRoute } from "./panel-chat-route"
+
+/**
+ * Panel chat routing and follow-up queue contracts.
+ *
+ * These are the pure units the PanelChat surface wires up: the keyed router
+ * identity that decides when a panel remounts, and the dispatch rule that keeps
+ * a prompt typed mid-turn queued instead of dropping it into the transcript.
+ * The surface's DOM is not mounted here on purpose: the SDK/file provider
+ * graph is replaced process-wide by other suites in this package, so behavior
+ * that can be expressed as a pure decision is tested as one.
+ */
+
+type Item = { id: string }
+
+function dispatch(items: Item[], state: Partial<Parameters<typeof nextFollowupToSend>[1]> = {}) {
+  return nextFollowupToSend(items, {
+    busy: false,
+    sending: false,
+    failedID: undefined,
+    paused: false,
+    child: false,
+    blocked: false,
+    ...state,
+  })
+}
 
 describe("panelChatRoute", () => {
   test("changes the keyed router identity for a new Session or directory", () => {
@@ -12,71 +38,49 @@ describe("panelChatRoute", () => {
     expect(nextDirectory.path).toContain("/session/session-b")
   })
 
-  test("keeps the routed PanelChat boundary required by bound sessions", async () => {
-    const source = await Bun.file(new URL("./panel-chat.tsx", import.meta.url)).text()
-    const registry = await Bun.file(new URL("../view-registry.tsx", import.meta.url)).text()
-    const panel = await Bun.file(new URL("./panel.tsx", import.meta.url)).text()
-
-    expect(source).toContain('import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router"')
-    expect(source).toContain('path="/:dir/session/:id"')
-    expect(source).toContain("panelChatRoute(props.directory, props.session.id)")
-    expect(source).toContain("props.onPromptReady?.(el)")
-    expect(source).toContain("canRestorePromptFocus={props.canRestorePromptFocus}")
-    expect(registry).toContain("onPromptReady={ctx.onPromptReady}")
-    expect(registry).toContain("canRestorePromptFocus={ctx.canRestorePromptFocus}")
-    expect(panel).toContain("onPromptReady: handlePromptReady")
-    expect(panel).toContain("canRestorePromptFocus: () =>")
+  test("is stable for the same Session and directory so the panel does not remount spuriously", () => {
+    const route = panelChatRoute("/fixtures/workspaces/space-a", "session-a")
+    expect(panelChatRoute("/fixtures/workspaces/space-a", "session-a")).toEqual(route)
   })
 
-  test("keeps the panel prompt focus guard global instead of panel-bounded", async () => {
-    const panel = await Bun.file(new URL("./panel.tsx", import.meta.url)).text()
+  test("encodes the directory into the route's dir param", () => {
+    const route = panelChatRoute("/fixtures/workspaces/space-a", "session-a")
+    // The dir segment is base64, so the raw path never leaks into the URL and
+    // the router can key on it safely.
+    expect(route.path).toMatch(/^\/[^/]+\/session\/session-a$/)
+    expect(route.path).not.toContain("/fixtures/workspaces/space-a")
+  })
+})
 
-    expect(panel).toContain("shouldPreservePanelPointerFocus(active)")
-    expect(panel).not.toContain("panel?.contains(active)")
-    expect(panel).not.toContain("panel.contains(active)")
+describe("PanelChat followup dispatch", () => {
+  test("keeps a prompt queued while the current turn is busy", () => {
+    const items: Item[] = [{ id: "q1" }]
+    // A prompt typed while the agent works stays local; it must not become a
+    // transcript message mid-turn.
+    expect(dispatch(items, { busy: true })).toBeUndefined()
   })
 
-  test("keeps transcript, live status and composer on one readable lane", async () => {
-    const source = await Bun.file(new URL("./panel-chat.tsx", import.meta.url)).text()
-    const css = await Bun.file(new URL("../../../index.css", import.meta.url)).text()
-
-    expect(source).toContain('data-component="workbench-chat"')
-    expect(css).toContain("--workbench-chat-readable-width: 98ch")
-    expect(css).toContain('[data-component="workbench-chat"] [data-component="session-prompt-dock"] > div')
-    expect(css).toContain('[data-component="chat-live-activity-slot"]')
-    expect(css).toContain("max-width: var(--workbench-chat-readable-width)")
+  test("withholds the item while a send is already in flight", () => {
+    expect(dispatch([{ id: "q1" }], { sending: true })).toBeUndefined()
   })
 
-  test("wires the followup queue so a prompt submitted while the agent works is not dropped", async () => {
-    const source = await Bun.file(new URL("./panel-chat.tsx", import.meta.url)).text()
-    const followup = await Bun.file(new URL("./panel-chat-followup.ts", import.meta.url)).text()
-    const composer = await Bun.file(new URL("./panel-chat-composer.tsx", import.meta.url)).text()
-    const dock = await Bun.file(new URL("../../session/composer/session-followup-dock.tsx", import.meta.url)).text()
-    const zh = await Bun.file(new URL("../../../i18n/zh.ts", import.meta.url)).text()
+  test("does not retry an item that already failed until the state changes", () => {
+    expect(dispatch([{ id: "q1" }], { failedID: "q1" })).toBeUndefined()
+    expect(dispatch([{ id: "q2" }], { failedID: "q1" })).toEqual({ id: "q2" })
+  })
 
-    // The panel chat must forward the followup queue to the shared composer so
-    // a prompt typed while the session is busy is queued and shown instead of
-    // being silently lost.
-    expect(source).toContain("queueEnabled")
-    expect(source).toContain("queueFollowup")
-    expect(source).toContain("followupDock()")
-    expect(source).toContain("sendFollowup(props.session.id, id, { manual: true })")
-    expect(source).toContain("followup={")
-    expect(composer).toContain("followup?:")
-    expect(composer).toContain("followup={props.followup}")
+  test("holds the queue when delivery is paused, child-bound, or blocked", () => {
+    for (const state of [{ paused: true }, { child: true }, { blocked: true }]) {
+      expect(dispatch([{ id: "q1" }], state)).toBeUndefined()
+    }
+  })
 
-    // A queue item remains local while the current turn is busy, so the user
-    // can withdraw it back into the composer without creating a transcript
-    // message. Delivery starts only after the turn becomes idle.
-    expect(followup).toContain("if (state.busy) return")
-    expect(source).toContain("busy: busy(sessionID)")
-    expect(source).toContain("withdrawFollowup")
-    expect(source).toContain('setFollowup("edit", props.session.id')
-    expect(source).not.toContain("messageID: item.id")
-    expect(source).not.toContain("resume: !!input.manual")
-    expect(source).not.toContain("hiddenUserMessageIDs={pendingFollowupIDs()}")
-    expect(dock).toContain("onWithdraw")
-    expect(dock).toContain('language.t("session.followupDock.withdraw")')
-    expect(zh).toContain('"session.followupDock.withdraw": "撤回"')
+  test("dispatches the first item once the turn becomes idle", () => {
+    const items: Item[] = [{ id: "q1" }, { id: "q2" }]
+    expect(dispatch(items)).toEqual(items[0])
+  })
+
+  test("does nothing when the queue is empty", () => {
+    expect(dispatch([])).toBeUndefined()
   })
 })

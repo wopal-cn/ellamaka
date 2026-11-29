@@ -3,6 +3,7 @@ import solidPlugin from "vite-plugin-solid"
 import tailwindcss from "@tailwindcss/vite"
 import { resolveBuildChannel } from "@wopal/ellamaka-release/channel-resolve"
 import { fileURLToPath } from "url"
+import { channelDefine, inlineThemePreload } from "./src/build/vite-behavior.ts"
 
 const theme = fileURLToPath(new URL("./public/oc-theme-preload.js", import.meta.url))
 
@@ -21,9 +22,7 @@ export default [
             "@": fileURLToPath(new URL("./src", import.meta.url)),
           },
         },
-        define: {
-          "import.meta.env.ELLAMAKA_CHANNEL": JSON.stringify(channel),
-        },
+        define: channelDefine(channel),
         worker: {
           format: "es",
         },
@@ -38,16 +37,9 @@ export default [
     transformIndexHtml: {
       order: "pre",
       handler(html) {
-        // The app's own index.html references the script root-relative, while
-        // the Electron renderer must reference it relatively (see the desktop
-        // html.test.ts contract, where `oc://` would resolve `/foo.js` from
-        // the protocol root). Match either form, or the inline replacement
-        // silently never fires and the theme flashes before the bundle
-        // applies it.
-        return html.replace(
-          /<script id="oc-theme-preload-script" src="\.?\/oc-theme-preload\.js"><\/script>/,
-          `<script id="oc-theme-preload-script">${readFileSync(theme, "utf8")}</script>`,
-        )
+        // Both the app's root-relative reference and the Electron renderer's
+        // relative one are matched inside inlineThemePreload.
+        return inlineThemePreload(html, readFileSync(theme, "utf8"))
       },
     },
   },

@@ -6,6 +6,7 @@ import { Flag } from "@wopal/ellamaka-core/flag/flag"
 import { BINARY_NAME } from "@wopal/ellamaka-brand/branding"
 import { isWopalHomeLockedAtStartup } from "@wopal/ellamaka-core/wopal-home-env"
 import { createDshMountController, setupCompleted } from "./dsh-mount-controller"
+import { dshEntryPlan } from "./dsh-entry-plan"
 import { installDshMountController } from "@/workbench/dsh-mount-registry"
 import { setDshStatus } from "@/workbench/dsh-status"
 
@@ -46,8 +47,12 @@ export const ServeCommand = effectCmd({
     const server = yield* Effect.promise(() => Server.listen(opts))
     const origin = `http://${server.hostname}:${server.port}`
     const completed = setupCompleted()
-    const setupReady = isWopalHomeLockedAtStartup(process.env, { completed }) && completed
-    const entry = setupReady ? "workbench" : "onboarding"
+    const plan = dshEntryPlan({
+      entry: "serve",
+      setupCompleted: completed,
+      homeLockedAtStartup: isWopalHomeLockedAtStartup(process.env, { completed }),
+    })
+    const entry = plan.mountAtStartup ? "workbench" : "onboarding"
     console.log(`${BINARY_NAME} server listening on ${origin}`)
     console.log(`${entry}: ${applicationAuthUrl(origin, entry, Flag.ELLAMAKA_SERVER_PASSWORD)}`)
 
@@ -60,13 +65,12 @@ export const ServeCommand = effectCmd({
     // Every consumer of DSH calls `ensure()` first (health-gated Workbench
     // entry), which is the same "prepare on use" fallback the design requires.
     const controller = createDshMountController({ server, cors: opts.cors })
-    installDshMountController(controller, setupReady)
+    installDshMountController(controller, plan.mountAtStartup)
 
-    if (setupReady) {
+    if (plan.mountAtStartup) {
       yield* Effect.promise(() => controller.ensure())
     } else {
-      setDshStatus("web", "disabled")
-      setDshStatus("tools", "disabled")
+      for (const surface of plan.deferredStatuses) setDshStatus(surface, "disabled")
       console.log("setup: not completed; DSH will mount when Workbench is first used")
     }
 

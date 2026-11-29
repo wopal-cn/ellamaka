@@ -1,8 +1,21 @@
 import { createMemoryHistory, MemoryRouter, type BaseRouterProps } from "@solidjs/router"
-import type { Component } from "solid-js"
+import { createComponent, mergeProps, type Component } from "solid-js"
 
-const desktopHistory = createMemoryHistory()
-desktopHistory.set({ value: "/startup", replace: true, scroll: false })
+/**
+ * The Desktop shell's neutral first route. The shared Application Startup Gate
+ * chooses Onboarding or Workbench after consulting Setup facts, so the shell
+ * must never preselect one of them.
+ */
+const DESKTOP_INITIAL_ROUTE = "/startup"
+
+export function createDesktopHistory() {
+  const history = createMemoryHistory()
+  history.set({ value: DESKTOP_INITIAL_ROUTE, replace: true, scroll: false })
+  return history
+}
+
+const desktopHistory = createDesktopHistory()
 
 // Forward AppInterface's root prop so its provider boundary remains intact.
-export const DesktopRouter: Component<BaseRouterProps> = (props) => <MemoryRouter {...props} history={desktopHistory} />
+export const DesktopRouter: Component<BaseRouterProps> = (props) =>
+  createComponent(MemoryRouter, mergeProps(props, { history: desktopHistory }))

@@ -21,7 +21,7 @@
     "check:test-order-isolation": "bun run script/check-test-order-isolation.ts",
     "lint:css": "stylelint \"src/**/*.css\"",
     "test": "bun run test:unit",
-    "test:ci": "mkdir -p test-results/unit && bun test --conditions=browser ./src --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p test-results/unit && bun test --conditions=browser --path-ignore-patterns '**/script/fixtures/**' ./src ./script --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
     "test:unit": "bun test --conditions=browser ./src",
     "test:unit:watch": "bun test --conditions=browser --watch ./src",
     "test:e2e": "playwright test",

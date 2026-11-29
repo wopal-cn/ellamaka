@@ -16,6 +16,7 @@ export type RuleId =
   | "TISO007" // baseline entry no longer matches any source violation
   | "TISO008" // ordinary test enables in-process concurrent execution
   | "TISO009" // package test or helper uses Global / Home-bound layer without a valid Home preload
+  | "TISO010" // test reads repository product source and matches it textually instead of exercising behavior
 
 export type Rule = {
   id: RuleId
@@ -93,6 +94,17 @@ export const RULES: Record<RuleId, Rule> = {
       "to a process-owned temporary directory before any Global.Path module evaluation (and without test scripts " +
       "overriding it). See packages/opencode/test/preload.ts for the reference implementation.",
   },
+  TISO010: {
+    id: "TISO010",
+    title: "test reads repository product source and matches it textually",
+    message:
+      "A test that reads a tracked product source file and then asserts on its raw text with toContain, toMatch, " +
+      "indexOf, includes, match, matchAll, or RegExp.test proves that a string is present, not that the product " +
+      "behaves: it stays green when the logic breaks and breaks when the code is refactored. Extract the behavior " +
+      "into a pure function or seam and call it directly, or read only a non-source contract file " +
+      "(.yml / .json / .md). Executing the read script (Function / VM / subprocess) or handing it to an AST " +
+      "analyzer is not a textual assertion and stays allowed.",
+  },
 }
 
 /**
@@ -103,6 +115,19 @@ export const RULES: Record<RuleId, Rule> = {
  * is never listed in the baseline.
  */
 export const ALLOWED_MODULE_REPLACERS = ["packages/ellamaka-desktop/electron-mock.ts"]
+
+/**
+ * Exact single-file exceptions to TISO010, each with a written reason.
+ *
+ * TISO010 exists to stop a test from proving that a source string is present.
+ * A rare test genuinely needs to audit a source file statically (for example a
+ * compiler or generator input that has no runtime seam and no useful behavior
+ * to call). Those belong here as one precise path with a reason — never a
+ * whole directory, and never as a way to hide debt the repository can refactor.
+ *
+ * Keep this list empty until a real, reviewed case exists.
+ */
+export const TISO010_WHITELIST: { file: string; reason: string }[] = []
 
 /**
  * The integration boundary, derived from the real runner configuration.
@@ -119,7 +144,6 @@ export const ALLOWED_MODULE_REPLACERS = ["packages/ellamaka-desktop/electron-moc
  * configuration, so drift fails the gate instead of weakening it.
  */
 export const INTEGRATION_ROOTS = [
-  "packages/ellamaka-desktop/e2e",
   "packages/opencode/test/server",
   "packages/opencode/test/session",
   "packages/opencode/test/cli",

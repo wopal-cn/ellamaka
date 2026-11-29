@@ -9,7 +9,13 @@
 
 import path from "node:path"
 import ts from "typescript"
-import { ALLOWED_MODULE_REPLACERS, INTEGRATION_FILES, INTEGRATION_ROOTS, type RuleId } from "./rules"
+import {
+  ALLOWED_MODULE_REPLACERS,
+  INTEGRATION_FILES,
+  INTEGRATION_ROOTS,
+  TISO010_WHITELIST,
+  type RuleId,
+} from "./rules"
 
 export type Violation = {
   rule: RuleId
@@ -21,6 +27,12 @@ export type Violation = {
 export type ScannerOptions = {
   /** The repository root, for checks that need to resolve paths. */
   root: string
+  /**
+   * Repository-relative set of tracked/existing product source files.
+   * When provided, TISO010 only reports paths present in this set so reads of
+   * non-existent paths never trigger false positives.
+   */
+  trackedFiles?: ReadonlySet<string>
 }
 
 const TEST_FILE = /\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/
@@ -45,8 +57,155 @@ function mayReplaceModules(relative: string) {
   return relative === "packages/ellamaka-app/script/fixtures/src/leaky.test.ts"
 }
 
-function textOf(source: ts.SourceFile, node: ts.Node) {
-  return node.getText(source)
+type CodeToken = { kind: ts.SyntaxKind; text: string }
+
+/**
+ * Token kinds after which a `/` divides rather than opens a regular-expression
+ * literal. Anything else (an operator, an opener, a keyword) leaves the scanner
+ * free to re-read the slash as the start of a regex.
+ */
+const EXPRESSION_ENDING_TOKENS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.Identifier,
+  ts.SyntaxKind.PrivateIdentifier,
+  ts.SyntaxKind.NumericLiteral,
+  ts.SyntaxKind.BigIntLiteral,
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.RegularExpressionLiteral,
+  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
+  ts.SyntaxKind.TemplateTail,
+  ts.SyntaxKind.CloseParenToken,
+  ts.SyntaxKind.CloseBracketToken,
+  ts.SyntaxKind.CloseBraceToken,
+  ts.SyntaxKind.ThisKeyword,
+  ts.SyntaxKind.TrueKeyword,
+  ts.SyntaxKind.FalseKeyword,
+  ts.SyntaxKind.NullKeyword,
+  ts.SyntaxKind.SuperKeyword,
+  ts.SyntaxKind.PlusPlusToken,
+  ts.SyntaxKind.MinusMinusToken,
+])
+
+const OPENING_DELIMITERS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.OpenParenToken,
+  ts.SyntaxKind.OpenBracketToken,
+  ts.SyntaxKind.OpenBraceToken,
+])
+
+const CLOSING_DELIMITERS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.CloseParenToken,
+  ts.SyntaxKind.CloseBracketToken,
+  ts.SyntaxKind.CloseBraceToken,
+])
+
+/** Characters that would fuse into a different token when written adjacent. */
+const TOKEN_WORD = /[A-Za-z0-9_$]/
+
+/**
+ * Split a node's source text into tokens with all trivia removed.
+ *
+ * Trivia includes whitespace, newlines, and comments, so the surviving token
+ * text is the literal interior of every string, template, and regex literal.
+ * A template substitution's closing `}` is re-scanned as template text so the
+ * middle/tail interiors stay verbatim instead of degrading into punctuation.
+ */
+function scanCodeTokens(source: ts.SourceFile, text: string): CodeToken[] {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, source.languageVariant, text)
+  const tokens: CodeToken[] = []
+  // Brace depth at which each open template substitution closes; nested `${}`.
+  const templateBraces: number[] = []
+  let braceDepth = 0
+  let previousKind: ts.SyntaxKind | undefined
+
+  for (;;) {
+    let kind = scanner.scan()
+    if (kind === ts.SyntaxKind.EndOfFileToken) break
+    if (kind === ts.SyntaxKind.TemplateHead) {
+      templateBraces.push(braceDepth)
+    } else if (kind === ts.SyntaxKind.OpenBraceToken) {
+      braceDepth += 1
+    } else if (kind === ts.SyntaxKind.CloseBraceToken) {
+      if (templateBraces.length > 0 && templateBraces[templateBraces.length - 1] === braceDepth) {
+        templateBraces.pop()
+        kind = scanner.reScanTemplateToken(false)
+        // A TemplateMiddle (`}...${`) closes one substitution and immediately
+        // opens the next, so the following `}` closes a fresh substitution.
+        if (kind === ts.SyntaxKind.TemplateMiddle) templateBraces.push(braceDepth)
+      } else {
+        braceDepth -= 1
+      }
+    } else if (
+      kind === ts.SyntaxKind.SlashToken &&
+      (previousKind === undefined || !EXPRESSION_ENDING_TOKENS.has(previousKind))
+    ) {
+      kind = scanner.reScanSlashToken()
+    }
+    tokens.push({ kind, text: scanner.getTokenText() })
+    previousKind = kind
+  }
+
+  return tokens
+}
+
+/**
+ * Drop a formatting-only trailing comma (before `)`, `]`, or `}`).
+ *
+ * A comma that follows another comma, or sits just after an opening delimiter,
+ * is an array elision rather than a trailing comma and must survive so sparse
+ * arrays keep their exact shape.
+ */
+function dropTrailingCommas(tokens: CodeToken[]): CodeToken[] {
+  const kept: CodeToken[] = []
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    const next = tokens[index + 1]
+    if (token.kind === ts.SyntaxKind.CommaToken && next && CLOSING_DELIMITERS.has(next.kind)) {
+      const previous = kept[kept.length - 1]
+      if (previous && previous.kind !== ts.SyntaxKind.CommaToken && !OPENING_DELIMITERS.has(previous.kind)) {
+        continue
+      }
+    }
+    kept.push(token)
+  }
+  return kept
+}
+
+function needsTokenSeparator(previous: CodeToken, current: CodeToken): boolean {
+  if (previous.kind === ts.SyntaxKind.CommaToken) return true
+  const last = previous.text.slice(-1)
+  const first = current.text.slice(0, 1)
+  if (TOKEN_WORD.test(last) && TOKEN_WORD.test(first)) return true
+  // Adjacent punctuation that would fuse into a different token (or a comment).
+  if (last === "+" && first === "+") return true
+  if (last === "-" && first === "-") return true
+  if (last === "/" && (first === "/" || first === "*")) return true
+  if (last === "*" && first === "/") return true
+  if (last === "?" && first === ".") return true
+  // A number followed by `.` would absorb the dot into a fractional literal.
+  if (previous.kind === ts.SyntaxKind.NumericLiteral && first === ".") return true
+  return false
+}
+
+function joinTokens(tokens: CodeToken[]): string {
+  let result = ""
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (index > 0 && needsTokenSeparator(tokens[index - 1], tokens[index])) result += " "
+    result += tokens[index].text
+  }
+  return result
+}
+
+/**
+ * A formatting-insensitive detail string for a baseline key.
+ *
+ * Baseline keys must survive reformatting - extra spaces, line wrapping,
+ * comments, and Prettier's trailing commas - without merging distinct code.
+ * Keeping every token's raw text verbatim preserves string, template, and regex
+ * literal interiors exactly, while truncation happens after normalization so an
+ * indentation change never shifts what falls inside the window.
+ */
+function normalizeCodeDetail(source: ts.SourceFile, node: ts.Node, maxLength: number): string {
+  const tokens = scanCodeTokens(source, node.getText(source))
+  return joinTokens(dropTrailingCommas(tokens)).slice(0, maxLength)
 }
 
 /** The literal module id passed to mock.module, when it is statically known. */
@@ -127,7 +286,6 @@ function isFixedWaitCall(node: ts.CallExpression) {
   if (ts.isIdentifier(arg) && arg.text === "millis") return true
   if (ts.isIdentifier(arg) && arg.text === "seconds") return true
   if (ts.isIdentifier(arg) && arg.text === "milliseconds") return true
-  if (ts.isIdentifier(arg) && arg.text === "seconds") return true
   return false
 }
 
@@ -176,6 +334,25 @@ type LiveIoBindings = {
   childProcessFunctions: Set<string>
   /** Local aliases for a namespace import of node:child_process. */
   childProcessNamespaces: Set<string>
+  /**
+   * Whether the module declares its own `fetch` at top level.
+   *
+   * A module-level `import`/`const`/`function`/`class` named fetch replaces the
+   * global for the whole file, so a bare `fetch(...)` call is that local binding
+   * rather than live network I/O.
+   */
+  fetchShadowedAtTopLevel: boolean
+}
+
+/** Whether an import declaration binds the name `fetch` anywhere. */
+function importBindsName(statement: ts.ImportDeclaration, target: string): boolean {
+  const clause = statement.importClause
+  if (!clause) return false
+  if (clause.name?.text === target) return true
+  const bindings = clause.namedBindings
+  if (!bindings) return false
+  if (ts.isNamespaceImport(bindings)) return bindings.name.text === target
+  return bindings.elements.some((element) => element.name.text === target)
 }
 
 /**
@@ -187,35 +364,47 @@ type LiveIoBindings = {
 function collectLiveIoBindings(source: ts.SourceFile): LiveIoBindings {
   const childProcessFunctions = new Set<string>()
   const childProcessNamespaces = new Set<string>()
+  let fetchShadowedAtTopLevel = false
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement)) continue
-    const specifier = statement.moduleSpecifier
-    if (!ts.isStringLiteralLike(specifier)) continue
-    if (specifier.text !== "node:child_process" && specifier.text !== "child_process") continue
-    const bindings = statement.importClause?.namedBindings
-    if (!bindings) continue
-    if (ts.isNamedImports(bindings)) {
-      for (const element of bindings.elements) {
-        const imported = element.propertyName ? element.propertyName.text : element.name.text
-        if (CHILD_PROCESS_CALLS.has(imported)) childProcessFunctions.add(element.name.text)
+    if (ts.isImportDeclaration(statement)) {
+      if (importBindsName(statement, "fetch")) fetchShadowedAtTopLevel = true
+      const specifier = statement.moduleSpecifier
+      if (!ts.isStringLiteralLike(specifier)) continue
+      if (specifier.text !== "node:child_process" && specifier.text !== "child_process") continue
+      const bindings = statement.importClause?.namedBindings
+      if (!bindings) continue
+      if (ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          const imported = element.propertyName ? element.propertyName.text : element.name.text
+          if (CHILD_PROCESS_CALLS.has(imported)) childProcessFunctions.add(element.name.text)
+        }
+        continue
       }
+      if (ts.isNamespaceImport(bindings)) childProcessNamespaces.add(bindings.name.text)
       continue
     }
-    if (ts.isNamespaceImport(bindings)) childProcessNamespaces.add(bindings.name.text)
+    if (statementDeclaresName(statement, "fetch")) fetchShadowedAtTopLevel = true
   }
-  return { childProcessFunctions, childProcessNamespaces }
+  return { childProcessFunctions, childProcessNamespaces, fetchShadowedAtTopLevel }
 }
 
 function isLiveIoCall(node: ts.CallExpression, bindings: LiveIoBindings) {
   const callee = node.expression
   // A bare call: fetch(), or a child_process function imported by name.
   if (ts.isIdentifier(callee)) {
-    if (callee.text === "fetch") return true
-    return bindings.childProcessFunctions.has(callee.text)
+    // The global fetch is live I/O unless this file shadows the name - at module
+    // scope or in an enclosing lexical scope.
+    if (callee.text === "fetch") {
+      return !bindings.fetchShadowedAtTopLevel && !isShadowedInLexicalScope(callee)
+    }
+    return bindings.childProcessFunctions.has(callee.text) && !isShadowedInLexicalScope(callee)
   }
   if (!ts.isPropertyAccessExpression(callee)) return false
   const owner = callee.expression
   const ownerName = ts.isIdentifier(owner) ? owner.text : undefined
+  // globalThis.fetch(...) is the real global even when a local binding shadows
+  // the bare name.
+  if (ownerName === "globalThis" && callee.name.text === "fetch") return true
   if (ownerName && bindings.childProcessNamespaces.has(ownerName)) {
     return CHILD_PROCESS_CALLS.has(callee.name.text)
   }
@@ -424,7 +613,678 @@ function sharedPathTarget(node: ts.Node | undefined): string | undefined {
   return undefined
 }
 
-export function scanSource(relative: string, sourceText: string, _options: ScannerOptions): Violation[] {
+// ---------------------------------------------------------------------------
+// TISO010 — reading repository product source into a text-matching assertion
+//
+// A test that reads a tracked source file and then asserts on its raw text
+// proves the string is present, not that the product works: it stays green
+// when the logic breaks and breaks when the code is refactored. This analysis
+// is deliberately bounded and fail-open:
+//   - it resolves only statically known paths (new URL, path.join/resolve, a
+//     literal base) plus one layer of local read wrapper;
+//   - it reports only when the read value reaches a text-matching sink;
+//   - a path it cannot resolve is ignored, so a dynamic temp file is never a
+//     false positive.
+// ---------------------------------------------------------------------------
+
+/** Extensions that count as repository product source. */
+const PRODUCT_SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".sh", ".css"])
+
+/** Path segments whose contents are data, build output, or dependencies. */
+const NON_PRODUCT_SEGMENTS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "test-results",
+  "coverage",
+  "fixtures",
+  "fixture",
+  "__fixtures__",
+])
+
+/** Source-read entry points that return file text. */
+const READ_API_NAMES = new Set(["readFileSync", "readFile"])
+
+/** `expect(value).toContain(...)` / `.toMatch(...)`. */
+const EXPECT_TEXT_SINKS = new Set(["toContain", "toMatch"])
+
+/** `value.indexOf(...)` / `.includes(...)` / `.match(...)` / `.matchAll(...)`. */
+const RECEIVER_TEXT_SINKS = new Set(["indexOf", "includes", "match", "matchAll"])
+
+const TISO010_ALLOWED = new Set(TISO010_WHITELIST.map((entry) => entry.file))
+
+type ResolvedPath = { rel: string; isDir: boolean }
+
+function normalizeSlashes(value: string) {
+  return value.split(path.sep).join("/")
+}
+
+function normalizeRepoPath(value: string) {
+  const normalized = path.posix.normalize(normalizeSlashes(value))
+  if (normalized === ".") return ""
+  return normalized.replace(/^\.\//, "").replace(/\/+$/, "")
+}
+
+function posixDirname(relative: string) {
+  const dir = path.posix.dirname(relative)
+  return dir === "." ? "" : dir
+}
+
+/** The repository-relative product source path a literal read points at, if any. */
+function productSourcePath(raw: string): string | undefined {
+  const normalized = normalizeRepoPath(raw)
+  if (normalized.length === 0 || normalized.startsWith("..")) return undefined
+  const segments = normalized.split("/")
+  if (segments.some((segment) => NON_PRODUCT_SEGMENTS.has(segment))) return undefined
+  const base = segments[segments.length - 1] ?? ""
+  if (/\.(?:test|spec)\.[^/]+$/.test(base)) return undefined
+  if (!PRODUCT_SOURCE_EXTENSIONS.has(path.posix.extname(normalized).toLowerCase())) return undefined
+  return normalized
+}
+
+/** Import bindings the path and read analysis needs. */
+type ReadBindings = {
+  pathFunctions: Map<string, "join" | "resolve" | "dirname">
+  pathNamespaces: Set<string>
+  fileURLToPath: Set<string>
+  readFunctions: Set<string>
+  fsNamespaces: Set<string>
+}
+
+function collectReadBindings(source: ts.SourceFile): ReadBindings {
+  const bindings: ReadBindings = {
+    pathFunctions: new Map(),
+    pathNamespaces: new Set(),
+    fileURLToPath: new Set(),
+    readFunctions: new Set(),
+    fsNamespaces: new Set(),
+  }
+  const PATH_MODULES = new Set(["node:path", "path"])
+  const FS_MODULES = new Set(["node:fs", "fs", "node:fs/promises", "fs/promises"])
+
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    const specifier = statement.moduleSpecifier
+    if (!ts.isStringLiteralLike(specifier)) continue
+    const clause = statement.importClause
+    if (!clause) continue
+
+    if (PATH_MODULES.has(specifier.text)) {
+      if (clause.name) bindings.pathNamespaces.add(clause.name.text)
+      const named = clause.namedBindings
+      if (named && ts.isNamespaceImport(named)) {
+        bindings.pathNamespaces.add(named.name.text)
+      } else if (named && ts.isNamedImports(named)) {
+        for (const element of named.elements) {
+          const imported = element.propertyName ? element.propertyName.text : element.name.text
+          if (imported === "join" || imported === "resolve" || imported === "dirname") {
+            bindings.pathFunctions.set(element.name.text, imported)
+          }
+        }
+      }
+      continue
+    }
+
+    if (specifier.text === "node:url" || specifier.text === "url") {
+      const named = clause.namedBindings
+      if (named && ts.isNamedImports(named)) {
+        for (const element of named.elements) {
+          const imported = element.propertyName ? element.propertyName.text : element.name.text
+          if (imported === "fileURLToPath") bindings.fileURLToPath.add(element.name.text)
+        }
+      }
+      continue
+    }
+
+    if (FS_MODULES.has(specifier.text)) {
+      if (clause.name) bindings.fsNamespaces.add(clause.name.text)
+      const named = clause.namedBindings
+      if (named && ts.isNamespaceImport(named)) {
+        bindings.fsNamespaces.add(named.name.text)
+      } else if (named && ts.isNamedImports(named)) {
+        for (const element of named.elements) {
+          const imported = element.propertyName ? element.propertyName.text : element.name.text
+          if (READ_API_NAMES.has(imported)) bindings.readFunctions.add(element.name.text)
+        }
+      }
+    }
+  }
+  return bindings
+}
+
+type ReadContext = {
+  testFile: string
+  testDir: string
+  packageDir: string
+  bindings: ReadBindings
+  /** Active lexical scope for resolving identifiers in path/regex expressions. */
+  scope: TaintScope
+  /** Parameter name -> call argument while resolving a read wrapper body. */
+  subst?: Map<string, ts.Expression>
+  /** Tracked/non-ignored repo files when scanning a real checkout. */
+  trackedFiles?: ReadonlySet<string>
+}
+
+function packageDirOf(testFile: string, trackedFiles?: ReadonlySet<string>): string {
+  if (trackedFiles) {
+    let dir = posixDirname(testFile)
+    while (dir.length > 0) {
+      if (trackedFiles.has(dir + "/package.json")) return dir
+      dir = posixDirname(dir)
+    }
+    return ""
+  }
+  const sdkMatch = /^(packages\/sdk\/[^/]+)(?:\/|$)/.exec(testFile)
+  if (sdkMatch) return sdkMatch[1]
+  const pkgMatch = /^(packages\/[^/]+)(?:\/|$)/.exec(testFile)
+  if (pkgMatch) return pkgMatch[1]
+  return ""
+}
+
+function collectTopLevelInitializers(source: ts.SourceFile): Map<string, ts.Expression | undefined> {
+  return collectVariableInitializers(source.statements)
+}
+
+function resolveUnanchoredPath(raw: string, ctx: ReadContext): string {
+  // `bun test` runs from the owning package directory or the repository root,
+  // so the same literal can name either the package-relative or root-relative
+  // file. Prefer whichever candidate really exists in the tracked file set.
+  const candidates: string[] = []
+  const pushUnique = (candidate: string) => {
+    if (candidate.length > 0 && !candidate.startsWith("..") && !candidates.includes(candidate)) {
+      candidates.push(candidate)
+    }
+  }
+
+  if (ctx.packageDir.length > 0) pushUnique(normalizeRepoPath(ctx.packageDir + "/" + raw))
+  pushUnique(normalizeRepoPath(raw))
+  if (raw.startsWith("./") || raw.startsWith("../")) {
+    pushUnique(normalizeRepoPath(ctx.testDir.length === 0 ? raw : ctx.testDir + "/" + raw))
+  }
+
+  if (ctx.trackedFiles) {
+    for (const candidate of candidates) {
+      if (ctx.trackedFiles.has(candidate)) return candidate
+    }
+  }
+
+  const stripped = raw.replace(/^\.\//, "")
+  if (stripped.startsWith("packages/") || stripped.startsWith("scripts/")) return normalizeRepoPath(stripped)
+  if (raw.startsWith("./") || raw.startsWith("../")) {
+    return normalizeRepoPath(ctx.testDir.length === 0 ? raw : ctx.testDir + "/" + raw)
+  }
+  if (ctx.packageDir.length > 0) return normalizeRepoPath(ctx.packageDir + "/" + raw)
+  return normalizeRepoPath(raw)
+}
+
+function stripParens(expression: ts.Expression): ts.Expression {
+  let current = expression
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isAwaitExpression(current)
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+function literalText(expression: ts.Expression | undefined): string | undefined {
+  if (!expression) return undefined
+  const stripped = stripParens(expression)
+  return ts.isStringLiteralLike(stripped) ? stripped.text : undefined
+}
+
+function resolveLiteral(expression: ts.Expression | undefined, ctx: ReadContext, depth: number): string | undefined {
+  if (!expression || depth > 12) return undefined
+  const stripped = stripParens(expression)
+  const literal = literalText(stripped)
+  if (literal !== undefined) return literal
+  if (ts.isIdentifier(stripped)) {
+    const substituted = ctx.subst?.get(stripped.text)
+    if (substituted) return resolveLiteral(substituted, { ...ctx, subst: undefined }, depth + 1)
+    const initialized = lookupExpr(ctx.scope, stripped.text)
+    if (initialized) return resolveLiteral(initialized, ctx, depth + 1)
+  }
+  return undefined
+}
+
+function propertyName(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text
+  return undefined
+}
+
+function pathCallKind(call: ts.CallExpression, ctx: ReadContext): "join" | "resolve" | "dirname" | undefined {
+  const callee = call.expression
+  if (ts.isIdentifier(callee)) return ctx.bindings.pathFunctions.get(callee.text)
+  if (ts.isPropertyAccessExpression(callee)) {
+    const owner = callee.expression
+    if (ts.isIdentifier(owner) && ctx.bindings.pathNamespaces.has(owner.text)) {
+      const name = callee.name.text
+      if (name === "join" || name === "resolve" || name === "dirname") return name
+    }
+  }
+  return undefined
+}
+
+function isFileURLCall(call: ts.CallExpression, ctx: ReadContext): boolean {
+  const callee = call.expression
+  return ts.isIdentifier(callee) && ctx.bindings.fileURLToPath.has(callee.text)
+}
+
+/** Resolve a path expression to a repository-relative target, or fail open. */
+function resolvePath(
+  expression: ts.Expression | undefined,
+  ctx: ReadContext,
+  depth = 0,
+): ResolvedPath | undefined {
+  if (!expression || depth > 16) return undefined
+  const stripped = stripParens(expression)
+
+  if (ts.isStringLiteralLike(stripped)) {
+    const raw = stripped.text
+    if (raw.length === 0 || path.posix.isAbsolute(raw)) return undefined
+    const rel = resolveUnanchoredPath(raw, ctx)
+    const isDir = raw.endsWith("/") || /(?:^|\/)\.\.?$/.test(raw)
+    return { rel, isDir }
+  }
+
+  if (ts.isIdentifier(stripped)) {
+    if (stripped.text === "__dirname") return { rel: ctx.testDir, isDir: true }
+    const substituted = ctx.subst?.get(stripped.text)
+    if (substituted) return resolvePath(substituted, { ...ctx, subst: undefined }, depth + 1)
+    const initialized = lookupExpr(ctx.scope, stripped.text)
+    if (initialized) return resolvePath(initialized, ctx, depth + 1)
+    return undefined
+  }
+
+  if (ts.isPropertyAccessExpression(stripped)) {
+    const owner = stripped.expression
+    if (
+      ts.isMetaProperty(owner) &&
+      owner.keywordToken === ts.SyntaxKind.ImportKeyword &&
+      owner.name.text === "meta"
+    ) {
+      if (stripped.name.text === "dir" || stripped.name.text === "dirname") {
+        return { rel: ctx.testDir, isDir: true }
+      }
+      if (stripped.name.text === "url") return { rel: ctx.testFile, isDir: false }
+      return undefined
+    }
+    // A property of an object literal, e.g. `READ_SURFACES.config`.
+    if (ts.isIdentifier(owner)) {
+      const initialized = lookupExpr(ctx.scope, owner.text)
+      const object = initialized ? stripParens(initialized) : undefined
+      if (object && ts.isObjectLiteralExpression(object)) {
+        for (const property of object.properties) {
+          if (ts.isPropertyAssignment(property) && propertyName(property.name) === stripped.name.text) {
+            return resolvePath(property.initializer, ctx, depth + 1)
+          }
+        }
+      }
+    }
+    return undefined
+  }
+
+  if (ts.isNewExpression(stripped)) {
+    if (!ts.isIdentifier(stripped.expression) || stripped.expression.text !== "URL") return undefined
+    const [first, second] = stripped.arguments ?? []
+    const target = resolveLiteral(first, ctx, depth + 1)
+    const base = resolvePath(second, ctx, depth + 1)
+    if (target === undefined || !base) return undefined
+    const baseDir = base.isDir ? base.rel : posixDirname(base.rel)
+    const rel = normalizeRepoPath(baseDir.length === 0 ? target : baseDir + "/" + target)
+    const isDir = target.length === 0 || target.endsWith("/") || /(?:^|\/)\.\.?$/.test(target)
+    return { rel, isDir }
+  }
+
+  if (ts.isCallExpression(stripped)) {
+    if (isFileURLCall(stripped, ctx)) {
+      const resolved = resolvePath(stripped.arguments[0], ctx, depth + 1)
+      return resolved ? { rel: resolved.rel, isDir: resolved.isDir } : undefined
+    }
+    const kind = pathCallKind(stripped, ctx)
+    if (!kind) return undefined
+    if (kind === "dirname") {
+      const resolved = resolvePath(stripped.arguments[0], ctx, depth + 1)
+      return resolved ? { rel: posixDirname(resolved.rel), isDir: true } : undefined
+    }
+    let rel = ""
+    let isDir = false
+    let anchored = false
+    for (const argument of stripped.arguments) {
+      const literal = resolveLiteral(argument, ctx, depth + 1)
+      if (literal !== undefined) {
+        if (path.posix.isAbsolute(literal)) return undefined
+        rel = rel.length === 0 ? literal : rel + "/" + literal
+        isDir = literal.endsWith("/") || /(?:^|\/)\.\.?$/.test(literal)
+        continue
+      }
+      const resolved = resolvePath(argument, ctx, depth + 1)
+      if (!resolved) return undefined
+      rel = rel.length === 0 ? resolved.rel : rel + "/" + resolved.rel
+      anchored = true
+    }
+    if (rel.length === 0) return undefined
+    if (!anchored) {
+      return { rel: resolveUnanchoredPath(rel, ctx), isDir }
+    }
+    return { rel: normalizeRepoPath(rel), isDir }
+  }
+
+  return undefined
+}
+
+/** The path expression a read call reads from, when the call is a read. */
+function readPathExpression(call: ts.CallExpression, ctx: ReadContext): ts.Expression | undefined {
+  const callee = call.expression
+  if (ts.isIdentifier(callee)) {
+    return ctx.bindings.readFunctions.has(callee.text) ? call.arguments[0] : undefined
+  }
+  if (!ts.isPropertyAccessExpression(callee)) return undefined
+  if (callee.name.text === "file" && ts.isIdentifier(callee.expression) && callee.expression.text === "Bun") {
+    return call.arguments[0]
+  }
+  if (READ_API_NAMES.has(callee.name.text)) {
+    const owner = callee.expression
+    if (ts.isIdentifier(owner) && ctx.bindings.fsNamespaces.has(owner.text)) return call.arguments[0]
+    if (
+      ts.isPropertyAccessExpression(owner) &&
+      owner.name.text === "promises" &&
+      ts.isIdentifier(owner.expression) &&
+      ctx.bindings.fsNamespaces.has(owner.expression.text)
+    ) {
+      return call.arguments[0]
+    }
+  }
+  return undefined
+}
+
+/** The target of a direct read call, including `Bun.file(...).text()`. */
+function readTarget(call: ts.CallExpression, ctx: ReadContext): ResolvedPath | undefined {
+  const callee = call.expression
+  if (ts.isPropertyAccessExpression(callee) && (callee.name.text === "text" || callee.name.text === "json")) {
+    if (ts.isCallExpression(callee.expression)) return readTarget(callee.expression, ctx)
+  }
+  const pathExpression = readPathExpression(call, ctx)
+  return pathExpression ? resolvePath(pathExpression, ctx) : undefined
+}
+
+type ReaderFunction = { params: ts.ParameterDeclaration[]; pathExpression: ts.Expression }
+
+function findReadPathInBody(body: ts.Node, ctx: ReadContext): ts.Expression | undefined {
+  let found: ts.Expression | undefined
+  const visit = (node: ts.Node) => {
+    if (found) return
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      const innerIsTextOfBunFile =
+        ts.isPropertyAccessExpression(callee) &&
+        (callee.name.text === "text" || callee.name.text === "json") &&
+        ts.isCallExpression(callee.expression)
+      const pathExpression = innerIsTextOfBunFile
+        ? readPathExpression(callee.expression as ts.CallExpression, ctx)
+        : readPathExpression(node, ctx)
+      if (pathExpression) {
+        found = pathExpression
+        return
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(body)
+  return found
+}
+
+/** Local functions that forward their argument into a source read. */
+function collectReaders(source: ts.SourceFile, ctx: ReadContext): Map<string, ReaderFunction> {
+  const readers = new Map<string, ReaderFunction>()
+  const record = (name: string | undefined, params: ts.ParameterDeclaration[], body: ts.Node) => {
+    if (!name) return
+    const pathExpression = findReadPathInBody(body, ctx)
+    if (!pathExpression) return
+    readers.set(name, { params, pathExpression })
+  }
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionDeclaration(node) && node.body) {
+      record(node.name?.text, [...node.parameters], node.body)
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const initializer = stripParens(node.initializer)
+      if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) {
+        record(node.name.text, [...initializer.parameters], initializer.body)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return readers
+}
+
+function readerReadTarget(
+  call: ts.CallExpression,
+  ctx: ReadContext,
+  readers: Map<string, ReaderFunction>,
+): ResolvedPath | undefined {
+  const callee = call.expression
+  if (!ts.isIdentifier(callee)) return undefined
+  const reader = readers.get(callee.text)
+  if (!reader) return undefined
+  const subst = new Map<string, ts.Expression>()
+  reader.params.forEach((parameter, index) => {
+    const argument = call.arguments[index]
+    if (argument && ts.isIdentifier(parameter.name)) subst.set(parameter.name.text, argument)
+  })
+  return resolvePath(reader.pathExpression, { ...ctx, subst })
+}
+
+type TaintScope = {
+  parent?: TaintScope
+  /** Maps declared identifier name -> its tainted target (or undefined if declared but currently untainted). */
+  vars: Map<string, ResolvedPath | undefined>
+  /** Maps declared identifier name -> its latest initializer/assigned AST expression in this lexical scope. */
+  exprs: Map<string, ts.Expression | undefined>
+}
+
+function lookupTaint(scope: TaintScope, name: string): ResolvedPath | undefined {
+  for (let cur: TaintScope | undefined = scope; cur; cur = cur.parent) {
+    if (cur.vars.has(name)) return cur.vars.get(name)
+  }
+  return undefined
+}
+
+function assignTaint(scope: TaintScope, name: string, target: ResolvedPath | undefined) {
+  // Update the nearest enclosing scope that declared the variable, or bind in
+  // the current scope when no outer binding is tracked yet.
+  for (let cur: TaintScope | undefined = scope; cur; cur = cur.parent) {
+    if (cur.vars.has(name)) {
+      cur.vars.set(name, target)
+      return
+    }
+  }
+  if (target) scope.vars.set(name, target)
+}
+
+function lookupExpr(scope: TaintScope, name: string): ts.Expression | undefined {
+  for (let cur: TaintScope | undefined = scope; cur; cur = cur.parent) {
+    if (cur.exprs.has(name)) return cur.exprs.get(name)
+  }
+  return undefined
+}
+
+function assignExpr(scope: TaintScope, name: string, expr: ts.Expression | undefined) {
+  for (let cur: TaintScope | undefined = scope; cur; cur = cur.parent) {
+    if (cur.exprs.has(name)) {
+      cur.exprs.set(name, expr)
+      return
+    }
+  }
+  if (expr) scope.exprs.set(name, expr)
+}
+
+function createsLexicalScope(node: ts.Node): boolean {
+  return (
+    ts.isBlock(node) ||
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isForStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isForOfStatement(node) ||
+    ts.isCatchClause(node)
+  )
+}
+
+/** The source targets an expression carries, through calls and member access. */
+function taintTargets(
+  expression: ts.Expression | undefined,
+  scope: TaintScope,
+  ctx: ReadContext,
+  readers: Map<string, ReaderFunction>,
+  depth = 0,
+): ResolvedPath[] {
+  if (!expression || depth > 16) return []
+  const stripped = stripParens(expression)
+  if (ts.isIdentifier(stripped)) {
+    const target = lookupTaint(scope, stripped.text)
+    return target ? [target] : []
+  }
+  if (ts.isCallExpression(stripped)) {
+    const scopedCtx = ctx.scope === scope ? ctx : { ...ctx, scope }
+    const direct = readTarget(stripped, scopedCtx) ?? readerReadTarget(stripped, scopedCtx, readers)
+    if (direct) return [direct]
+    const callee = stripped.expression
+    if (ts.isPropertyAccessExpression(callee)) {
+      return taintTargets(callee.expression, scope, ctx, readers, depth + 1)
+    }
+    return []
+  }
+  if (ts.isPropertyAccessExpression(stripped)) {
+    return taintTargets(stripped.expression, scope, ctx, readers, depth + 1)
+  }
+  if (ts.isElementAccessExpression(stripped)) {
+    return taintTargets(stripped.expression, scope, ctx, readers, depth + 1)
+  }
+  return []
+}
+
+/** The value argument of `expect(value).toContain(...)` / `.toMatch(...)`. */
+function expectTextArgument(call: ts.CallExpression): ts.Expression | undefined {
+  const callee = call.expression
+  if (!ts.isPropertyAccessExpression(callee) || !EXPECT_TEXT_SINKS.has(callee.name.text)) return undefined
+  let base: ts.Expression = callee.expression
+  if (ts.isPropertyAccessExpression(base) && base.name.text === "not") base = base.expression
+  if (!ts.isCallExpression(base)) return undefined
+  if (!ts.isIdentifier(base.expression) || base.expression.text !== "expect") return undefined
+  return base.arguments[0]
+}
+
+function isRegExpConstructor(expression: ts.Expression): boolean {
+  if (ts.isNewExpression(expression)) {
+    return ts.isIdentifier(expression.expression) && expression.expression.text === "RegExp"
+  }
+  if (ts.isCallExpression(expression)) {
+    return ts.isIdentifier(expression.expression) && expression.expression.text === "RegExp"
+  }
+  return false
+}
+
+function isRegexValue(expression: ts.Expression, scope: TaintScope): boolean {
+  const stripped = stripParens(expression)
+  if (stripped.kind === ts.SyntaxKind.RegularExpressionLiteral) return true
+  if (isRegExpConstructor(stripped)) return true
+  if (!ts.isIdentifier(stripped)) return false
+  const initialized = lookupExpr(scope, stripped.text)
+  if (!initialized) return false
+  const resolved = stripParens(initialized)
+  if (resolved.kind === ts.SyntaxKind.RegularExpressionLiteral) return true
+  return isRegExpConstructor(resolved)
+}
+
+function collectProductSourceMatching(
+  relative: string,
+  source: ts.SourceFile,
+  lineOf: (node: ts.Node) => number,
+  trackedFiles?: ReadonlySet<string>,
+): Violation[] {
+  if (TISO010_ALLOWED.has(relative)) return []
+  const rootScope: TaintScope = {
+    vars: new Map<string, ResolvedPath | undefined>(),
+    exprs: collectTopLevelInitializers(source),
+  }
+  const ctx: ReadContext = {
+    testFile: relative,
+    testDir: posixDirname(relative),
+    packageDir: packageDirOf(relative, trackedFiles),
+    bindings: collectReadBindings(source),
+    scope: rootScope,
+    trackedFiles,
+  }
+  const readers = collectReaders(source, ctx)
+  const violations: Violation[] = []
+
+  const report = (node: ts.Node, targets: ResolvedPath[]) => {
+    const seen = new Set<string>()
+    for (const target of targets) {
+      const productFile = productSourcePath(target.rel)
+      if (!productFile || seen.has(productFile)) continue
+      if (trackedFiles && !trackedFiles.has(productFile)) continue
+      seen.add(productFile)
+      violations.push({ rule: "TISO010", file: relative, line: lineOf(node), detail: productFile })
+    }
+  }
+
+  const visit = (node: ts.Node, scope: TaintScope) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const target = node.initializer ? taintTargets(node.initializer, scope, ctx, readers)[0] : undefined
+      scope.vars.set(node.name.text, target)
+      scope.exprs.set(node.name.text, node.initializer)
+    }
+
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left)
+    ) {
+      const target = taintTargets(node.right, scope, ctx, readers)[0]
+      assignTaint(scope, node.left.text, target)
+      assignExpr(scope, node.left.text, node.right)
+    }
+
+    if (ts.isCallExpression(node)) {
+      const value = expectTextArgument(node)
+      if (value) report(node, taintTargets(value, scope, ctx, readers))
+
+      const callee = node.expression
+      if (ts.isPropertyAccessExpression(callee)) {
+        if (RECEIVER_TEXT_SINKS.has(callee.name.text)) {
+          report(node, taintTargets(callee.expression, scope, ctx, readers))
+        } else if (callee.name.text === "test" && isRegexValue(callee.expression, scope)) {
+          const argument = node.arguments[0]
+          if (argument) report(node, taintTargets(argument, scope, ctx, readers))
+        }
+      }
+    }
+
+    const childScope = createsLexicalScope(node)
+      ? {
+          parent: scope,
+          vars: new Map<string, ResolvedPath | undefined>(),
+          exprs: new Map<string, ts.Expression | undefined>(),
+        }
+      : scope
+    ts.forEachChild(node, (child) => visit(child, childScope))
+  }
+
+  visit(source, rootScope)
+  return violations
+}
+
+export function scanSource(relative: string, sourceText: string, options: ScannerOptions): Violation[] {
   const violations: Violation[] = []
   if (!isTestFile(relative)) return violations
   const isIntegration = isIntegrationLayer(relative)
@@ -461,12 +1321,12 @@ export function scanSource(relative: string, sourceText: string, _options: Scann
 
       // TISO003 - fixed delay
       if (isFixedWaitCall(node) || isEffectSleep(node) || isBuiltinSleep(node) || isTimerCall(node)) {
-        if (waitsForTime(node)) report("TISO003", node, textOf(source, node).slice(0, 80))
+        if (waitsForTime(node)) report("TISO003", node, normalizeCodeDetail(source, node, 80))
       }
 
       // TISO004 - live I/O in the unit layer
       if (!isIntegration && isLiveIoCall(node, liveIoBindings)) {
-        report("TISO004", node, textOf(source, node).slice(0, 80))
+        report("TISO004", node, normalizeCodeDetail(source, node, 80))
       }
 
       // TISO005 - .only / .skip / .todo
@@ -474,7 +1334,7 @@ export function scanSource(relative: string, sourceText: string, _options: Scann
       // skip or todo (controller.skip(), sdk.session.todo()) is not a test
       // control and must not be reported.
       if (isTestControlCall(node)) {
-        report("TISO005", node, textOf(source, node).slice(0, 60))
+        report("TISO005", node, normalizeCodeDetail(source, node, 60))
       }
     }
 
@@ -484,7 +1344,7 @@ export function scanSource(relative: string, sourceText: string, _options: Scann
     // helpers (for example cliIt.concurrent) are deliberately outside this
     // direct-control gate and must own/document their isolation separately.
     if (ts.isPropertyAccessExpression(node) && isConcurrentTestControlAccess(node, testControlBindings)) {
-      report("TISO008", node, textOf(source, node).slice(0, 80))
+      report("TISO008", node, normalizeCodeDetail(source, node, 80))
     }
 
     // TISO002 - direct environment mutation
@@ -528,6 +1388,7 @@ export function scanSource(relative: string, sourceText: string, _options: Scann
   }
 
   visit(source)
+  violations.push(...collectProductSourceMatching(relative, source, lineOf, options.trackedFiles))
   return violations
 }
 
@@ -554,6 +1415,11 @@ export type PackageDiscovery = {
 
 export type GateFileSystem = {
   files: Map<string, string>
+  /**
+   * Optional repository-relative set of git-tracked (or existing) files for
+   * TISO010 product-source existence verification.
+   */
+  trackedFiles?: ReadonlySet<string>
 }
 
 const HOME_BOUND_CORE_MODULES = new Set([
@@ -656,6 +1522,42 @@ function isHomeBoundImportSpecifier(specifier: string) {
   if (HOME_BOUND_CORE_MODULES.has(specifier)) return true
   if (isGlobalImportSpecifier(specifier)) return true
   return /(?:^|\/)(?:account|models-dev|location-layer|effect-flock)(?:\.[mc]?[jt]s)?$/.test(specifier)
+}
+
+/** True when a module specifier imports Global, a Home-bound core module, or package src/. */
+function isHomeBoundOrSrcSpecifier(specifier: string): boolean {
+  if (isHomeBoundImportSpecifier(specifier)) return true
+  return specifier.startsWith("../src/") || specifier.startsWith("./src/")
+}
+
+/** True for the function shapes whose bodies must be walked with their own scope. */
+function isFunctionLikeNode(node: ts.Node): boolean {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node)
+  )
+}
+
+/**
+ * Record the identifier -> initializer pairs of variable declarations.
+ *
+ * A declaration without an initializer is still recorded (with an undefined
+ * value) so it keeps shadowing an outer binding of the same name. Later
+ * statements overwrite earlier ones with the same name.
+ */
+function collectVariableInitializers(
+  statements: readonly ts.Statement[],
+  target: Map<string, ts.Expression | undefined> = new Map<string, ts.Expression | undefined>(),
+): Map<string, ts.Expression | undefined> {
+  for (const statement of statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name)) target.set(declaration.name.text, declaration.initializer)
+    }
+  }
+  return target
 }
 
 type HomeImportBindings = {
@@ -1000,18 +1902,278 @@ export function parseBunfigTestPreloads(bunfigText: string): { preloads: string[
 }
 
 /**
+ * Resolves a relative import from a preload to its source, so the Home-preload
+ * validation can follow a shared installer helper instead of trusting a bare
+ * call name.
+ */
+export type LocalSourceResolver = (
+  fromFile: string,
+  specifier: string,
+) => { path: string; source: string } | undefined
+
+/** A top-level unconditional call in a preload that invokes an imported shared local helper. */
+type SharedHelperCall = { specifier: string; imported: string; index: number; awaited: boolean }
+
+function collectRelativeImportBindings(source: ts.SourceFile): Map<string, string> {
+  const bindings = new Map<string, string>()
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    if (statement.importClause?.isTypeOnly) continue
+    if (!ts.isStringLiteralLike(statement.moduleSpecifier)) continue
+    const specifier = statement.moduleSpecifier.text
+    if (!specifier.startsWith(".")) continue
+    const named = statement.importClause?.namedBindings
+    if (!named || !ts.isNamedImports(named)) continue
+    for (const element of named.elements) {
+      const imported = element.propertyName ? element.propertyName.text : element.name.text
+      bindings.set(element.name.text, specifier + "#" + imported)
+    }
+  }
+  return bindings
+}
+
+function unwrapUnconditionalCall(expr: ts.Expression): { call: ts.CallExpression; awaited: boolean } | undefined {
+  let current: ts.Expression = expr
+  let awaited = false
+  while (true) {
+    if (ts.isAwaitExpression(current)) {
+      awaited = true
+      current = current.expression
+      continue
+    }
+    if (
+      ts.isParenthesizedExpression(current) ||
+      ts.isAsExpression(current) ||
+      ts.isTypeAssertionExpression(current) ||
+      ts.isNonNullExpression(current) ||
+      ts.isSatisfiesExpression(current) ||
+      ts.isVoidExpression(current)
+    ) {
+      current = current.expression
+      continue
+    }
+    break
+  }
+  if (!ts.isCallExpression(current)) return undefined
+  return { call: current, awaited }
+}
+
+/**
+ * The first top-level *unconditional* call in a preload that invokes a function
+ * imported from a relative module. Calls inside `if`, loops, `switch`, `try`,
+ * ternaries, logical short-circuits, or nested functions are NOT accepted because
+ * they are not guaranteed to execute before Global.Path is evaluated.
+ */
+function findTopLevelSharedHelperCall(source: ts.SourceFile): SharedHelperCall | undefined {
+  const bindings = collectRelativeImportBindings(source)
+  if (bindings.size === 0) return undefined
+
+  const matchExpr = (expr: ts.Expression, index: number): SharedHelperCall | undefined => {
+    const unwrapped = unwrapUnconditionalCall(expr)
+    if (!unwrapped || !ts.isIdentifier(unwrapped.call.expression)) return undefined
+    const binding = bindings.get(unwrapped.call.expression.text)
+    if (!binding) return undefined
+    const [specifier, imported] = binding.split("#") as [string, string]
+    return { specifier, imported, index, awaited: unwrapped.awaited }
+  }
+
+  for (let idx = 0; idx < source.statements.length; idx++) {
+    const stmt = source.statements[idx]!
+    if (ts.isExpressionStatement(stmt)) {
+      const matched = matchExpr(stmt.expression, idx)
+      if (matched) return matched
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (!decl.initializer) continue
+        const matched = matchExpr(decl.initializer, idx)
+        if (matched) return matched
+      }
+    }
+  }
+  return undefined
+}
+
+type ExportedInstaller = {
+  node: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression
+  isAsync: boolean
+}
+
+function isExportedNode(node: ts.Node): boolean {
+  if (!ts.canHaveModifiers(node)) return false
+  return (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+}
+
+function isAsyncFunction(node: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression): boolean {
+  if (!ts.canHaveModifiers(node)) return false
+  return (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+}
+
+/** Exported function declarations / arrow functions in a helper module. */
+function exportedInstallers(source: ts.SourceFile): Map<string, ExportedInstaller> {
+  const installers = new Map<string, ExportedInstaller>()
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && isExportedNode(statement)) {
+      installers.set(statement.name.text, { node: statement, isAsync: isAsyncFunction(statement) })
+      continue
+    }
+    if (!ts.isVariableStatement(statement) || !isExportedNode(statement)) continue
+    for (const decl of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+      if (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) {
+        installers.set(decl.name.text, { node: decl.initializer, isAsync: isAsyncFunction(decl.initializer) })
+      }
+    }
+  }
+  return installers
+}
+
+/** True when a statement directly (not inside a nested function) dynamically imports Global or package src/. */
+function statementHasDynamicGlobalOrSrcImport(statement: ts.Statement): boolean {
+  let found = false
+  const walk = (node: ts.Node) => {
+    if (found) return
+    if (isFunctionLikeNode(node)) return
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const arg = node.arguments[0]
+      if (arg && ts.isStringLiteralLike(arg)) {
+        if (isHomeBoundOrSrcSpecifier(arg.text)) {
+          found = true
+          return
+        }
+      }
+    }
+    ts.forEachChild(node, walk)
+  }
+  walk(statement)
+  return found
+}
+
+/**
+ * Find an unconditional top-level `process.env.WOPAL_HOME = <rhs>` assignment
+ * directly in the called installer function body (never inside a branch, loop,
+ * nested callback, or a sibling function in the same module).
+ */
+function findUnconditionalHomeAssignmentInFunction(
+  source: ts.SourceFile,
+  fn: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression,
+): { index: number; rhs: ts.Expression } | undefined {
+  if (!fn.body || !ts.isBlock(fn.body)) return undefined
+  for (let idx = 0; idx < fn.body.statements.length; idx++) {
+    const stmt = fn.body.statements[idx]
+    if (!ts.isExpressionStatement(stmt)) continue
+    const expr = stmt.expression
+    if (
+      ts.isBinaryExpression(expr) &&
+      expr.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      isEnvMember(expr.left) &&
+      envKeyOf(source, expr.left) === "WOPAL_HOME"
+    ) {
+      return { index: idx, rhs: expr.right }
+    }
+  }
+  return undefined
+}
+
+/** Check whether the called installer function unconditionally registers an afterAll cleanup hook. */
+function functionRegistersAfterAllCleanup(
+  source: ts.SourceFile,
+  fn: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression,
+): boolean {
+  if (!fn.body || !ts.isBlock(fn.body)) return false
+  for (const stmt of fn.body.statements) {
+    if (!ts.isExpressionStatement(stmt)) continue
+    const expr = stmt.expression
+    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.expression.text === "afterAll") {
+      const cb = expr.arguments[0]
+      if (cb && /\b(?:rm|rmSync|rmdir|rmdirSync)\s*\(/.test(cb.getText(source))) return true
+    }
+  }
+  return false
+}
+
+const HOME_SELF_REFERENCE = /process\.env(?:\.WOPAL_HOME|\[['"]WOPAL_HOME['"]\])/
+const HOME_PATH_LIKE_TARGET = /homedir\s*\(/
+const HOME_TILDE_TARGET = /['"`]~/
+const HOME_DIR_TARGET = /\.wopal['"`]/
+const HOME_TMPDIR_CONSTRUCT = /(?:tmpdir\s*\(|mkdtemp|mkdtempSync|resolveTempRoot\s*\()/
+const HOME_UNIQUE_TOKEN = /(?:process\.pid|mkdtemp|mkdtempSync|randomUUID)/
+
+/**
+ * Validate the right-hand side assigned to `WOPAL_HOME`.
+ *
+ * Both the direct preload path and a delegated shared installer must assign a
+ * process-unique directory under a temp root. Resolving a single identifier
+ * through the supplied initializer map keeps `const dir = <expr>; ... = dir`
+ * checked against the real target, and every rejected shape fails with a reason
+ * naming who assigned what. Shared by both validators so the rules cannot drift.
+ */
+function validateHomeTargetRhs(
+  source: ts.SourceFile,
+  rhs: ts.Expression,
+  initializers: Map<string, ts.Expression | undefined>,
+  subject: string,
+): { valid: boolean; reason?: string } {
+  const initializer = ts.isIdentifier(rhs) ? initializers.get(rhs.text) : undefined
+  const resolved = initializer ?? rhs
+  const rhsText = resolved.getText(source).trim()
+  const rawRhsText = rhs.getText(source).trim()
+
+  // Reject identity or fallback-to-existing WOPAL_HOME assignment.
+  if (HOME_SELF_REFERENCE.test(rawRhsText) || HOME_SELF_REFERENCE.test(rhsText)) {
+    return {
+      valid: false,
+      reason: `${subject} assigns WOPAL_HOME from existing process.env.WOPAL_HOME instead of an unconditional isolated temp dir`,
+    }
+  }
+
+  // Reject a real home directory, a tilde path, or the product's own home dir.
+  if (HOME_PATH_LIKE_TARGET.test(rhsText) || HOME_TILDE_TARGET.test(rhsText) || HOME_DIR_TARGET.test(rhsText)) {
+    return {
+      valid: false,
+      reason: `${subject} assigns WOPAL_HOME to a real user home path (${rhsText})`,
+    }
+  }
+
+  if (ts.isStringLiteralLike(resolved)) {
+    return {
+      valid: false,
+      reason: `${subject} assigns WOPAL_HOME to a fixed literal path (${rhsText}) instead of a process-unique temp dir`,
+    }
+  }
+
+  // Require a temp dir construct AND a per-process/unique token (process.pid /
+  // mkdtemp / randomUUID). `resolveTempRoot` is the vetted helper that returns a
+  // temp directory outside every git checkout: a plain os.tmpdir() can point
+  // inside this workspace, and a temp dir inside a repository makes worktree
+  // fixtures register in the real checkout.
+  const hasTmpDir = HOME_TMPDIR_CONSTRUCT.test(rhsText)
+  const hasUniqueToken = HOME_UNIQUE_TOKEN.test(rhsText)
+  if (!hasTmpDir || !hasUniqueToken) {
+    return {
+      valid: false,
+      reason: `${subject} WOPAL_HOME target (${rhsText}) must derive a process-unique directory under os.tmpdir() (e.g. with process.pid or mkdtemp)`,
+    }
+  }
+
+  return { valid: true }
+}
+
+/**
  * Validate a candidate Home preload source text.
  *
- * A valid Home preload must:
+ * A valid Home preload must either:
  * 1. Assign `process.env.WOPAL_HOME` (or `process.env["WOPAL_HOME"]` / `bindWopalHome(...)`)
- *    at top level before any import or evaluation of `@wopal/ellamaka-core/global` or `src/` modules.
- * 2. Not assign `process.env.WOPAL_HOME` to itself (`process.env.WOPAL_HOME`), `os.homedir()`,
- *    `~/.wopal`, or a fixed non-temp literal path.
- * 3. Register an `afterAll` cleanup hook in the preload module.
+ *    at top level before any import or evaluation of `@wopal/ellamaka-core/global` or `src/` modules, or
+ * 2. Delegate that assignment to one shared local installer helper it imports and calls at
+ *    top level before any Global/src import. The helper file is then validated with the
+ *    same rules instead of being trusted by name.
+ * In both shapes the target must be a process-unique temp directory (never itself,
+ * `os.homedir()`, `~`, or a fixed literal), and an `afterAll` cleanup hook must exist.
  */
 export function validateHomePreloadSource(
   preloadPath: string,
   sourceText: string,
+  resolveLocalSource?: LocalSourceResolver,
 ): { valid: boolean; reason?: string } {
   const source = ts.createSourceFile(preloadPath, sourceText, ts.ScriptTarget.Latest, true)
 
@@ -1020,23 +2182,16 @@ export function validateHomePreloadSource(
   let earliestDynamicGlobalOrSrcImportIndex = Infinity
   let hasStaticGlobalOrSrcImport = false
   let hasAfterAllWithCleanup = false
-  const localConstInitializers = new Map<string, ts.Expression>()
+  const localConstInitializers = new Map<string, ts.Expression | undefined>()
 
   for (let idx = 0; idx < source.statements.length; idx++) {
     const stmt = source.statements[idx]
 
-    if (ts.isVariableStatement(stmt)) {
-      for (const decl of stmt.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name) && decl.initializer) {
-          localConstInitializers.set(decl.name.text, decl.initializer)
-        }
-      }
-    }
+    collectVariableInitializers([stmt], localConstInitializers)
 
     if (ts.isImportDeclaration(stmt) && ts.isStringLiteralLike(stmt.moduleSpecifier)) {
       if (!stmt.importClause?.isTypeOnly) {
-        const spec = stmt.moduleSpecifier.text
-        if (isHomeBoundImportSpecifier(spec) || spec.startsWith("../src/") || spec.startsWith("./src/")) {
+        if (isHomeBoundOrSrcSpecifier(stmt.moduleSpecifier.text)) {
           // ES static imports are hoisted and evaluated BEFORE any top-level statement in this module runs!
           hasStaticGlobalOrSrcImport = true
         }
@@ -1044,24 +2199,13 @@ export function validateHomePreloadSource(
     }
 
     const walkStmt = (node: ts.Node, insideFunction: boolean) => {
-      if (
-        ts.isFunctionDeclaration(node) ||
-        ts.isFunctionExpression(node) ||
-        ts.isArrowFunction(node) ||
-        ts.isMethodDeclaration(node)
-      ) {
-        insideFunction = true
-      }
+      if (isFunctionLikeNode(node)) insideFunction = true
 
       if (ts.isCallExpression(node)) {
         if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
           const arg = node.arguments[0]
           if (arg && ts.isStringLiteralLike(arg)) {
-            const spec = arg.text
-            if (
-              !insideFunction &&
-              (isHomeBoundImportSpecifier(spec) || spec.startsWith("../src/") || spec.startsWith("./src/"))
-            ) {
+            if (!insideFunction && isHomeBoundOrSrcSpecifier(arg.text)) {
               earliestDynamicGlobalOrSrcImportIndex = Math.min(earliestDynamicGlobalOrSrcImportIndex, idx)
             }
           }
@@ -1095,7 +2239,14 @@ export function validateHomePreloadSource(
   }
 
   if (assignIndex === -1 || !assignRhs) {
-    return { valid: false, reason: `${preloadPath} does not assign process.env.WOPAL_HOME at top level` }
+    // No direct assignment: a preload may delegate to one shared local installer
+    // helper. Resolving and re-validating that helper keeps the guarantee intact;
+    // an unresolvable or non-conforming helper fails closed.
+    return validateDelegatedHomePreload(preloadPath, source, {
+      hasStaticGlobalOrSrcImport,
+      earliestDynamicGlobalOrSrcImportIndex,
+      resolveLocalSource,
+    })
   }
 
   if (hasStaticGlobalOrSrcImport) {
@@ -1112,58 +2263,139 @@ export function validateHomePreloadSource(
     }
   }
 
-  const resolvedExpr =
-    ts.isIdentifier(assignRhs) && localConstInitializers.has(assignRhs.text)
-      ? localConstInitializers.get(assignRhs.text)!
-      : assignRhs
-  const rhsText = resolvedExpr.getText(source).trim()
-  const rawRhsText = assignRhs.getText(source).trim()
-
-  // Reject identity or fallback-to-existing WOPAL_HOME assignment
-  if (
-    /process\.env(?:\.WOPAL_HOME|\[['"]WOPAL_HOME['"]\])/.test(rawRhsText) ||
-    /process\.env(?:\.WOPAL_HOME|\[['"]WOPAL_HOME['"]\])/.test(rhsText)
-  ) {
-    return {
-      valid: false,
-      reason: `${preloadPath} assigns WOPAL_HOME from existing process.env.WOPAL_HOME instead of an unconditional isolated temp dir`,
-    }
-  }
-
-  // Reject real home directory or tilde path
-  if (/homedir\s*\(/.test(rhsText) || /['"`]~/.test(rhsText) || /\.wopal['"`]/.test(rhsText)) {
-    return {
-      valid: false,
-      reason: `${preloadPath} assigns WOPAL_HOME to a real user home path (${rhsText})`,
-    }
-  }
-
-  // Reject fixed string literal
-  if (ts.isStringLiteralLike(resolvedExpr)) {
-    return {
-      valid: false,
-      reason: `${preloadPath} assigns WOPAL_HOME to a fixed literal path (${rhsText}) instead of a process-unique temp dir`,
-    }
-  }
-
-  // Require temp dir construct AND per-process/unique token (process.pid / mkdtemp / randomUUID).
-  // `resolveTempRoot` is the vetted helper that returns a temp directory outside
-  // every git checkout: a plain os.tmpdir() can point inside this workspace, and a
-  // temp dir inside a repository makes worktree fixtures register in the real
-  // checkout.
-  const hasTmpDir = /(?:tmpdir\s*\(|mkdtemp|mkdtempSync|resolveTempRoot\s*\()/.test(rhsText)
-  const hasUniqueToken = /(?:process\.pid|mkdtemp|mkdtempSync|randomUUID)/.test(rhsText)
-  if (!hasTmpDir || !hasUniqueToken) {
-    return {
-      valid: false,
-      reason: `${preloadPath} WOPAL_HOME target (${rhsText}) must derive a process-unique directory under os.tmpdir() (e.g. with process.pid or mkdtemp)`,
-    }
-  }
+  const targetCheck = validateHomeTargetRhs(source, assignRhs, localConstInitializers, preloadPath)
+  if (!targetCheck.valid) return targetCheck
 
   if (!hasAfterAllWithCleanup) {
     return {
       valid: false,
       reason: `${preloadPath} does not register an afterAll cleanup hook (fs.rm / rmSync) for the isolated WOPAL_HOME`,
+    }
+  }
+
+  return { valid: true }
+}
+
+/**
+ * Validate a preload that delegates its Home redirection to a shared local helper.
+ *
+ * The preload must call the helper at top level before any Global/src import, and
+ * the helper module must itself satisfy the same guarantees: the imported
+ * function assigns `WOPAL_HOME` to a process-unique temp directory, the helper
+ * has no static Global/src import, and it registers an `afterAll` rm cleanup.
+ * Anything unresolvable fails closed, so a bare call name can never stand in for
+ * a real redirect.
+ */
+function validateDelegatedHomePreload(
+  preloadPath: string,
+  source: ts.SourceFile,
+  context: {
+    hasStaticGlobalOrSrcImport: boolean
+    earliestDynamicGlobalOrSrcImportIndex: number
+    resolveLocalSource?: LocalSourceResolver
+  },
+): { valid: boolean; reason?: string } {
+  const call = findTopLevelSharedHelperCall(source)
+  if (!call) {
+    return { valid: false, reason: `${preloadPath} does not assign process.env.WOPAL_HOME at top level` }
+  }
+  if (context.hasStaticGlobalOrSrcImport) {
+    return {
+      valid: false,
+      reason: `${preloadPath} has a static import of Global/src (hoisted before the shared Home helper is called)`,
+    }
+  }
+  if (call.index >= context.earliestDynamicGlobalOrSrcImportIndex) {
+    return {
+      valid: false,
+      reason: `${preloadPath} dynamically imports Global/src before calling the shared Home helper`,
+    }
+  }
+  if (!context.resolveLocalSource) {
+    return {
+      valid: false,
+      reason: `${preloadPath} delegates WOPAL_HOME to ${call.specifier} but the shared helper cannot be resolved`,
+    }
+  }
+  const helper = context.resolveLocalSource(preloadPath, call.specifier)
+  if (!helper) {
+    return {
+      valid: false,
+      reason: `${preloadPath} delegates WOPAL_HOME to ${call.specifier}, which does not resolve to a repository file`,
+    }
+  }
+
+  const helperSource = ts.createSourceFile(helper.path, helper.source, ts.ScriptTarget.Latest, true)
+  for (const statement of helperSource.statements) {
+    if (
+      ts.isImportDeclaration(statement) &&
+      !statement.importClause?.isTypeOnly &&
+      ts.isStringLiteralLike(statement.moduleSpecifier)
+    ) {
+      if (isHomeBoundOrSrcSpecifier(statement.moduleSpecifier.text)) {
+        return {
+          valid: false,
+          reason: `${helper.path} has a static import of Global/src; the shared Home helper must not evaluate Global.Path before redirecting WOPAL_HOME`,
+        }
+      }
+    }
+    if (statementHasDynamicGlobalOrSrcImport(statement)) {
+      return {
+        valid: false,
+        reason: `${helper.path} dynamically imports Global/src at module top level before redirecting WOPAL_HOME`,
+      }
+    }
+  }
+
+  const installers = exportedInstallers(helperSource)
+  const installer = installers.get(call.imported)
+  if (!installer) {
+    return {
+      valid: false,
+      reason: `${helper.path} does not export ${call.imported}(), so ${preloadPath} never installs an isolated Home`,
+    }
+  }
+  if (installer.isAsync && !call.awaited) {
+    return {
+      valid: false,
+      reason: `${preloadPath} calls async ${call.imported}() without awaiting it before Global.Path evaluation`,
+    }
+  }
+
+  const assignment = findUnconditionalHomeAssignmentInFunction(helperSource, installer.node)
+  if (!assignment) {
+    return {
+      valid: false,
+      reason: `${helper.path}::${call.imported} does not unconditionally assign process.env.WOPAL_HOME`,
+    }
+  }
+  if (installer.node.body && ts.isBlock(installer.node.body)) {
+    for (let idx = 0; idx <= assignment.index; idx++) {
+      if (statementHasDynamicGlobalOrSrcImport(installer.node.body.statements[idx])) {
+        return {
+          valid: false,
+          reason: `${helper.path}::${call.imported} dynamically imports Global/src before assigning process.env.WOPAL_HOME`,
+        }
+      }
+    }
+  }
+  const rhs = assignment.rhs
+
+  // Only resolve identifiers initialized inside the called installer function
+  // (or top-level constants of the helper module), never from sibling functions.
+  const initializers = collectVariableInitializers(helperSource.statements)
+  if (installer.node.body && ts.isBlock(installer.node.body)) {
+    collectVariableInitializers(installer.node.body.statements, initializers)
+  }
+
+  const subject = `${helper.path}::${call.imported}`
+  const targetCheck = validateHomeTargetRhs(helperSource, rhs, initializers, subject)
+  if (!targetCheck.valid) return targetCheck
+
+  if (!functionRegistersAfterAllCleanup(helperSource, installer.node)) {
+    return {
+      valid: false,
+      reason: `${subject} does not unconditionally register an afterAll cleanup hook (fs.rm / rmSync) for the isolated WOPAL_HOME`,
     }
   }
 
@@ -1259,7 +2491,19 @@ export function validatePackageHomeBase(
       continue
     }
 
-    const validation = validateHomePreloadSource(resolvedPath, preloadSource)
+    const validation = validateHomePreloadSource(
+      resolvedPath,
+      preloadSource,
+      (fromFile, specifier) => {
+        // Follow the preload's relative import to a real repository file so a
+        // delegated Home installer is validated instead of trusted by name.
+        const target = resolveRelativeModule(fromFile, specifier, new Set(fs.files.keys()))
+        if (!target) return undefined
+        const content = fs.files.get(target)
+        if (content === undefined) return undefined
+        return { path: target, source: content }
+      },
+    )
     if (validation.valid) {
       validPreloadRelPaths.add(normalizedEntry)
       validPreloadRelPaths.add(path.posix.relative(packageDir, resolvedPath))
@@ -1342,9 +2586,10 @@ export function scanRepository(
   const testFiles = allPaths.filter((p) => isTestFile(p))
   const violations: Violation[] = []
 
+  const trackedFiles = fs.trackedFiles
   for (const file of testFiles) {
     const content = fs.files.get(file) ?? ""
-    violations.push(...scanSource(file, content, { root }))
+    violations.push(...scanSource(file, content, { root, trackedFiles }))
   }
 
   const byPackage = new Map<string, string[]>()

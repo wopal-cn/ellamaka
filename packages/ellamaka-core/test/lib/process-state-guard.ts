@@ -24,10 +24,6 @@ export function captureProcessState(target: ProcessStateTarget = process): Proce
   }
 }
 
-function formatEnv(value: string | undefined) {
-  return value === undefined ? "<unset>" : JSON.stringify(value)
-}
-
 export function diffProcessState(expected: ProcessStateSnapshot, actual: ProcessStateSnapshot): string[] {
   const changes: string[] = []
   if (actual.cwd !== expected.cwd) changes.push(`cwd: expected ${expected.cwd}, got ${actual.cwd}`)
@@ -37,7 +33,9 @@ export function diffProcessState(expected: ProcessStateSnapshot, actual: Process
     const before = expected.env[key]
     const after = actual.env[key]
     if (before === after) continue
-    changes.push(`env.${key}: expected ${formatEnv(before)}, got ${formatEnv(after)}`)
+    if (before === undefined) changes.push(`env.${key}: added`)
+    else if (after === undefined) changes.push(`env.${key}: removed`)
+    else changes.push(`env.${key}: changed`)
   }
   return changes
 }

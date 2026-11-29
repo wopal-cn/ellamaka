@@ -9,6 +9,7 @@
     "resolveJsonModule": true,
     "lib": ["es2022", "dom", "dom.iterable"],
     "composite": true,
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo",
     "rootDir": "src"
   },
   "include": ["src", "src/**/*.json"]

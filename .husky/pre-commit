@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Pre-commit gate: lint, formatting, and secret scanning over the staged files.
+# Pre-commit gate: lint, formatting, test isolation, and secret scanning over
+# the staged files.
 #
-# Three independent checks run on every commit and each failure is collected
+# Four independent checks run on every commit and each failure is collected
 # instead of aborting the hook, so a lint or formatting failure can never hide
 # the secret scan. Anything that fails here fails the commit.
 #
@@ -10,6 +11,14 @@
 # A type change (`T`: a symlink replaced by a regular file, or the reverse) has
 # content to check just like a modification; leaving it out would let such a
 # commit skip all three checks.
+#
+# A second set names the paths the commit removes: `git diff --cached
+# --no-renames --diff-filter=D`. With `--no-renames` a rename reports its old
+# path here too, so one loop covers both a plain delete and the source half of
+# a rename. Lint and format do not need it (no content is left to check), but
+# test isolation does: deleting or renaming a test file, a preload or a fixture
+# helper changes what the gates owe the repository, and a deletion-only commit
+# would otherwise look like an empty staging set and be skipped.
 #
 # - lint: `bun run lint:files`, which judges only the selected files against
 #   `.ci/oxlint-baseline.json`; upstream, generated and `poc/` paths are outside
@@ -19,6 +28,24 @@
 #   `--check` never rewrites a file, so the index is never touched.
 # - secrets: `scripts/ci/run-gitleaks.sh` scans the staged diff with a pinned,
 #   checksum-verified gitleaks binary.
+# - test isolation: `bun run check:test-isolation` runs in three tiers so the
+#   static isolation gate is the same locally as in CI without paying the full
+#   repository scan on every commit.
+#     Tier 1 (full): the change can only be judged against the whole repository,
+#       so it is re-scanned (TISO009 and the TISO007 stale check included).
+#       Triggered by a staged or removed `bunfig.toml`, any path containing
+#       "preload", the gate's own script, a code file inside a test
+#       fixture/helper directory (reachable-helper analysis is package-level, so
+#       the file-level mode cannot see it), and by a removed test file (its
+#       baseline entries go stale, and a rename hides the old name).
+#     Tier 2 (local): nothing above matched and staged test files remain, so
+#       `--files` runs the file-level rules on exactly those test files and
+#       ignores stale debt elsewhere. Fixture data is never passed along: it is
+#       not a test file, so `--files` would only skip it.
+#     Tier 3 (skip): nothing isolation-relevant changed (ordinary product code,
+#       docs, non-code fixture data), so no scan runs.
+#   A commit that only removes files still reaches this stage: `staged` is empty
+#   but `removed` decides the tier.
 #
 # Known limitation (accepted in docs/DESIGN-quality-gates.md#business-rules-and-failure-boundaries):
 # the checks read the working tree, not the index. A partially staged file (the
@@ -77,8 +104,20 @@ while IFS= read -r -d '' file; do
   staged+=("$file")
 done < <(git diff --cached --name-only -z --diff-filter=ACMRT)
 
-# Nothing staged (for example an amend that only changes the message).
-if [ "${#staged[@]}" -eq 0 ]; then
+# Paths this commit removes, as a bash array. `--no-renames` turns a rename into
+# a delete of the old path plus an add of the new one, so the old path of every
+# rename lands here as well; `--diff-filter=D` then keeps only those deletes.
+# This is what lets one loop cover "deleted foo.test.ts" and "renamed foo.test.ts
+# to bar.test.ts" without parsing `--name-status` output.
+removed=()
+while IFS= read -r -d '' file; do
+  removed+=("$file")
+done < <(git diff --cached --no-renames --name-only -z --diff-filter=D)
+
+# Nothing staged and nothing removed (for example an amend that only changes the
+# message). A deletion-only commit has an empty `staged` but still needs the
+# test isolation stage below.
+if [ "${#staged[@]}" -eq 0 ] && [ "${#removed[@]}" -eq 0 ]; then
   exit 0
 fi
 
@@ -86,11 +125,13 @@ status=0
 
 # --- lint -------------------------------------------------------------------
 lint_files=()
-for file in "${staged[@]}"; do
-  case "$file" in
-    *.ts | *.tsx | *.js | *.jsx | *.mjs | *.cjs) lint_files+=("$file") ;;
-  esac
-done
+if [ "${#staged[@]}" -gt 0 ]; then
+  for file in "${staged[@]}"; do
+    case "$file" in
+      *.ts | *.tsx | *.js | *.jsx | *.mjs | *.cjs) lint_files+=("$file") ;;
+    esac
+  done
+fi
 
 if [ "${#lint_files[@]}" -gt 0 ]; then
   bun run lint:files -- "${lint_files[@]}" || status=1
@@ -103,13 +144,17 @@ format_files=()
 staged_scope="$(mktemp "${TMPDIR:-/tmp}/ellamaka-pre-commit.XXXXXX")" || exit 1
 trap 'rm -f "$staged_scope"' EXIT
 
-if printf '%s\0' "${staged[@]}" | bun run packages/opencode/script/format/files.ts --intersect >"$staged_scope"; then
-  while IFS= read -r -d '' file; do
-    format_files+=("$file")
-  done <"$staged_scope"
-else
-  echo "pre-commit: could not resolve the format scope for the staged files" >&2
-  status=1
+# A deletion-only commit has no content to format, and `printf '%s\0'` on an
+# empty array is an unbound-variable error under `set -u` in bash 3.2.
+if [ "${#staged[@]}" -gt 0 ]; then
+  if printf '%s\0' "${staged[@]}" | bun run packages/opencode/script/format/files.ts --intersect >"$staged_scope"; then
+    while IFS= read -r -d '' file; do
+      format_files+=("$file")
+    done <"$staged_scope"
+  else
+    echo "pre-commit: could not resolve the format scope for the staged files" >&2
+    status=1
+  fi
 fi
 
 if [ "${#format_files[@]}" -gt 0 ]; then
@@ -119,13 +164,78 @@ if [ "${#format_files[@]}" -gt 0 ]; then
   fi
 fi
 
+# --- test isolation ---------------------------------------------------------
+# Tiered route into `check:test-isolation`. Tier 1 re-scans the whole repository
+# when the change can only be judged against the whole repository; Tier 2 runs
+# the file-level rules on the staged test files only; Tier 3 stays silent.
+# bash 3.2 has no associative arrays, so the tier is a simple flag plus a list
+# of local paths.
+#
+# Every `${array[@]}` below is guarded by a count test: bash 3.2 aborts the
+# whole hook on an empty-array expansion under `set -u`.
+iso_full=0
+iso_files=()
+if [ "${#staged[@]}" -gt 0 ]; then
+  for file in "${staged[@]}"; do
+    case "$file" in
+      bunfig.toml | */bunfig.toml | *preload* | packages/opencode/script/test-isolation/*)
+        iso_full=1
+        ;;
+      *.ts | *.tsx | *.mts | *.cts | *.js | *.jsx | *.mjs | *.cjs)
+        case "$file" in
+          # Helper and fixture code is judged by the package-level
+          # reachable-helper analysis (TISO009), which the file-level mode never
+          # runs, so such a file takes the full scan even when it carries a test
+          # suffix.
+          */test/fixture/* | */test/fixtures/* | */__fixtures__/* | */test/lib/* | */test/helper*)
+            iso_full=1
+            ;;
+          *.test.* | *.spec.*)
+            iso_files+=("$file")
+            ;;
+        esac
+        ;;
+    esac
+  done
+fi
+
+# Removed paths (deletes and the old half of renames). Deleting a test file
+# leaves stale TISO007 baseline entries behind, and removing any harness piece
+# changes how the whole package runs, so both need the full scan. Removing
+# ordinary product code matches nothing here and costs nothing.
+if [ "${#removed[@]}" -gt 0 ]; then
+  for file in "${removed[@]}"; do
+    case "$file" in
+      bunfig.toml | */bunfig.toml | *preload* | packages/opencode/script/test-isolation/*)
+        iso_full=1
+        ;;
+      *.test.* | *.spec.*)
+        iso_full=1
+        ;;
+      *.ts | *.tsx | *.mts | *.cts | *.js | *.jsx | *.mjs | *.cjs)
+        case "$file" in
+          */test/fixture/* | */test/fixtures/* | */__fixtures__/* | */test/lib/* | */test/helper*)
+            iso_full=1
+            ;;
+        esac
+        ;;
+    esac
+  done
+fi
+
+if [ "$iso_full" -eq 1 ]; then
+  bun run check:test-isolation || status=1
+elif [ "${#iso_files[@]}" -gt 0 ]; then
+  bun run check:test-isolation -- --files "${iso_files[@]}" || status=1
+fi
+
 # --- secrets ----------------------------------------------------------------
 # Runs last and unconditionally: a lint or formatting failure must not be able
 # to short-circuit the scan.
 sh scripts/ci/run-gitleaks.sh || status=1
 
 if [ "$status" -eq 0 ]; then
-  echo "pre-commit: lint, formatting, and secret scan passed"
+  echo "pre-commit: lint, formatting, test isolation, and secret scan passed"
 fi
 
 exit "$status"

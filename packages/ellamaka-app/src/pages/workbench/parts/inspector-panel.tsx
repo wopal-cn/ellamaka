@@ -1,6 +1,6 @@
 import { IconButtonV2 } from "@wopal/ui/v2/components/icon-button-v2.jsx"
 import { Tabs } from "@wopal/ui/tabs"
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import type { FileSearchHandle } from "@wopal/ui/file"
 import { useFileComponent } from "@wopal/ui/context/file"
@@ -14,6 +14,7 @@ import { WorkbenchSpaceFileProvider } from "../workbench-space-file-provider"
 import { selectionFromLines } from "@/context/file/types"
 import { useLanguage } from "@/context/language"
 import { useWorkbenchPromptRegistry } from "../workbench-prompt-registry"
+import { createFileLoadEffect, shouldDismissInspector } from "./inspector-behavior"
 import {
   clampInspectorWidth,
   createFileScroller,
@@ -171,11 +172,9 @@ function FileViewerInner(props: FileViewerInnerProps) {
     restore()
   }
 
-  createEffect(
-    on(path, () => {
-      void file.load(path())
-    }),
-  )
+  // Load on mount and on path change; see createFileLoadEffect for why the
+  // first run must not be deferred.
+  createFileLoadEffect({ path, load: (input) => file.load(input) })
 
   createEffect(() => {
     if (state()?.loaded && file.ready()) queueRestore()
@@ -409,14 +408,13 @@ export function WorkbenchInspector(props: {
   // and skips the topbar toggle, which owns its own show/hide semantics.
   onMount(() => {
     const onOutsidePointer = (event: MouseEvent) => {
-      if (pinned()) return
-      const root = rootEl
-      if (!root) return
-      const target = event.target
-      if (target instanceof Element && target.closest("[data-inspector-toggle]")) return
-      const path = event.composedPath()
-      if (path.includes(root)) return
-      props.onDismiss()
+      const dismiss = shouldDismissInspector({
+        pinned: pinned(),
+        root: rootEl,
+        target: event.target,
+        composedPath: event.composedPath(),
+      })
+      if (dismiss) props.onDismiss()
     }
     document.addEventListener("mousedown", onOutsidePointer, { capture: true })
     onCleanup(() => document.removeEventListener("mousedown", onOutsidePointer, { capture: true }))

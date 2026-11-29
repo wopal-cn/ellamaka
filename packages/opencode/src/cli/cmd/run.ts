@@ -27,6 +27,7 @@ import { RuntimeFlags } from "@/effect/runtime-flags"
 import { InstanceRef } from "@/effect/instance-ref"
 import { FormatError, FormatUnknownError } from "../error"
 import { INTERACTIVE_INPUT_ERROR, resolveInteractiveStdin } from "./run/runtime.stdin"
+import { runNeedsLocalInstance } from "./run/native-boundary"
 import { BINARY_NAME } from "@wopal/ellamaka-brand/branding"
 
 const runtimeTask = import("./run/runtime")
@@ -130,7 +131,7 @@ export const RunCommand = effectCmd({
   describe: `run ${BINARY_NAME} with a message`,
   // --attach connects to a remote server (no local instance needed); the
   // default path runs an in-process server and needs the project instance.
-  instance: (args) => !args.attach,
+  instance: (args) => runNeedsLocalInstance(args),
   // For --dir without --attach, load instance for the resolved target dir.
   // The handler also chdirs (preserving the legacy order: chdir → file resolution).
   directory: (args) => (args.dir && !args.attach ? path.resolve(process.cwd(), args.dir) : process.cwd()),

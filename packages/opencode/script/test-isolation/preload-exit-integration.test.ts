@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { resolveTempRoot } from "../../test/lib/temp-root"
+import { resolveTempRoot } from "../../../ellamaka-core/test/lib/temp-root"
 
 const packageRoot = path.resolve(import.meta.dir, "..", "..")
 

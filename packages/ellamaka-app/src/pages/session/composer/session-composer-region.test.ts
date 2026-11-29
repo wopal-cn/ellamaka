@@ -23,13 +23,8 @@ describe("promptSurfaceMode", () => {
     expect(before).toBe("prompt")
     expect(during).toBe("prompt-disabled")
     expect(after).toBe("prompt")
-  })
 
-  test("keeps PromptInput mounted in the region instead of gating it on blocked", async () => {
-    const source = await Bun.file(new URL("./session-composer-region.tsx", import.meta.url)).text()
-
-    expect(source).not.toContain("<Show when={!props.state.blocked()}>")
-    expect(source).toContain("promptSurfaceMode(")
-    expect(source).toContain("PromptSurfaceGate")
+    // The "never unmounts" half of this contract is pinned behaviorally by
+    // prompt-surface-gate.test.tsx (the same child node survives mode toggles).
   })
 })

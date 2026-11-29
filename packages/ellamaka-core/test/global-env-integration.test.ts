@@ -15,12 +15,19 @@ describe("global env isolation", () => {
     const sentinelValue = "loaded-from-file"
 
     const tmpHome = temporaryDirectory("ellamaka-global-env-")
+    // Where the child process runs. It must hold neither a .env (Bun would load
+    // it into process.env itself, hiding what Global does) nor a bunfig.toml
+    // (Bun resolves preloads from cwd, so the package Home preload would hijack
+    // WOPAL_HOME). A subdirectory of tmpHome satisfies both: Bun reads only the
+    // cwd's own .env and bunfig, never a parent's.
+    const workDir = path.join(tmpHome, "work")
     try {
+      await fs.mkdir(workDir, { recursive: true })
       // Write a non-sensitive sentinel into $WOPAL_HOME/.env
       await fs.writeFile(path.join(tmpHome, ".env"), `${sentinel}=${sentinelValue}\n`)
 
-      const probePreload = path.join(tmpHome, "child-env-preload.ts")
-      const probeFile = path.join(tmpHome, "child-env-probe.test.ts")
+      const probePreload = path.join(workDir, "child-env-preload.ts")
+      const probeFile = path.join(workDir, "child-env-probe.test.ts")
       const globalModule = pathToFileURL(path.resolve(import.meta.dir, "../src/global.ts")).href
       // Set WOPAL_HOME to tmpHome in the subprocess preload BEFORE Global is imported
       // so initial module evaluation observes tmpHome (not after import via bindWopalHome).
@@ -40,8 +47,11 @@ describe("global env isolation", () => {
       )
 
       const proc = Bun.spawn({
+        // This probe must observe raw `Global` import-time behavior in a fresh
+        // process whose WOPAL_HOME this test controls, not the harness or Bun's
+        // own cwd-scoped .env loading.
         cmd: [process.execPath, "test", probeFile, "--preload", probePreload],
-        cwd: process.cwd(),
+        cwd: workDir,
         env: {
           // Minimal env: WOPAL_HOME points to the temp home.
           // Sentinel must NOT be present here so leakage from .env is detectable.

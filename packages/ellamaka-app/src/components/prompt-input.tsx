@@ -72,6 +72,7 @@ import { PromptPopover, type AtOption, type SlashCommand } from "./prompt-input/
 import { PromptContextItems } from "./prompt-input/context-items"
 import { PromptImageAttachments } from "./prompt-input/image-attachments"
 import { PromptDragOverlay } from "./prompt-input/drag-overlay"
+import { PromptEditorSurface } from "./prompt-input/editor-surface"
 import { PromptInputSandboxControl } from "./prompt-input/sandbox-control-view"
 import { designPromptPlaceholder, promptPlaceholder } from "./prompt-input/placeholder"
 import { ImagePreview } from "@wopal/ui/image-preview"
@@ -1625,22 +1626,13 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             }}
           >
             <div class="relative max-h-[180px] overflow-y-auto no-scrollbar" ref={(el) => (scrollRef = el)}>
-              <div
-                data-component="prompt-input"
+              <PromptEditorSurface
+                mode={store.mode}
+                placeholder={designPlaceholder()}
                 ref={(el) => {
                   editorRef = el
                   props.ref?.(el)
                 }}
-                role="textbox"
-                aria-multiline="true"
-                aria-label={designPlaceholder()}
-                contenteditable="true"
-                autocapitalize={store.mode === "normal" ? "sentences" : "off"}
-                autocorrect={store.mode === "normal" ? "on" : "off"}
-                spellcheck={false}
-                inputMode="text"
-                // @ts-expect-error
-                autocomplete="off"
                 onInput={handleInput}
                 onPaste={handlePaste}
                 onCompositionStart={handleCompositionStart}
@@ -1655,13 +1647,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 }}
                 onClick={() => {
                   editorRef?.focus()
-                }}
-                classList={{
-                  "select-text": true,
-                  "min-h-[52px] w-full px-4 pt-4 pb-2 focus:outline-none whitespace-pre-wrap leading-5 text-[length:var(--font-size-base)] font-[440] text-v2-text-text-base": true,
-                  "[&_[data-type=file]]:text-syntax-property": true,
-                  "[&_[data-type=agent]]:text-syntax-type": true,
-                  "font-mono!": store.mode === "shell",
                 }}
               />
               <div

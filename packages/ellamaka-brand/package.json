@@ -11,6 +11,7 @@
     "bun-types": "latest"
   },
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 --reporter=junit --reporter-outfile=test-results/unit/junit.xml"
   }
 }

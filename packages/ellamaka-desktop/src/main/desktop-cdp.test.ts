@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DEFAULT_DESKTOP_CDP_PORT, desktopCdpEnabled, resolveDesktopCdpPort } from "./desktop-cdp"
 
 // Exercise the real launch wiring with process and persistent-state boundaries
 // stubbed: no GUI, listener, user profile, or dev registry is touched.
@@ -57,7 +58,7 @@ describe("desktop_cdp_resolve_port", () => {
   })
 })
 
-type DesktopPlan = { freePorts: string[]; env: string[]; ledger: string; sidecar: string }
+type DesktopPlan = { freePorts: string[]; env: string[]; ledger: string; sidecar: string; channel: string }
 
 /** Run cmd_desktop itself; stub only OS/process and persistent-state boundaries. */
 function planDesktop(args: string[], env: Record<string, string> = {}): DesktopPlan {
@@ -73,6 +74,8 @@ function planDesktop(args: string[], env: Record<string, string> = {}): DesktopP
     require_free_ports() { echo "free_ports=$*"; }
     choose_free_port() { SELECTED_PORT=4097; }
     start_process() {
+      # cmd_desktop exports the build channel instead of passing it in argv.
+      echo "channel=\${ELLAMAKA_CHANNEL:-}"
       for arg in "$@"; do
         case "$arg" in
           ELLAMAKA_DESKTOP_CDP=*) echo "env=$arg" ;;
@@ -115,6 +118,7 @@ function planDesktop(args: string[], env: Record<string, string> = {}): DesktopP
       env: lines.filter((line) => line.startsWith("env=")).map((line) => line.slice("env=".length)),
       ledger: read("ledger=") || "-",
       sidecar: read("sidecar="),
+      channel: read("channel="),
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -122,8 +126,6 @@ function planDesktop(args: string[], env: Record<string, string> = {}): DesktopP
 }
 
 describe("dev.sh wires the selected port to the real consumers", () => {
-  const desktopIndex = readFileSync(join(REPO_ROOT, "packages/ellamaka-desktop/src/main/index.ts"), "utf8")
-
   test("a custom --cdp-debug port reaches the check, the env, and the ledger", () => {
     const plan = planDesktop(["--cdp-debug", "9333"])
     expect(plan.freePorts).toEqual(["5173", "9333"])
@@ -153,15 +155,36 @@ describe("dev.sh wires the selected port to the real consumers", () => {
     expect(plan.ledger).toBe("9333")
   })
 
+  test("the launcher defaults the build channel to local", () => {
+    // One-click dev must resolve the closed vocabulary's dev channel, never the
+    // legacy "dev" literal the shared resolver rejects.
+    expect(planDesktop([]).channel).toBe("local")
+  })
+
   test("without --cdp-debug only 5173 is reserved and no ledger entry is made", () => {
     const plan = planDesktop([])
     expect(plan.freePorts).toEqual(["5173"])
     expect(plan.env).toEqual([])
     expect(plan.ledger).toBe("-")
   })
+})
 
-  test("Electron reads the port from the environment", () => {
-    expect(desktopIndex).toContain('app.commandLine.appendSwitch("remote-debugging-port"')
-    expect(desktopIndex).toContain('process.env.ELLAMAKA_DESKTOP_CDP_PORT ?? "9222"')
+describe("Electron enables the debugging port from the environment", () => {
+  test("a dev build with ELLAMAKA_DESKTOP_CDP=1 opens the port", () => {
+    expect(desktopCdpEnabled(false, { ELLAMAKA_DESKTOP_CDP: "1" })).toBe(true)
+  })
+
+  test("a packaged build never opens the port, even with the flag set", () => {
+    expect(desktopCdpEnabled(true, { ELLAMAKA_DESKTOP_CDP: "1" })).toBe(false)
+  })
+
+  test("an unset or non-1 flag leaves the port closed", () => {
+    expect(desktopCdpEnabled(false, {})).toBe(false)
+    expect(desktopCdpEnabled(false, { ELLAMAKA_DESKTOP_CDP: "0" })).toBe(false)
+  })
+
+  test("the port defaults to 9222 and honours the environment override", () => {
+    expect(resolveDesktopCdpPort({})).toBe(DEFAULT_DESKTOP_CDP_PORT)
+    expect(resolveDesktopCdpPort({ ELLAMAKA_DESKTOP_CDP_PORT: "9333" })).toBe("9333")
   })
 })

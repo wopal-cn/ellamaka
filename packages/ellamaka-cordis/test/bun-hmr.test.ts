@@ -67,15 +67,30 @@ describe("createBunHmr: registerConfig contract", () => {
       }
       const disposer = await hmr.registerConfig(file, refresh)
       writeFileSync(file, "# one\n")
-      await new Promise((r) => setTimeout(r, 700))
-      expect(refreshes).toBe(1)
+      // Await the real readiness signal instead of assuming the watcher fires
+      // within a fixed delay: on a loaded machine a change event can arrive far
+      // later than any sleep chosen here (which is why this waited 700ms and
+      // still saw zero refreshes under a full parallel turbo run).
+      await waitFor(() => refreshes === 1)
       expect(last).toBe(1)
 
-      // Stop watching: later changes do not fire.
+      // A disposed watcher must be torn down and deregistered. Prove it without
+      // a fixed delay: re-register the same path (only possible once the old
+      // registration is gone), drive two real change cycles through the new
+      // registration, and require the old callback never to fire again. A
+      // surviving old watcher would observe the same two writes and push
+      // `refreshes` past 1.
       await disposer()
+      let replacements = 0
+      const replacement = await hmr.registerConfig(file, async () => {
+        replacements += 1
+      })
       writeFileSync(file, "# two\n")
-      await new Promise((r) => setTimeout(r, 700))
+      await waitFor(() => replacements === 1)
+      writeFileSync(file, "# three\n")
+      await waitFor(() => replacements === 2)
       expect(refreshes).toBe(1)
+      await replacement()
     } finally {
       await hmr.stop()
       await ctx.fiber.dispose()

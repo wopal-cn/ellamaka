@@ -8,6 +8,7 @@ import { dict as en } from "@/i18n/en"
 import { dict as zh } from "@/i18n/zh"
 import { handleNotificationClick } from "@/utils/notification-click"
 import { authFromToken } from "@/utils/server"
+import { resolveServerUrl } from "@/utils/server-url"
 import pkg from "../package.json"
 import { appVersion, resolvePlatformVersion } from "./context/app-version"
 import { ServerConnection } from "./context/server"
@@ -73,12 +74,14 @@ if (!(root instanceof HTMLElement) && import.meta.env.DEV) {
   throw new Error(getRootNotFoundError())
 }
 
-const getCurrentUrl = () => {
-  if (location.hostname.includes("opencode.ai")) return "http://localhost:4096"
-  if (import.meta.env.DEV)
-    return `http://${import.meta.env.VITE_ELLAMAKA_SERVER_HOST ?? "localhost"}:${import.meta.env.VITE_ELLAMAKA_SERVER_PORT ?? "4096"}`
-  return location.origin
-}
+const getCurrentUrl = () =>
+  resolveServerUrl({
+    hostname: location.hostname,
+    dev: import.meta.env.DEV,
+    envHost: import.meta.env.VITE_ELLAMAKA_SERVER_HOST,
+    envPort: import.meta.env.VITE_ELLAMAKA_SERVER_PORT,
+    origin: location.origin,
+  })
 
 const clearAuthToken = () => {
   const params = new URLSearchParams(location.search)

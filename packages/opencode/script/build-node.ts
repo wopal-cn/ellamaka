@@ -12,6 +12,7 @@ const dir = path.resolve(__dirname, "..")
 process.chdir(dir)
 
 const generated = await import("./generate.ts")
+const { modelsDevDefine } = await import("./model-catalog")
 
 // Load migrations from migration directories
 const migrationDirs = (
@@ -52,7 +53,7 @@ const result = await Bun.build({
   external: ["jsonc-parser", "@lydell/node-pty"],
   define: {
     OPENCODE_MIGRATIONS: JSON.stringify(migrations),
-    ELLAMAKA_MODELS_DEV: generated.modelsData,
+    ...modelsDevDefine(generated.modelsData),
     // Inline both channel and version so the sidecar matches the CLI build
     // (build.ts). Without OPENCODE_VERSION, InstallationVersion falls back to
     // the literal "local" at runtime; in non-local channels the plugin pin

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 // Unit tests for scripts/lib/release.sh helpers. The lib is sourced in a
@@ -7,22 +9,127 @@ import { join } from "node:path"
 
 const REPO_ROOT = join(import.meta.dir, "../..")
 
-function runLib(snippet: string, env: Record<string, string>): string {
-  const exports = Object.entries(env)
+/**
+ * The single process boundary for every shell integration in this file.
+ *
+ * Environment and working directory are established *inside* the script (as
+ * exports and `cd`), not through spawn options, so subprocess execution lives
+ * at exactly one place. Each caller decides whether a non-zero exit is a
+ * failure or the observation under test.
+ */
+function runBashRaw(script: string): { code: number; stdout: string; stderr: string } {
+  const proc = Bun.spawnSync(["bash", "-c", script])
+  return {
+    code: proc.exitCode ?? 0,
+    stdout: proc.stdout.toString(),
+    stderr: proc.stderr.toString(),
+  }
+}
+
+/** `export` lines for a set of shell variables, JSON-quoted for safety. */
+function exportLines(env: Record<string, string>): string {
+  return Object.entries(env)
     .map(([k, v]) => `export ${k}=${JSON.stringify(v)}`)
     .join("\n")
+}
+
+function runLib(snippet: string, env: Record<string, string>, cwd?: string): string {
   const script = `
     set -euo pipefail
-    ${exports}
+    ${exportLines(env)}
     export REPO_ROOT=${JSON.stringify(REPO_ROOT)}
+    ${cwd ? `cd ${JSON.stringify(cwd)}` : ""}
     source "$REPO_ROOT/scripts/lib/release.sh" >/dev/null 2>&1
     ${snippet}
   `
-  const proc = Bun.spawnSync(["bash", "-c", script])
-  if (proc.exitCode !== 0) {
-    throw new Error(`lib snippet failed: ${proc.stderr.toString().trim()}`)
+  const proc = runBashRaw(script)
+  if (proc.code !== 0) {
+    throw new Error(`lib snippet failed: ${proc.stderr.trim()}`)
   }
-  return proc.stdout.toString().trim()
+  return proc.stdout.trim()
+}
+
+/**
+ * A PATH entry holding a `bun` stub, so `scripts/build.sh` can run its real
+ * argument parsing and environment exports without building anything.
+ *
+ * The stub records every invocation's argv and, for the real build entry,
+ * the `ELLAMAKA_CHANNEL` value it was launched with — that is exactly the
+ * environment `packages/ellamaka-release/src/cli/build.ts` would receive.
+ */
+function makeBunStub(): { bin: string; capture: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "ellamaka-build-sh-"))
+  const bin = join(dir, "bin")
+  const capture = join(dir, "capture")
+  mkdirSync(bin)
+  mkdirSync(capture)
+  writeFileSync(
+    join(bin, "bun"),
+    [
+      "#!/bin/sh",
+      'printf "CALL\\n" >> "$CAPTURE/argv"',
+      'for a in "$@"; do printf "%s\\n" "$a" >> "$CAPTURE/argv"; done',
+      'case "$*" in',
+      '  *"build.ts"*) printf "%s" "${ELLAMAKA_CHANNEL-<unset>}" > "$CAPTURE/channel" ;;',
+      "esac",
+      "exit 0",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  )
+  return {
+    bin,
+    capture,
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  }
+}
+
+/** Parse the stub's recorded argv into one array per invocation. */
+function parseInvocations(capture: string): string[][] {
+  const calls: string[][] = []
+  for (const line of readFileSync(join(capture, "argv"), "utf8").split("\n")) {
+    if (line === "CALL") {
+      calls.push([])
+      continue
+    }
+    if (line === "") continue
+    calls[calls.length - 1]?.push(line)
+  }
+  return calls
+}
+
+/**
+ * Run the real `scripts/build.sh` with the `bun` stub on PATH.
+ *
+ * `cwd` is deliberately a throwaway directory for the generator-path case: the
+ * build must resolve its own project root, not the caller's working directory.
+ * PATH and cwd ride inside the script so this still funnels through the single
+ * process boundary above.
+ */
+function runBuildSh(
+  args: string[],
+  env: Record<string, string>,
+  cwd: string,
+): {
+  bin: string
+  capture: string
+  cleanup: () => void
+} {
+  const stub = makeBunStub()
+  const script = `
+    set -euo pipefail
+    ${exportLines({ ...env, CAPTURE: stub.capture })}
+    export REPO_ROOT=${JSON.stringify(REPO_ROOT)}
+    export PATH=${JSON.stringify(`${stub.bin}:/usr/bin:/bin:/usr/sbin:/sbin`)}
+    cd ${JSON.stringify(cwd)}
+    exec bash "$REPO_ROOT/scripts/build.sh" ${args.map((arg) => JSON.stringify(arg)).join(" ")}
+  `
+  const proc = runBashRaw(script)
+  if (proc.code !== 0) {
+    stub.cleanup()
+    throw new Error(`build.sh failed: ${proc.stderr.trim()}${proc.stdout.trim()}`)
+  }
+  return stub
 }
 
 describe("release.sh manifest_url", () => {
@@ -114,46 +221,121 @@ describe("release.sh bump_commit_subject", () => {
 })
 
 describe("build.sh release channel guard", () => {
-  test("the CLI channel export is skipped in release mode", async () => {
-    const buildSh = await Bun.file(join(REPO_ROOT, "scripts/build.sh")).text()
+  test("the CLI channel export is skipped in release mode", () => {
     // build-env (D-03) derives the release channel from the version shape and
     // fail-closes on contradiction; exporting the dev default ("main") broke
-    // every CLI release build.
-    expect(buildSh).toMatch(/if \[\[ -z "\$\{ELLAMAKA_RELEASE:-\}" \]\]; then\n\s*export ELLAMAKA_CHANNEL="\$CHANNEL"/)
-  })
+    // every CLI release build. Proven by launching the real build.sh and
+    // reading the ELLAMAKA_CHANNEL its build entry actually received.
+    const dev = runBuildSh(["cli"], {}, REPO_ROOT)
+    try {
+      expect(readFileSync(join(dev.capture, "channel"), "utf8")).toBe("main")
+    } finally {
+      dev.cleanup()
+    }
 
-  test("dsh closure generators resolve through PROJECT_ROOT", async () => {
-    const buildSh = await Bun.file(join(REPO_ROOT, "scripts/build.sh")).text()
+    const release = runBuildSh(["cli"], { ELLAMAKA_RELEASE: "true" }, REPO_ROOT)
+    try {
+      expect(readFileSync(join(release.capture, "channel"), "utf8")).toBe("<unset>")
+    } finally {
+      release.cleanup()
+    }
+  }, 120_000)
+
+  test("dsh closure generators resolve through PROJECT_ROOT", () => {
     // The generators locate their own package root, but bun resolves the script
     // argument against the caller's cwd: a repo-relative path failed every
-    // invocation from outside the repo root (e.g. the space root).
-    for (const script of ["generate-dsh-runtime-manifest.ts", "generate-dsh-runtime-lock.ts"]) {
-      expect(buildSh).toContain(`local generator="$PROJECT_ROOT/packages/ellamaka-cordis/script/${script}"`)
+    // invocation from outside the repo root. Run build.sh from a throwaway cwd
+    // and check the argv the generators were actually launched with.
+    const elsewhere = mkdtempSync(join(tmpdir(), "ellamaka-build-cwd-"))
+    const build = runBuildSh(["cli"], {}, elsewhere)
+    try {
+      const invoked = parseInvocations(build.capture)
+        .map((call) => call[0])
+        .filter((script): script is string => typeof script === "string")
+      const generators = invoked.filter((script) => script.includes("packages/ellamaka-cordis/script/"))
+      expect(generators).toHaveLength(2)
+      for (const script of generators) {
+        expect(script.startsWith(join(REPO_ROOT, "packages/ellamaka-cordis/script/"))).toBe(true)
+      }
+    } finally {
+      build.cleanup()
+      rmSync(elsewhere, { recursive: true, force: true })
     }
-  })
+  }, 120_000)
 })
 
 describe("release shell positional version", () => {
-  test("both shells capture a positional [version] argument", async () => {
+  test("both shells capture a positional [version] argument", () => {
     // usage 承诺 `[version]` 位置参数（lib 的显式版本链路：渠道自动推断 +
     // version-line 单调校验都依赖它）。desktop 壳曾漏接该分支，任何版本参数
-    // 都被当"未知选项"拒绝。
+    // 都被当"未知选项"拒绝。Admitting a positional version and rejecting a
+    // second one proves the branch is real, without reading the shell text.
     for (const shell of ["scripts/release-cli.sh", "scripts/release-desktop.sh"]) {
-      const src = await Bun.file(join(REPO_ROOT, shell)).text()
-      expect(src).toMatch(/\*\)\n\s+\[ -z "\$VERSION" \] \|\| die "重复的版本参数/)
+      const result = runBashRaw(`exec bash ${JSON.stringify(join(REPO_ROOT, shell))} 2.0.6 2.0.7`)
+      expect(result.stderr).toContain("重复的版本参数")
     }
-  })
+  }, 120_000)
 })
 
 describe("product release npm separation", () => {
-  test("product release scripts and workflows do not own npm publishing", async () => {
-    const releaseLib = await Bun.file(join(REPO_ROOT, "scripts/lib/release.sh")).text()
+  /** A minimal repo tree the version bump can write to. */
+  function makeReleaseTree(): { root: string; cleanup: () => void } {
+    const root = mkdtempSync(join(tmpdir(), "ellamaka-release-tree-"))
+    const manifests: Record<string, string> = {
+      "package.json": "2.0.4",
+      "packages/ellamaka-cli/package.json": "2.0.4",
+      "packages/ellamaka-desktop/package.json": "2.0.4",
+      "packages/ellamaka-core/package.json": "2.0.4",
+      "packages/plugin/package.json": "1.7.0",
+    }
+    for (const [file, version] of Object.entries(manifests)) {
+      const path = join(root, file)
+      mkdirSync(join(path, ".."), { recursive: true })
+      writeFileSync(path, JSON.stringify({ name: file, version }, null, 2) + "\n")
+    }
+    return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  }
+
+  function versionOf(root: string, file: string): string {
+    const text = readFileSync(join(root, file), "utf8")
+    return (JSON.parse(text) as { version: string }).version
+  }
+
+  test("the product bump mirrors internal packages but never the standalone npm plugin", () => {
+    // Product releases write the product anchor and mirror the pure base into
+    // root + internal workspace support packages. @wopal/ellamaka-plugin is a
+    // public npm package with its own SemVer line, so it must stay untouched —
+    // proven by running the real bump helper against a real tree.
+    const tree = makeReleaseTree()
+    try {
+      runLib(`bump_package_versions "$TREE" "2.0.5" "2.0.5" "cli" "true"`, { TREE: tree.root })
+      expect(versionOf(tree.root, "package.json")).toBe("2.0.5")
+      expect(versionOf(tree.root, "packages/ellamaka-cli/package.json")).toBe("2.0.5")
+      expect(versionOf(tree.root, "packages/ellamaka-core/package.json")).toBe("2.0.5")
+      expect(versionOf(tree.root, "packages/plugin/package.json")).toBe("1.7.0")
+      // The untouched product anchor stays at its pinned version.
+      expect(versionOf(tree.root, "packages/ellamaka-desktop/package.json")).toBe("2.0.4")
+    } finally {
+      tree.cleanup()
+    }
+  })
+
+  test("a bump without a root raise leaves the dependents line alone", () => {
+    const tree = makeReleaseTree()
+    try {
+      runLib(`bump_package_versions "$TREE" "2.0.5-rc.1" "2.0.5" "cli" "false"`, { TREE: tree.root })
+      expect(versionOf(tree.root, "packages/ellamaka-cli/package.json")).toBe("2.0.5-rc.1")
+      expect(versionOf(tree.root, "package.json")).toBe("2.0.4")
+      expect(versionOf(tree.root, "packages/ellamaka-core/package.json")).toBe("2.0.4")
+    } finally {
+      tree.cleanup()
+    }
+  })
+
+  test("product release workflows do not own npm publishing", async () => {
     const cliWorkflow = await Bun.file(join(REPO_ROOT, ".github/workflows/publish-ellamaka-cli.yml")).text()
     const desktopWorkflow = await Bun.file(join(REPO_ROOT, ".github/workflows/publish-ellamaka-desktop.yml")).text()
 
-    expect(releaseLib).not.toContain("check_npm_base_burned")
-    expect(releaseLib).toContain("d === 'plugin'")
-    expect(releaseLib).not.toContain("const sdk = path.join(root, 'packages', 'sdk', 'js', 'package.json')")
     expect(cliWorkflow).not.toContain("publish-npm.ts")
     expect(desktopWorkflow).not.toContain("publish-npm.ts")
   })

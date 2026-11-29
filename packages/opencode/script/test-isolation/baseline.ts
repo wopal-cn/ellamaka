@@ -19,6 +19,11 @@ export type BaselineEntry = {
 
 export type Baseline = {
   version: number
+  /**
+   * Rules that have already used `--seed-rule`. Kept permanently even after
+   * their entries shrink to zero so a retired rule can never be re-seeded.
+   */
+  seededRules?: RuleId[]
   entries: BaselineEntry[]
 }
 

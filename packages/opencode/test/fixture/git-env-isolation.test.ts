@@ -6,7 +6,7 @@ import os from "os"
 import path from "path"
 import { CrossSpawnSpawner } from "@wopal/ellamaka-core/cross-spawn-spawner"
 import { tmpdir, tmpdirScoped } from "./fixture"
-import { GIT_LOCATOR_VARS, stripGitLocatorVars } from "../lib/git-env"
+import { GIT_LOCATOR_VARS, stripGitLocatorVars } from "../../../ellamaka-core/test/lib/git-env"
 
 // git exports the repository-locator variables to hook processes (GIT_DIR,
 // GIT_WORK_TREE, GIT_INDEX_FILE, ...). A test process started from a hook

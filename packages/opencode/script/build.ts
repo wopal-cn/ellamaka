@@ -50,6 +50,7 @@ async function ensureDshRuntimeManifest() {
 await ensureDshRuntimeManifest()
 
 import { Script } from "@wopal/ellamaka-release/build-env"
+import { modelsDevDefine } from "./model-catalog"
 import pkg from "../package.json"
 
 // Load migrations from migration directories
@@ -269,7 +270,7 @@ for (const item of buildTargets) {
     define: {
       OPENCODE_VERSION: `'${Script.version}'`,
       OPENCODE_MIGRATIONS: JSON.stringify(migrations),
-      ELLAMAKA_MODELS_DEV: generated.modelsData,
+      ...modelsDevDefine(generated.modelsData),
       OTUI_TREE_SITTER_WORKER_PATH: bunfsRoot + workerRelativePath,
       OPENCODE_WORKER_PATH: workerPath,
       OPENCODE_CHANNEL: `'${Script.channel}'`,

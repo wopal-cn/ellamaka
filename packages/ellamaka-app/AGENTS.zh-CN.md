@@ -1,6 +1,7 @@
 ---
 name: ellamaka-app agent rules
 description: Ellamaka App 长期有效的 SolidJS 界面、状态、异步与验证规则
+maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更新 AGENTS.md。
 ---
 
 # Agent Development Rules
@@ -15,7 +16,7 @@ description: Ellamaka App 长期有效的 SolidJS 界面、状态、异步与验
 
 ## Architecture and Directories
 
-ellamaka-app 是 Browser/Desktop 共用的 renderer，通过生成的 SDK 与 Ellamaka Server 通信；Electron 原生壳层、凭证和 sidecar 进程归 ellamaka-desktop。
+`ellamaka-app` 是 Browser/Desktop 共用的 renderer：平台能力走已发布的 `@wopal/ellamaka-sdk`，App 专属 BFF 调用走本包生成的私有客户端，两者都连同一个 Ellamaka Server；Electron 原生壳层、凭证和 sidecar 进程归 ellamaka-desktop。
 
 | 路径                       | 职责                                                                   |
 | -------------------------- | ---------------------------------------------------------------------- |
@@ -47,12 +48,14 @@ ellamaka-app 是 Browser/Desktop 共用的 renderer，通过生成的 SDK 与 El
 | CSS lint           | bun run lint:css                   | 修改 CSS 后                    |
 | 前后端联调帮助     | ../../scripts/dev.sh help          | 集成开发                       |
 
-单元测试必须用包脚本（它设置 browser condition 与 happy-dom preload）；直接跑 `bun test` 会解析到错误的 SolidJS renderer。Typecheck 走 `tsgo -b`，不要直接运行 `tsc`。
+单元测试必须用包脚本（它设置 browser condition 与 happy-dom preload）；直接跑 bun test 会解析到错误的 SolidJS renderer。Typecheck 走 `tsgo -b`，不要直接运行 `tsc`。
+
+`e2e/` 下的 Playwright 套件是独立一层：用 `e2e/tsconfig.json` 做类型检查（`bunx tsgo --noEmit -p e2e`），用 `bun run test:e2e` 运行。夜间 CI 的 `e2e` job 会执行它，因此与当前 DOM 或路由不符的用例是必须修复或删除的真实失败，不能留在仓库里长期报红。
 
 ## Implementation Rules
 
 - Server 通信使用生成 SDK，不手写 fetch contract。
-- `packages/ui` 永远不为 Workbench 表现层改动。适配只发生在 ellamaka-app 内：组件 wrapper、扩展点（`FileComponentProvider`、`ThemeProvider.registerTheme`）和 scoped CSS 覆盖。
+- `packages/ui` 永远不为 Workbench 表现层改动。适配只发生在 `ellamaka-app` 内：组件 wrapper、扩展点（`FileComponentProvider`、`ThemeProvider.registerTheme`）和 scoped CSS 覆盖。
 - 扩展 upstream 的 Session、command、Dialog、navigation 流程时，用 adapter、callback 或小的注入点；绝不把整段 upstream 流程复制进本包。
 - 区分权威状态、派生状态、持久化状态和临时 UI 状态；不要持久化服务端投影。
 - 跨 owner 操作统一经过 WorkbenchActions。组件不得自行协调多个 Store、SDK 调用或 PTY 清理。
