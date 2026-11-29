@@ -5,9 +5,6 @@ import {
   presetToSandbox,
   readSandboxOptions,
   sandboxControlConfig,
-  promptSandboxMode,
-  setPendingSessionSandbox,
-  drainPendingSessionSandbox,
   shouldShowSandboxControl,
   publishEscalatedSandboxPreset,
   subscribeEscalatedSandboxPreset,
@@ -126,29 +123,6 @@ describe("config-v2 sandbox inputs", () => {
   test("returns no sandbox config when the pluginConfig entry is missing", () => {
     expect(sandboxControlConfig({ wopal: { pluginConfig: {} } })).toEqual({ sandbox: undefined })
     expect(readSandboxOptions({ enabled: "yes" })).toBeUndefined()
-  })
-})
-
-describe("per-message sandbox mode", () => {
-  test("promptSandboxMode carries the preset verbatim", () => {
-    for (const preset of SANDBOX_PRESETS) {
-      expect(promptSandboxMode(preset)).toBe(preset)
-    }
-  })
-
-  test("pending tracker set/drain round-trips per composer key", () => {
-    setPendingSessionSandbox("composer:new-1", "read-only")
-    expect(drainPendingSessionSandbox("composer:new-1")).toBe("read-only")
-    expect(drainPendingSessionSandbox("composer:new-1")).toBeUndefined()
-  })
-
-  test("pending tracker keys are independent and drain clears only the hit key", () => {
-    setPendingSessionSandbox("composer:new-2", "workspace-write")
-    setPendingSessionSandbox("composer:new-3", "full-access")
-    expect(drainPendingSessionSandbox("composer:new-2")).toBe("workspace-write")
-    expect(drainPendingSessionSandbox("composer:new-2")).toBeUndefined()
-    expect(drainPendingSessionSandbox("composer:new-3")).toBe("full-access")
-    expect(drainPendingSessionSandbox("composer:new-4")).toBeUndefined()
   })
 })
 

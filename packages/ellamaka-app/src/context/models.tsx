@@ -13,7 +13,6 @@ type User = ModelKey & { visibility: Visibility; favorite?: boolean }
 type Store = {
   user: User[]
   recent: ModelKey[]
-  variant?: Record<string, string | undefined>
 }
 
 const RECENT_LIMIT = 5
@@ -32,7 +31,6 @@ const modelsContext = createSimpleContext({
       createStore<Store>({
         user: [],
         recent: [],
-        variant: {},
       }),
     )
 
@@ -135,18 +133,6 @@ const modelsContext = createSimpleContext({
           setStore("recent", uniq)
         }
 
-        const variantKey = (model: ModelKey) => `${model.providerID}/${model.modelID}`
-        const getVariant = (model: ModelKey) => store.variant?.[variantKey(model)]
-
-        const setVariant = (model: ModelKey, value: string | undefined) => {
-          const key = variantKey(model)
-          if (!store.variant) {
-            setStore("variant", { [key]: value })
-            return
-          }
-          setStore("variant", key, value)
-        }
-
         return {
           ready,
           list,
@@ -156,10 +142,6 @@ const modelsContext = createSimpleContext({
           recent: {
             list: createMemo(() => store.recent),
             push,
-          },
-          variant: {
-            get: getVariant,
-            set: setVariant,
           },
         }
       },

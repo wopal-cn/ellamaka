@@ -76,9 +76,9 @@ export const prepare = Effect.fn("LLMRequestPrep.prepare")(function* (input: Pre
   }
 
   const variant =
-    !input.small && input.model.variants && input.user.model.variant
-      ? input.model.variants[input.user.model.variant]
-      : {}
+    !input.small && input.user.model.variant && input.user.model.variant !== "default"
+      ? input.model.variants?.[input.user.model.variant]
+      : undefined
   const base = input.small
     ? ProviderTransform.smallOptions(input.model)
     : ProviderTransform.options({

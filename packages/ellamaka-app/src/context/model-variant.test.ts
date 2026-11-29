@@ -38,6 +38,7 @@ describe("model variant", () => {
     const value = resolveModelVariant({
       variants: ["low", "high", "xhigh"],
       selected: "high",
+      history: "low",
       configured: "xhigh",
     })
 
@@ -47,40 +48,41 @@ describe("model variant", () => {
   test("lets an explicit default override the configured variant", () => {
     const value = resolveModelVariant({
       variants: ["low", "high", "xhigh"],
-      selected: null,
+      selected: "default",
+      history: "high",
       configured: "xhigh",
     })
 
-    expect(value).toBeUndefined()
+    expect(value).toBe("default")
   })
 
-  test("cycles from configured variant to next", () => {
-    const value = cycleModelVariant({
-      variants: ["low", "high", "xhigh"],
-      selected: undefined,
+  test("uses default while a chosen variant is unavailable", () => {
+    const value = resolveModelVariant({
+      variants: ["low", "high"],
+      selected: "xhigh",
+      history: "low",
       configured: "high",
     })
-
-    expect(value).toBe("xhigh")
+    expect(value).toBe("default")
   })
 
-  test("wraps from configured last variant to first", () => {
-    const value = cycleModelVariant({
+  test("uses supported history when no variant was chosen for this model", () => {
+    const value = resolveModelVariant({
       variants: ["low", "high", "xhigh"],
       selected: undefined,
-      configured: "xhigh",
+      history: "low",
+      configured: "high",
     })
-
     expect(value).toBe("low")
   })
 
-  test("cycles from an explicit default to the first variant", () => {
-    const value = cycleModelVariant({
-      variants: ["low", "high", "xhigh"],
-      selected: null,
-      configured: "xhigh",
-    })
+  test("cycles to the next variant, then to default", () => {
+    const variants = ["low", "high", "xhigh"]
+    expect(cycleModelVariant(variants, "high")).toBe("xhigh")
+    expect(cycleModelVariant(variants, "xhigh")).toBeUndefined()
+  })
 
-    expect(value).toBe("low")
+  test("cycles from default to the first variant", () => {
+    expect(cycleModelVariant(["low", "high", "xhigh"], "default")).toBe("low")
   })
 })

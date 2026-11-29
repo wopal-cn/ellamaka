@@ -91,12 +91,6 @@
     {
       "file": "packages/ellamaka-app/src/components/prompt-input.tsx",
       "rule": "eslint(no-unused-vars)",
-      "message": "Identifier 'drainPendingSessionSandbox' is imported but never used.",
-      "count": 1
-    },
-    {
-      "file": "packages/ellamaka-app/src/components/prompt-input.tsx",
-      "rule": "eslint(no-unused-vars)",
       "message": "Variable 'agentsShouldFadeIn' is declared but never used. Unused variables should start with a '_'.",
       "count": 1
     },

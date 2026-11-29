@@ -154,6 +154,7 @@ function PanelChatInner(props: {
       )
       return false
     }
+    local.session.promote(directory, session.id)
     return true
   }
   const [followState, setFollowState] = createSignal(initialChatFollowState)
@@ -444,21 +445,27 @@ function PanelChatInner(props: {
       if (input.manual) setFollowup("paused", input.sessionID, undefined)
       setFollowup("failed", input.sessionID, undefined)
 
-      const ok = await sendFollowupDraft({
-        client: sdk.client,
-        sync,
-        serverSync,
-        draft: item,
-        optimisticBusy: item.sessionDirectory === props.directory,
-      }).catch((err) => {
+      try {
+        // A manual send must stop the running turn before it can submit. Keep
+        // the mutation pending during abort so the queue cannot send twice.
+        if (input.manual && busy(input.sessionID)) {
+          await sdk.client.session.abort({ sessionID: input.sessionID })
+        }
+        const ok = await sendFollowupDraft({
+          client: sdk.client,
+          sync,
+          serverSync,
+          draft: item,
+          optimisticBusy: item.sessionDirectory === props.directory,
+        })
+        if (!ok) return
+
+        setFollowup("items", input.sessionID, (items) => (items ?? []).filter((entry) => entry.id !== input.id))
+        if (input.manual) resumeScroll()
+      } catch (err) {
         setFollowup("failed", input.sessionID, input.id)
         fail(err)
-        return false
-      })
-      if (!ok) return
-
-      setFollowup("items", input.sessionID, (items) => (items ?? []).filter((entry) => entry.id !== input.id))
-      if (input.manual) resumeScroll()
+      }
     },
   }))
 
@@ -507,13 +514,6 @@ function PanelChatInner(props: {
     const item = (followup.items[sessionID] ?? []).find((entry) => entry.id === id)
     if (!item) return Promise.resolve()
     if (followupBusy(sessionID)) return Promise.resolve()
-
-    // "Send now" must interrupt the running turn first: the backend
-    // ensureRunning discards a prompt submitted while the runner is busy, so
-    // aborting moves the runner to Idle before the prompt reaches it.
-    if (opts?.manual && busy(sessionID)) {
-      return halt(sessionID).then(() => followupMutation.mutateAsync({ sessionID, id, manual: opts.manual }))
-    }
 
     return followupMutation.mutateAsync({ sessionID, id, manual: opts?.manual })
   }

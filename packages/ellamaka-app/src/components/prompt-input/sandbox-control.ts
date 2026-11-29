@@ -51,31 +51,6 @@ export function sandboxControlConfig(effective?: {
   }
 }
 
-// The wire value for a per-message sandbox choice. `full-access` folds to the
-// adapter's disable semantics server-side; the wire value stays the preset so
-// forks and history render the user's actual selection.
-export function promptSandboxMode(preset: SandboxPreset): string {
-  return preset
-}
-
-// Session-scoped in-memory tracker for the choice made in a composer whose
-// session was not created yet at selection time (new-session composers). The
-// submit flow drains it once the session exists, mirroring
-// session-model-tracker. UI state itself persists via Persist.workspace.
-export const NEW_SESSION_SANDBOX_KEY = "new-session-composer"
-
-const pendingSessionSandbox = new Map<string, SandboxPreset>()
-
-export function setPendingSessionSandbox(sessionKey: string, preset: SandboxPreset) {
-  pendingSessionSandbox.set(sessionKey, preset)
-}
-
-export function drainPendingSessionSandbox(sessionKey: string): SandboxPreset | undefined {
-  const preset = pendingSessionSandbox.get(sessionKey)
-  if (preset) pendingSessionSandbox.delete(sessionKey)
-  return preset
-}
-
 // The sandbox tri-state selector is visible only when the DSH sandbox is a
 // runtime fact, not a config string (Issue #221). All of these must hold:
 //   1. The composer is a dock composer (`variant === "dock"`).

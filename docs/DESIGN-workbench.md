@@ -1,7 +1,7 @@
 # Ellamaka Workbench 设计规范
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-11-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -629,6 +629,22 @@ Workbench 不再把布局、服务端会话和运行时资源塞进一个控制�
 会话树（Session Tree）双击与会话装载交互必须经由 `WorkbenchActions` 暴露的单事务 API（如 `replaceSession` / `loadSessionIntoPanel`）统一处理。严禁在组件层或零散 Helper 中编写自定义异步流程直接修改 Store 或跨层调用 SDK，以保证目标面板决议、替换、冲突确认与投影更新的原子性与确定性。
 
 PTY ID（`tuiPtyId`、`splitPtyId`、`termPtyId`）作为**重连提示**随 Workbench 布局持久化。Sidecar 的 PTY Session Registry 是进程存活状态的真相源。刷新后 PTY Manager 先探测旧 ID：存活则重连，已回收则清除旧 ID 并按需创建新 PTY。浏览器 Tab 关闭后没有新连接，sidecar 在断连宽限期结束时终止对应 PTY；下次打开时持久化的旧 ID 会在探测阶段自然失效。
+
+### Chat Model and Reasoning Effort
+
+每个 Chat 会话独立保存选定的模型，并为每个模型记住手动选择的思考档位。切回模型时恢复该会话上次选的档位。尚未手动设置时，Composer 参考当前会话最近一轮的有效档位，要求该轮使用同一个模型。其次参考 Agent 配置。新会话优先使用配置中指定的可用模型，再使用当前目录的默认模型。
+
+历史加载、发送失败后的消息恢复和重新连接都保留用户选择。草稿首次发送创建正式会话时，Composer 把草稿选择交给该会话。重新打开时先读取保存的选择，随后显示 Composer。
+
+普通消息使用点击发送时显示的模型和档位。排队消息沿用入队时的选择。用户选择的档位暂时不可用时，Composer 显示并发送 `Default`，保留原选择供档位恢复后使用。相同规则适用于 Workbench Chat 和普通 Session 页。见 [会话选择状态](../packages/ellamaka-app/src/context/local.tsx)。
+
+### Chat Sandbox and Follow-ups
+
+沙箱模式是当前聊天的设置。同目录的聊天各自保存选择。新聊天选好模式后，第一条消息就携带该模式，正式会话继续保存同一个选择。发送普通消息和排队时，Composer 读取当时的选择。未选择时由 Runtime 使用默认沙箱配置。
+
+会话忙碌时，用户点击「立即发送」先中止当前回复。中止完成前，队列暂停这次发送，按钮保持禁用。中止失败时显示错误并保留原消息，用户可以重试。随后发送时仍使用入队时的模型、档位和沙箱设置。
+
+并排面板剩余宽度不足时，Composer 的设置控件换行，发送和压缩按钮保留独立的可点击区域。
 
 ### 水合门控与协同 (allStoresReady)
 

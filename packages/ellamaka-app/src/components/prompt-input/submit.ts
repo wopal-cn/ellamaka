@@ -14,7 +14,7 @@ import { type ContextItem, type ImageAttachmentPart, type Prompt, usePrompt } fr
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
 import { setSessionModel } from "@/utils/session-model-tracker"
-import { drainPendingSessionSandbox, NEW_SESSION_SANDBOX_KEY, type SandboxPreset } from "./sandbox-control"
+import type { SandboxPreset } from "./sandbox-control"
 import { isDraftSessionId } from "@/utils/draft-session"
 import { Identifier } from "@/utils/id"
 import { Worktree as WorktreeState } from "@/utils/worktree"
@@ -321,6 +321,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     const currentModel = local.model.current()
     const currentAgent = local.agent.current()
     const variant = local.model.variant.current()
+    const sandboxMode = input.sandboxMode?.()
     if (!currentModel || !currentAgent) {
       showToast({
         title: language.t("prompt.toast.modelAgentRequired.title"),
@@ -426,10 +427,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     }
     const agent = currentAgent.name
     const context = prompt.context.items().slice()
-    // New-session composers have no session id to persist against; the
-    // selector parked the choice under the fixed pending key. Drain it into
-    // the created session so follow-ups inherit the selection.
-    const sandboxMode = isNewSession ? drainPendingSessionSandbox(NEW_SESSION_SANDBOX_KEY) : input.sandboxMode?.()
     const draft: FollowupDraft = {
       sessionID: session.id,
       sessionDirectory,

@@ -783,7 +783,7 @@ export const layer = Layer.effect(
       if (
         current?.model?.providerID !== info.model.providerID ||
         current.model.id !== info.model.modelID ||
-        (current.model.variant === "default" ? undefined : current.model.variant) !== info.model.variant
+        (current.model.variant ?? "default") !== (info.model.variant ?? "default")
       ) {
         yield* events.publish(SessionEvent.ModelSwitched, {
           sessionID: input.sessionID,

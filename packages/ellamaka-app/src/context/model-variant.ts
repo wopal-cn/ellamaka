@@ -14,7 +14,8 @@ type Model = AgentModel & {
 
 type VariantInput = {
   variants: string[]
-  selected: string | null | undefined
+  selected: string | undefined
+  history?: string
   configured: string | undefined
 }
 
@@ -29,24 +30,15 @@ export function getConfiguredAgentVariant(input: { agent: Agent | undefined; mod
 }
 
 export function resolveModelVariant(input: VariantInput) {
-  if (input.selected === null) return undefined
-  if (input.selected && input.variants.includes(input.selected)) return input.selected
+  if (input.selected !== undefined) {
+    return input.variants.includes(input.selected) ? input.selected : "default"
+  }
+  if (input.history === "default" || (input.history && input.variants.includes(input.history))) return input.history
   if (input.configured && input.variants.includes(input.configured)) return input.configured
-  return undefined
+  return input.variants.length > 0 ? "default" : undefined
 }
 
-export function cycleModelVariant(input: VariantInput) {
-  if (input.variants.length === 0) return undefined
-  if (input.selected === null) return input.variants[0]
-  if (input.selected && input.variants.includes(input.selected)) {
-    const index = input.variants.indexOf(input.selected)
-    if (index === input.variants.length - 1) return undefined
-    return input.variants[index + 1]
-  }
-  if (input.configured && input.variants.includes(input.configured)) {
-    const index = input.variants.indexOf(input.configured)
-    if (index === input.variants.length - 1) return input.variants[0]
-    return input.variants[index + 1]
-  }
-  return input.variants[0]
+export function cycleModelVariant(variants: string[], current: string | undefined) {
+  const index = current === undefined ? -1 : variants.indexOf(current)
+  return variants[index + 1]
 }

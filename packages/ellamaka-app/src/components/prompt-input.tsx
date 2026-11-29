@@ -82,13 +82,8 @@ import { useCheckServerHealth } from "@/utils/server-health"
 import { pathKey } from "@/utils/path-key"
 import { base64Encode } from "@wopal/ellamaka-core/util/encode"
 import { displayName } from "@/pages/layout/helpers"
-import {
-  setPendingSessionSandbox,
-  drainPendingSessionSandbox,
-  subscribeEscalatedSandboxPreset,
-  NEW_SESSION_SANDBOX_KEY,
-  type SandboxPreset,
-} from "./prompt-input/sandbox-control"
+import { isDraftSessionId } from "@/utils/draft-session"
+import { subscribeEscalatedSandboxPreset, type SandboxPreset } from "./prompt-input/sandbox-control"
 
 interface PromptInputProps {
   class?: string
@@ -106,8 +101,6 @@ interface PromptInputProps {
   /** Draft-session adoption callback; see createPromptSubmit. */
   adoptSession?: (directory: string, session: { id: string }) => Promise<boolean> | boolean
 }
-
-const SANDBOX_CHOICE_KEY = "sandbox-choice"
 
 // Notification bodies are wrapped in the shell the chat renderer parses as a
 // collapsible context-injection block. `full-access` uses the adapter's wire
@@ -333,30 +326,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const shell = createMemo(() => motion(1 - buttonsSpring()))
   const control = createMemo(() => ({ height: "28px", ...buttons() }))
 
-  // Sandbox tri-state control: visible only for dock composers when the Tools
-  // runtime is `ready` and the instance-level effective config enables the
-  // dsh-adapter sandbox. The mode is a PER-SESSION
-  // choice kept in browser storage; its default comes from
-  // `effective.wopal.pluginConfig["dsh-adapter"].sandbox` when the session has no explicit choice.
-  // The choice rides on the prompt payload (`sandboxMode`);
-  // settings files are never written from here.
-  const sandboxSessionID = createMemo(() => (props.variant === "new-session" ? undefined : params.id))
-  const [sandboxSaved, setSandboxSaved] = persisted(
-    Persist.workspace(sdk.directory, SANDBOX_CHOICE_KEY, [`${SANDBOX_CHOICE_KEY}.v1`]),
-    createStore<{ session: Record<string, SandboxPreset | undefined> }>({ session: {} }),
-  )
-  const sandboxPreset = createMemo<SandboxPreset | undefined>(() => {
-    const id = sandboxSessionID()
-    if (!id) return undefined
-    return sandboxSaved.session[id]
-  })
   const sandboxSelect = (preset: SandboxPreset, options?: { fromEscalation?: boolean }) => {
-    const id = sandboxSessionID()
-    if (!id) {
-      setPendingSessionSandbox(NEW_SESSION_SANDBOX_KEY, preset)
-      return
-    }
-    setSandboxSaved("session", id, preset)
+    local.sandbox.set(preset)
+    const id = params.id
+    if (!id || isDraftSessionId(id)) return
     // Both the manual selector and the escalation linkage land here: announce
     // the new mode to the model before either path branches, so the agent
     // perceives trust-level changes that happen outside of a user prompt.
@@ -1223,13 +1196,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     autoAccept: () => accepting(),
     mode: () => store.mode,
     working,
-    // Always provide the accessor. Config/plugin visibility loads
-    // asynchronously; gating it here would freeze `undefined` for this
-    // PromptInput instance even after the sandbox control appears.
-    sandboxMode: () => {
-      const id = sandboxSessionID()
-      return id ? sandboxSaved.session[id] : undefined
-    },
+    sandboxMode: local.sandbox.current,
     editor: () => editorRef,
     queueScroll,
     promptLength,
@@ -1658,8 +1625,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               </div>
             </div>
           </div>
-          <div class="flex h-11 items-center px-2">
-            <div class="flex min-w-0 flex-1 items-center gap-0">
+          <div class="flex min-h-11 items-center gap-1 px-2 py-1">
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-y-1">
               {fileAttachmentInput()}
               <TooltipKeybind
                 placement="top"
@@ -1705,41 +1672,43 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 sdk={sdk}
                 serverHttp={() => server.current?.http}
                 checkServerHealth={checkServerHealth}
-                preset={sandboxPreset}
+                preset={local.sandbox.current}
                 onSelect={sandboxSelect}
                 t={(key) => language.t(key as Parameters<typeof language.t>[0])}
                 style={control()}
               />
             </div>
-            <Tooltip placement="top" value={language.t("prompt.action.compact")}>
-              <IconButton
-                data-action="prompt-compact"
-                type="button"
-                icon="collapse"
-                variant="ghost"
-                class="size-7 rounded-md p-[6px] text-v2-icon-icon-muted"
-                disabled={!canCompact()}
-                tabIndex={canCompact() ? undefined : -1}
-                aria-label={language.t("prompt.action.compact")}
-                onClick={compact}
-              />
-            </Tooltip>
-            <Tooltip placement="top" inactive={!working() && blank()} value={tip()}>
-              <IconButton
-                data-action="prompt-submit"
-                type="submit"
-                disabled={!working() && blank()}
-                tabIndex={store.mode === "normal" ? undefined : -1}
-                icon={stopping() ? "stop" : store.mode === "shell" ? "arrow-undo-down" : "arrow-up"}
-                variant="primary"
-                class="size-7 rounded-md p-[6px] text-v2-icon-icon-inverse shadow-[var(--v2-elevation-button-contrast)] disabled:opacity-50"
-                style={{
-                  "background-image":
-                    "linear-gradient(180deg,var(--v2-alpha-light-20) 0%,var(--v2-alpha-light-0) 100%),linear-gradient(90deg,var(--border-interactive-active) 0%,var(--border-interactive-active) 100%)",
-                }}
-                aria-label={stopping() ? language.t("prompt.action.stop") : language.t("prompt.action.send")}
-              />
-            </Tooltip>
+            <div class="flex shrink-0 items-center">
+              <Tooltip placement="top" value={language.t("prompt.action.compact")}>
+                <IconButton
+                  data-action="prompt-compact"
+                  type="button"
+                  icon="collapse"
+                  variant="ghost"
+                  class="size-7 rounded-md p-[6px] text-v2-icon-icon-muted"
+                  disabled={!canCompact()}
+                  tabIndex={canCompact() ? undefined : -1}
+                  aria-label={language.t("prompt.action.compact")}
+                  onClick={compact}
+                />
+              </Tooltip>
+              <Tooltip placement="top" inactive={!working() && blank()} value={tip()}>
+                <IconButton
+                  data-action="prompt-submit"
+                  type="submit"
+                  disabled={!working() && blank()}
+                  tabIndex={store.mode === "normal" ? undefined : -1}
+                  icon={stopping() ? "stop" : store.mode === "shell" ? "arrow-undo-down" : "arrow-up"}
+                  variant="primary"
+                  class="size-7 rounded-md p-[6px] text-v2-icon-icon-inverse shadow-[var(--v2-elevation-button-contrast)] disabled:opacity-50"
+                  style={{
+                    "background-image":
+                      "linear-gradient(180deg,var(--v2-alpha-light-20) 0%,var(--v2-alpha-light-0) 100%),linear-gradient(90deg,var(--border-interactive-active) 0%,var(--border-interactive-active) 100%)",
+                  }}
+                  aria-label={stopping() ? language.t("prompt.action.stop") : language.t("prompt.action.send")}
+                />
+              </Tooltip>
+            </div>
           </div>
         </DockShellForm>
         <Show when={newSession() && selectedProject()}>
