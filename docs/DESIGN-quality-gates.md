@@ -13,9 +13,7 @@ Ellamaka 用一套统一的质量门禁挡住两类常见问题：一是代码�
 
 因为夜间 CI 按产品成本约束只在定时和手动触发时运行（详见 [Distribution](./DESIGN-distribution.md)），日常实时拦截由本地 `.husky/pre-commit` 承担，交付前由 `bun run ci:local` 做全量复核。
 
-- **Owned Here**：lint / 格式化 / CSS 的检查范围与规则取舍、测试隔离策略与包级 Home 基座、TISO 门禁规则、只缩不扩的债务基线机制、提交钩子路由、夜间 CI 与本地副本的测试覆盖与执行顺序。
-- **Handled Elsewhere**：跨项目通用测试原则与 TDD 判定归 WopalSpace 装配的 `testing.md`；Agent 日常开发命令与行为守则归根 [AGENTS.md](../AGENTS.md)；发布流水线与 CI 触发策略归 [Distribution](./DESIGN-distribution.md)。
-- **Source Carrier**：`.oxlintrc.json`、`.prettierignore`、`packages/opencode/script/lint-gate/`、`packages/opencode/script/format/`、`packages/opencode/script/test-isolation/`、`packages/ellamaka-core/test/lib/`、`packages/ellamaka-app/script/check-test-order-isolation.ts`、`.ci/oxlint-baseline.json`、`.ci/test-isolation-baseline.json`、`.husky/pre-commit`、`.github/workflows/ci.yml`、`packages/opencode/script/ci-local.sh`。
+本文只讲 Ellamaka 自己这套门禁查什么、放过什么、失败后怎么恢复。通用测试写法与 TDD 判定由 WopalSpace 装配的 `testing.md` 规定，Agent 敲什么命令、按什么顺序验证归根 [AGENTS.md](../AGENTS.md)。这些代码的位置登记在主设计的[模块地图](./DESIGN.md#module-architecture)，这里不重复清单。
 
 ## Usage and Interface Contracts
 
@@ -108,7 +106,7 @@ CSS 检查仅覆盖 `packages/ellamaka-app`，规则统一设为 `error` 级，�
 
 仓库内每个含可执行测试文件的 package（无论测试位于 `test/`、`src/`、`script/` 还是嵌套包或 E2E 目录，按最近 `package.json` 归属）必须属于以下两类之一：
 
-1. **`home-preload`**（当前为 `packages/opencode`、`packages/ellamaka-core`、`packages/ellamaka-desktop`）：在 `bunfig.toml` 的 `[test].preload` 中接入共享基座 `packages/ellamaka-core/test/lib/home-preload.ts`。它在任何业务模块读取 `Global.Path` 之前完成四件事：
+1. **`home-preload`**（当前为 `packages/opencode`、`packages/ellamaka-core`、`packages/ellamaka-desktop`）：在 `bunfig.toml` 的 `[test].preload` 中接入共享基座 `packages/ellamaka-core/test/lib/home-preload.ts`（三包共用同一套隔离基座是[已实施的决策](./proposals/implemented/testing/2026-11-26-test-quality-and-ci-hardening.md)）。它在任何业务模块读取 `Global.Path` 之前完成四件事：
    - 把 `TMPDIR` 重定向到所有 Git 仓库之外，防止测试里建临时 Git 仓库或跑 `git worktree add` 污染真实仓库的 `.git/worktrees`；
    - 清理之前异常退出（`SIGKILL` 等进程已不存在）遗留的带归属标记临时目录，再为当前进程创建独占的 `WOPAL_HOME` 并剥离 Git 定位环境变量；
    - 记录初始化完成后的 `process.env` 与 `cwd` 快照，在每个用例（`afterEach`）和文件（`afterAll`）结束后核对是否有泄漏——有泄漏先强制恢复再报错，且日志只打印环境变量名与变更类型（`added`/`removed`/`changed`），绝不打印变量值以防密钥泄露；
@@ -159,7 +157,7 @@ lint（`.ci/oxlint-baseline.json`）与测试隔离（`.ci/test-isolation-baseli
 补充边界：
 
 - **基线文件缺失**：lint 门禁在文件缺失时一律失败，即便当前告警为 0；只能从 Git 历史恢复，只有历史上从未建过基线的仓库才能执行 `lint:init`（Git 探测失败或浅克隆无法证明时按“已建过”处理，拒绝初始化）。测试隔离门禁在文件缺失时按空基线对比，所有存量违规直接显式失败。
-- **新 TISO 规则一次性建账（`--seed-rule <RuleId>`）**：上线新隔离规则时不放宽 `--fix`，而是用一次性种子命令入账，且同时满足五项前提才会写入并永久记入 `seededRules`：
+- **新 TISO 规则一次性建账（`--seed-rule <RuleId>`）**：上线新隔离规则时不放宽 `--fix`，而是用一次性种子命令入账，且同时满足五项前提才会写入并永久记入 `seededRules`（这一取舍见[已实施决策](./proposals/implemented/testing/2026-11-26-test-quality-and-ci-hardening.md)）：
   1. 目标规则已在 `RULES` 注册且可种子（排除 `TISO007`）；
   2. 目标规则未出现在持久化字段 `seededRules` 中（即使存量清零后也永久禁止再次种子，`--fix` 始终保留该字段）；
   3. 当前基线中该规则条目数为 0；
@@ -187,7 +185,7 @@ lint（`.ci/oxlint-baseline.json`）与测试隔离（`.ci/test-isolation-baseli
 
 - **触发策略**：`.github/workflows/ci.yml` 仅在 nightly 定时与手动触发运行，不在 push/PR 触发；夜间 CI 负责兜底 `--no-verify` 绕过与环境漂移。`packages/opencode/script/ci-local.sh` 是它的本地手写副本，两处增删步骤必须同步维护，并由 `ci-workflow.test.ts` 与 `ci-local-parity-integration.test.ts` 锁定一致。
 - **执行顺序**：两处都在静态门禁之后先跑全仓常规单测（`bunx turbo run test:ci`）与根目录脚本单测（`scripts/lib/*.test.ts`），最后再跑前端顺序隔离（`check:test-order-isolation`），避免把普通断言失败包装成顺序隔离故障。
-- **全仓非 E2E 零漏跑门禁**：`packages/opencode/script/test-isolation/policy.test.ts` 实际解析 `ci.yml` 中无条件启用的测试入口与忽略规则，校验除 E2E 和负样本夹具外，全仓每个测试文件都有真实执行的 CI 归属（零豁免）。`@wopal/ellamaka-sdk` 及其下游 `@wopal/ellamaka-release` 的 `test:ci` 通过 `turbo.json` 声明 `build` 前置依赖，确保干净环境先编译再测试。
+- **全仓非 E2E 零漏跑门禁**：`packages/opencode/script/test-isolation/policy.test.ts` 实际解析 `ci.yml` 中无条件启用的测试入口与忽略规则，校验除 E2E 和负样本夹具外，全仓每个测试文件都有真实执行的 CI 归属（零豁免）（[决策](./proposals/implemented/testing/2026-11-26-test-quality-and-ci-hardening.md)）。`@wopal/ellamaka-sdk` 及其下游 `@wopal/ellamaka-release` 的 `test:ci` 通过 `turbo.json` 声明 `build` 前置依赖，确保干净环境先编译再测试。
 - **E2E 归属锁定**：`planLayer("e2e", "all")` 是 E2E 包归属的唯一来源，当前包含 `opencode`（`*-e2e.test.ts`）与 `ellamaka-app`（Playwright 套件）。两处入口都必须预先安装 Chromium 并逐包执行 `bun run test:e2e`，不得出现 `continue-on-error`、条件跳过或 `|| true`。E2E 只用 mock 传输，不依赖外网或真实密钥。
 
 ## Data and State Model
@@ -214,9 +212,3 @@ lint（`.ci/oxlint-baseline.json`）与测试隔离（`.ci/test-isolation-baseli
   - 格式化失败提示运行 `bun run format`；CSS 违规由 stylelint 直接报错。
   - 测试隔离失败时打印规则号、文件路径、行号（或过期条目）与修复建议；确认属于已修债务再运行 `bun run check:test-isolation -- --fix`，新增违规改用 DI、`scopedEnv` 或独立进程，绝不扩大基线。
   - `lint:fix` 或 `check:test-isolation -- --fix` 检测到放大时拒绝写入，基线文件逐字节保持不变。
-
-## Key Decisions
-
-| Decision                                | Summary & Rationale                                                                                                                                                  | Proposal                                                                                              |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 静态隔离防线、三包共享基座与夜间 CI 加固 | 上线 `TISO010` 拦截源码字面匹配假测试并设一次性 `--seed-rule` 守住 `--fix` 只缩不扩；不迁移至 Oxlint 以免丢失上游包一半测试覆盖；三包统一复用共享 `home-preload` 并脱敏环境变量日志；补齐全仓非 E2E 与 E2E 夜间 CI 覆盖并前置常规单测。 | [2026-11-26-test-quality-and-ci-hardening](./proposals/implemented/testing/2026-11-26-test-quality-and-ci-hardening.md) |
