@@ -119,7 +119,7 @@ Widen verification to the risk boundary instead of running the whole suite after
 These rules apply repository-wide. `bun run check:test-isolation` checks statically detectable violations;
 behavioral tests and implementation review verify the remaining obligations.
 The reasoning, the three isolation models, and the full rule-to-gate map live in
-[docs/DESIGN-testing-isolation.md](docs/DESIGN-testing-isolation.md).
+[docs/DESIGN-quality-gates.md](docs/DESIGN-quality-gates.md).
 
 - Keep scratch files out of the repository tree. A test that needs a throwaway file or directory writes it to
   `.wopal-space/.tmp/` or the owning package's scoped temp fixture and removes it in a `finally` block; never call

@@ -1,7 +1,7 @@
 # Ellamaka
 
 > **Status**: Active
-> **Updated**: 2026-11-28
+> **Updated**: 2026-11-29
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 
@@ -81,8 +81,7 @@ ellamaka 继承上游 OpenCode 全部 agent runtime、TUI/Web、session、tool�
 | WopalSpace 应用域                    | private `@wopal/wopalspace` 的 Setup、Ontology、Space application 能力、API 与领域逻辑                                                                       | [WopalSpace Application Domain](./DESIGN-wopalspace.md)                                           |
 | Ontology 同步                        | source-chain 状态、同步事务、reconciliation 与正式 Git 历史契约                                                                                              | [Ontology Sync](./DESIGN-wopalspace-ontology-sync.md)                                             |
 | 认证安全基线                         | 默认监听 loopback、密码认证边界与 DSH browser-auth 双信任域守卫                                                                                              | [Business Rules and Failure Boundaries](#business-rules-and-failure-boundaries)                   |
-| 静态质量门禁                         | lint、格式化与 CSS 的检查范围、停检取舍、基线契约与门禁入口                                                                                                  | [Static Quality Gates](./DESIGN-quality-gates.md)                                                 |
-| 测试隔离门禁                         | 进程隔离模型、包级 Home 基座契约、TISO 门禁规则与收缩基线语义                                                                                                | [Test Isolation](./DESIGN-testing-isolation.md)                                                   |
+| 质量门禁                             | lint、格式化、CSS 检查、测试隔离与包级 Home 基座、债务基线、提交钩子与夜间 CI 测试覆盖                                                                       | [Quality Gates](./DESIGN-quality-gates.md)                                                        |
 
 定制逻辑以独立模块承载：新文件优先，上游文件只保留最小 import 与调用注入点。
 
@@ -112,8 +111,7 @@ ellamaka 继承上游 OpenCode 全部 agent runtime、TUI/Web、session、tool�
 | Instruction Loading           | 会话基线规范、目录级 `AGENTS.md` 挂载、修改前拦截与压缩后恢复                 | `packages/opencode/src/session/instruction.ts`, `packages/opencode/src/session/tools.ts`, `packages/opencode/src/session/prompt.ts`                                                                                          | [DESIGN-instruction-loading.md](./DESIGN-instruction-loading.md)           |
 | Logging Architecture          | 角色分域日志路由、保留修剪、`TRACE` 类别注册与脱敏边界                        | `packages/ellamaka-core/src/util/log.ts`, `packages/ellamaka-core/src/effect/logger.ts`, `packages/ellamaka-cordis/src/log-bridge.ts`, `packages/opencode/src/cli/log-level.ts`                                              | [DESIGN-logging.md](./DESIGN-logging.md)                                   |
 | Onboarding & Setup            | `/onboarding` 初始化流程、`wopal setup` 启动器与 Home 绑定生命周期            | `packages/wopalspace/src/setup/`, `packages/ellamaka-app/src/pages/onboarding/`                                                                                                                                              | [DESIGN-onboarding.md](./DESIGN-onboarding.md)                             |
-| Static Quality Gates          | `oxlint` 收缩基线、Prettier 格式化范围与 CSS 检查门禁                         | `packages/opencode/script/lint-gate/`, `packages/opencode/script/format/`, `.oxlintrc.json`, `.prettierignore`, `.husky/pre-commit`, `.github/workflows/ci.yml` | [DESIGN-quality-gates.md](./DESIGN-quality-gates.md)                       |
-| Test Isolation Gates          | 进程隔离模型、包级 Home 基座契约、TISO 静态/运行时门禁与收缩基线              | `packages/opencode/script/test-isolation/`, `.ci/test-isolation-baseline.json`, `packages/opencode/test/preload.ts`, `packages/opencode/test/lib/temp-root.ts`, `packages/ellamaka-app/script/check-test-order-isolation.ts` | [DESIGN-testing-isolation.md](./DESIGN-testing-isolation.md)               |
+| Quality Gates                 | lint、格式化、CSS 门禁、测试隔离基座与 TISO 规则、收缩基线、提交钩子与夜间 CI 覆盖 | `packages/opencode/script/lint-gate/`, `packages/opencode/script/format/`, `packages/opencode/script/test-isolation/`, `packages/ellamaka-core/test/lib/`, `packages/ellamaka-app/script/check-test-order-isolation.ts`, `.oxlintrc.json`, `.prettierignore`, `.ci/oxlint-baseline.json`, `.ci/test-isolation-baseline.json`, `.husky/pre-commit`, `.github/workflows/ci.yml`, `packages/opencode/script/ci-local.sh` | [DESIGN-quality-gates.md](./DESIGN-quality-gates.md)                       |
 | WopalSpace Application Domain | private `@wopal/wopalspace` 的 Setup、Ontology 与 Space 业务实现              | `packages/wopalspace/src/`                                                                                                                                                                                                   | [DESIGN-wopalspace.md](./DESIGN-wopalspace.md)                             |
 | Ontology Synchronization      | Ontology source-chain 状态模型、同步事务与 history reconciliation             | `packages/wopalspace/src/ontology/sync.ts`                                                                                                                                                                                   | [DESIGN-wopalspace-ontology-sync.md](./DESIGN-wopalspace-ontology-sync.md) |
 | Workbench UI & App BFF        | Official Workbench 工作台、Chat 时间线、PTY 宽限重连与 App BFF                | `packages/ellamaka-app/src/pages/workbench/`, `packages/ellamaka-app/src/pages/session/`, `packages/opencode/src/server/routes/instance/httpapi/groups/workbench.ts`                                                         | [DESIGN-workbench.md](./DESIGN-workbench.md)                               |
@@ -429,7 +427,7 @@ Provider/Model 可用目录和模型调用由 `packages/opencode/src/provider` �
 投影这一运行时事实，不拥有独立的 Provider/Model 目录状态。
 
 测试约束：任何测试都不得读写真实 `$WOPAL_HOME` 下的凭证文件；凭证相关的测试使用临时 Home 与注入的
-credential service。测试隔离的完整规则见 [Test Isolation](./DESIGN-testing-isolation.md)。
+credential service。测试隔离的完整规则见 [Quality Gates](./DESIGN-quality-gates.md)。
 
 ### 环境变量来源
 
@@ -712,5 +710,3 @@ Workbench 的界面、视图模型、目录架构、能力适配规则以及与 
 | --------------------------------------------------------------------------------------- | --------------------------------------------- |
 | `../../../docs/products/wopal-space/proposals/plan-orchestration-scheduler-proposal.md` | Phase 4 Plan 编排与调度方向提案（非正式设计） |
 | `../../../projects/wopal-cli/docs/DESIGN.md`                                            | wopal-cli 如何消费 ellamaka release           |
-| `packages/opencode/AGENTS.md`                                                           | engine package 内部规则                       |
-| `packages/ellamaka-app/AGENTS.md`                                                       | ellamaka 官方 web UI 包级开发规则             |

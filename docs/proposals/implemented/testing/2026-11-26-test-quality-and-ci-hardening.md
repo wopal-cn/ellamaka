@@ -19,8 +19,7 @@ Status: implemented
 
 ## Design Basis
 
-- [DESIGN — Test Isolation](../../../DESIGN-testing-isolation.md)：进程隔离模型、包级 Home 基座、`TISO001`–`TISO010` / `TISO101`–`TISO102` 门禁语义、收缩基线与文件级 CI 覆盖门禁的现时契约。
-- [DESIGN — Static Quality Gates](../../../DESIGN-quality-gates.md)：`.husky/pre-commit` 四项并行检查与 CI/本地副本双处同步的现时契约。
+- [DESIGN — Quality Gates](../../../DESIGN-quality-gates.md)：静态代码检查、测试隔离模型、包级 Home 基座、`TISO001`–`TISO010` / `TISO101`–`TISO102` 门禁、收缩基线、`.husky/pre-commit` 与夜间 CI 覆盖的现时契约。
 - [DESIGN — Distribution](../../../DESIGN-distribution.md)：CI 保持仅 nightly + manual 触发的产品成本约束（未改变）。
 - [AGENTS.md](../../../../AGENTS.md)：仓库级测试隔离守则与按变更风险分档验证阶梯。
 

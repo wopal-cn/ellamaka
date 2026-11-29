@@ -64,7 +64,6 @@ TUI 插件走同一契约的另一条装载链：TUI 配置链与 Server 使用�
 
 ## Reference Documents
 
-| Document                                  | Purpose                                            |
-| ----------------------------------------- | -------------------------------------------------- |
-| `references/ellamaka-config-mechanism.md` | 引擎配置加载与合并的现状机制（代码级参考）         |
-| `./DESIGN-ellamaka-sdk.md`                | Runtime API 的 schema、OpenAPI 与远程 SDK 生成纪律 |
+| Document                                  | Purpose                                    |
+| ----------------------------------------- | ------------------------------------------ |
+| `references/ellamaka-config-mechanism.md` | 引擎配置加载与合并的现状机制（代码级参考） |

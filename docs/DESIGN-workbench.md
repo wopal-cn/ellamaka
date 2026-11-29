@@ -921,9 +921,3 @@ Statusbar 实现集中于 `status-bar.tsx`、`status-bar-segments.ts` 与 `statu
 Workbench 从宿主健康和共享管理服务判断可用性。服务端版本与 DSH 状态反映实际宿主；空间列表、目录准备和配置消费通过同源 SDK/服务完成，不检查 Wopal CLI 的安装或版本。
 
 诊断中心显示真实的服务、DSH 或空间准备错误，并提供对应 setup 操作；没有自动安装/更新 Wopal CLI 的核心修复弹窗。用户显式使用的可选外部工具诊断由该工具入口承接，不阻断 Session、PTY、空间或向导。
-
-## Reference Documents
-
-| Document                             | Purpose                                   |
-| ------------------------------------ | ----------------------------------------- |
-| `../packages/ellamaka-app/AGENTS.md` | Workbench 前端开发、effect 竞态与样式规则 |
