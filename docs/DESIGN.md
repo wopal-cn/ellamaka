@@ -85,15 +85,6 @@ ellamaka 继承上游 OpenCode 全部 agent runtime、TUI/Web、session、tool�
 
 定制逻辑以独立模块承载：新文件优先，上游文件只保留最小 import 与调用注入点。
 
-## Key Decisions
-
-| Decision                       | Summary & Rationale                                                                                                   | Proposal |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | -------- |
-| Domain Dependency Direction    | 固定为 `WopalSpace → Ellamaka`，底层 Runtime 不反向依赖 WopalSpace 或 App BFF，保证引擎可独立运行与测试               | N/A      |
-| Single Public Service SDK      | 对外只发布 `@wopal/ellamaka-sdk`（同时承载 Runtime 与 WopalSpace public contract），官方 App 专用投影留在私有 App BFF | N/A      |
-| DSH Dual-Container Separation  | 将完整交互的 `web` profile 与无会话工具执行 `ellamaka-tools` 分离到独立容器，避免检查点插件污染主会话                 | N/A      |
-| Discovery vs Runtime Filtering | 能力发现端点（`/skill`、`/rule`、`/tool`）返回全量元数据而不经权限过滤，与会话执行权限严格分层                        | N/A      |
-
 ## Module Architecture
 
 本节索引全部子模块设计及其代码归属前缀（`Source Carrier`），供跨模块排障与文档同步校验使用。
