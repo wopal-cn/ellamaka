@@ -177,8 +177,9 @@ bun run --cwd packages/ellamaka-app check:test-order-isolation  # ellamaka-app �
 
 ## Reference Documents
 
-| Document                                          | Purpose                                                 |
-| ------------------------------------------------- | ------------------------------------------------------- |
-| [Static Quality Gates](./DESIGN-quality-gates.md) | 静态 lint、Prettier 与 CSS 门禁的同形四元组基线实现参考 |
-| [Distribution](./DESIGN-distribution.md)          | CI 触发策略与发布流水线约束来源                         |
-| [AGENTS.md](../AGENTS.md)                         | 全仓日常测试隔离命令与 Agent 操作守则                   |
+| Document                                                                                                                      | Purpose                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [Static Quality Gates](./DESIGN-quality-gates.md)                                                                             | 静态 lint、Prettier 与 CSS 门禁的同形四元组基线实现参考                     |
+| [Distribution](./DESIGN-distribution.md)                                                                                      | CI 触发策略与发布流水线约束来源                                             |
+| [AGENTS.md](../AGENTS.md)                                                                                                     | 全仓日常测试隔离命令与 Agent 操作守则                                       |
+| [Test Quality, Gate Enforcement, and CI Coverage Hardening](./proposals/implemented/testing/2026-11-26-test-quality-and-ci-hardening.md) | `TISO010`、`--seed-rule`、三包 `home-preload` 与夜间 CI 覆盖加固的已实施决策 |
