@@ -37,6 +37,23 @@ describe("shouldSkipRestoreFocus", () => {
     other.remove()
   })
 
+  test("keeps an open reasoning-effort menu from losing focus", () => {
+    const editor = document.createElement("div")
+    editor.contentEditable = "true"
+    const trigger = document.createElement("button")
+    trigger.dataset.action = "prompt-model-variant"
+    trigger.setAttribute("aria-expanded", "true")
+    document.body.append(editor, trigger)
+
+    editor.focus()
+    expect(shouldSkipRestoreFocus(editor)).toBe(true)
+    trigger.dataset.action = "prompt-sandbox"
+    expect(shouldSkipRestoreFocus(editor)).toBe(true)
+
+    editor.remove()
+    trigger.remove()
+  })
+
   test("does not skip when the prompt editor itself owns focus", () => {
     const editor = document.createElement("div")
     editor.contentEditable = "true"

@@ -171,6 +171,17 @@ export type SnapshotFileDiff = {
   status?: "added" | "deleted" | "modified"
 }
 
+export type SessionSettings = {
+  model?: {
+    providerID: string
+    modelID: string
+  }
+  variants?: {
+    [key: string]: string
+  }
+  sandboxMode?: "read-only" | "workspace-write" | "full-access"
+}
+
 export type PermissionAction = "allow" | "deny" | "ask"
 
 export type PermissionRule = {
@@ -219,6 +230,7 @@ export type Session = {
   metadata?: {
     [key: string]: unknown
   }
+  settings?: SessionSettings
   time: {
     created: number
     updated: number
@@ -836,6 +848,19 @@ export type Prompt = {
   files?: Array<PromptFileAttachment>
   agents?: Array<PromptAgentAttachment>
   references?: Array<PromptReferenceAttachment>
+}
+
+export type SessionSettingsPatch = {
+  model?: {
+    providerID: string
+    modelID: string
+  }
+  variants?: {
+    [key: string]: string
+  }
+  sandboxMode?: "read-only" | "workspace-write" | "full-access"
+  resetModel?: boolean
+  fillMissing?: boolean
 }
 
 export type GlobalEvent = {
@@ -1556,6 +1581,7 @@ export type GlobalSession = {
   metadata?: {
     [key: string]: unknown
   }
+  settings?: SessionSettings
   time: {
     created: number
     updated: number
@@ -2141,6 +2167,7 @@ export type SyncEventSessionUpdated = {
       metadata?: {
         [key: string]: unknown
       } | null
+      settings?: SessionSettingsPatch | null
       time?: {
         created?: number | null
         updated?: number | null
@@ -7933,6 +7960,7 @@ export type SessionCreateData = {
     metadata?: {
       [key: string]: unknown
     }
+    settings?: SessionSettings
     permission?: PermissionRuleset
     workspaceID?: string
   }
@@ -8066,6 +8094,7 @@ export type SessionUpdateData = {
     metadata?: {
       [key: string]: unknown
     }
+    settings?: SessionSettingsPatch
     permission?: PermissionRuleset
     time?: {
       archived?: number

@@ -678,6 +678,46 @@ describe("session HttpApi", () => {
   )
 
   it.instance(
+    "persists explicit chat settings and merges independent updates",
+    () =>
+      Effect.gen(function* () {
+        const test = yield* TestInstance
+        const headers = { "x-opencode-directory": test.directory, "content-type": "application/json" }
+        const model = { providerID: "test", modelID: "one" }
+        const first = yield* requestJson<Session.Info>(SessionPaths.create, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ settings: { model, sandboxMode: "read-only" } }),
+        })
+        const second = yield* createSession()
+        expect(first).toMatchObject({ settings: { model, sandboxMode: "read-only" } })
+        expect(second).not.toHaveProperty("settings", expect.anything())
+        const endpoint = pathFor(SessionPaths.update, { sessionID: first.id })
+        const update = (body: object) =>
+          requestJson<Session.Info>(endpoint, { method: "PATCH", headers, body: JSON.stringify(body) })
+        const firstKey = JSON.stringify(["test", "one"])
+        const secondKey = JSON.stringify(["test", "two"])
+
+        yield* Effect.all(
+          [
+            update({ settings: { variants: { [firstKey]: "default" } } }),
+            update({ settings: { variants: { [secondKey]: "high" } } }),
+          ],
+          { concurrency: "unbounded" },
+        )
+        const saved = yield* update({
+          settings: { sandboxMode: "full-access", variants: { [firstKey]: "low" }, fillMissing: true },
+          metadata: { external: true },
+        })
+        expect(saved).toMatchObject({
+          metadata: { external: true },
+          settings: { model, sandboxMode: "read-only", variants: { [firstKey]: "default", [secondKey]: "high" } },
+        })
+      }),
+    { config: { formatter: false, lsp: false, share: "disabled" } },
+  )
+
+  it.instance(
     "validates archived timestamp values",
     () =>
       Effect.gen(function* () {

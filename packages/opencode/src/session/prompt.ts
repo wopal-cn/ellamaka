@@ -124,7 +124,7 @@ function isOrphanedInterruptedTool(part: MessageV2.ToolPart) {
 
 export interface Interface {
   readonly cancel: (sessionID: SessionID) => Effect.Effect<void>
-  readonly prompt: (input: PromptInput) => Effect.Effect<MessageV2.WithParts, Image.Error>
+  readonly prompt: (input: PromptInput, onAccepted?: Effect.Effect<void>) => Effect.Effect<MessageV2.WithParts, Image.Error>
   readonly loop: (input: LoopInput, ready?: Latch.Latch) => Effect.Effect<MessageV2.WithParts>
   readonly shell: (input: ShellInput) => Effect.Effect<MessageV2.WithParts, Session.BusyError>
   readonly command: (input: CommandInput) => Effect.Effect<MessageV2.WithParts, Image.Error>
@@ -1238,7 +1238,12 @@ export const layer = Layer.effect(
       })
 
       yield* sessions.updateMessage(info)
-      for (const part of parts) yield* sessions.updatePart(part)
+      // A client-supplied main text ID acts as the final persisted part. This
+      // lets a reconnecting client distinguish a complete message from one
+      // whose attachments are still being written.
+      const lastText = input.parts.findLast((part) => part.type === "text" && !part.synthetic && part.id)?.id
+      for (const part of parts) if (part.id !== lastText) yield* sessions.updatePart(part)
+      const finalPart = parts.find((part) => part.id === lastText)
       const nextPrompt = parts.reduce(
         (result, part) => {
           if (part.type === "text") {
@@ -1329,15 +1334,17 @@ export const layer = Layer.effect(
         }
       }
 
+      if (finalPart) yield* sessions.updatePart(finalPart)
       return { info, parts }
     }, Effect.scoped)
 
-    const prompt: (input: PromptInput) => Effect.Effect<MessageV2.WithParts, Image.Error> = Effect.fn(
+    const prompt: Interface["prompt"] = Effect.fn(
       "SessionPrompt.prompt",
-    )(function* (input: PromptInput) {
+    )(function* (input: PromptInput, onAccepted?: Effect.Effect<void>) {
       const session = yield* sessions.get(input.sessionID).pipe(Effect.orDie)
       yield* revert.cleanup(session)
-      const message = yield* createUserMessage(input)
+      const message = yield* createUserMessage({ ...input, sandboxMode: input.sandboxMode ?? session.settings?.sandboxMode })
+      if (onAccepted) yield* onAccepted
       yield* sessions.touch(input.sessionID)
 
       const permissions: Permission.Rule[] = []
@@ -1548,7 +1555,7 @@ export const layer = Layer.effect(
               bypassAgentCheck,
               messages: msgs,
               promptOps,
-              sandboxMode: lastUser.sandboxMode,
+              sandboxMode: lastUser.sandboxMode ?? session.settings?.sandboxMode,
               instructionVisibility: () => visibleForBatch,
             }).pipe(
               Effect.provideService(Plugin.Service, plugin),

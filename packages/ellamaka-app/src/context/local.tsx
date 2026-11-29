@@ -1,10 +1,15 @@
 import { createSimpleContext } from "@wopal/ui/context"
+import { showToast } from "@wopal/ui/toast"
+import { createSessionSettingsWriter, sessionModelKey } from "@wopal/ellamaka-core/session-settings"
+import type { SessionSettings, SessionSettingsPatch } from "@wopal/ellamaka-sdk/v2"
 import { base64Encode } from "@wopal/ellamaka-core/util/encode"
 import { findLast } from "@wopal/ellamaka-core/util/array"
 import { useParams } from "@solidjs/router"
-import { batch, createEffect, createMemo } from "solid-js"
+import { batch, createEffect, createMemo, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { SandboxPreset } from "@/components/prompt-input/sandbox-control"
+import { useLanguage } from "@/context/language"
+import { isDraftSessionId } from "@/utils/draft-session"
 import { useModels } from "@/context/models"
 import { useProviders } from "@/hooks/use-providers"
 import { Persist, persisted } from "@/utils/persist"
@@ -37,7 +42,6 @@ const WORKSPACE_KEY = "__workspace__"
 const [handoff, setHandoff] = createStore<Record<string, State | undefined>>({})
 
 const handoffKey = (dir: string, id: string) => `${dir}\n${id}`
-const variantKey = (model: ModelKey) => JSON.stringify([model.providerID, model.modelID])
 
 const migrate = (value: unknown) => {
   if (!value || typeof value !== "object") return { session: {} }
@@ -62,7 +66,7 @@ const migrate = (value: unknown) => {
           variant !== undefined &&
           (state.modelSource === "selected" || variant !== (state.model.variant ?? null))
         ) {
-          state.variants = { [variantKey(state.model)]: variant ?? "default" }
+          state.variants = { [sessionModelKey(state.model)]: variant ?? "default" }
         }
         return [[id, state]]
       }),
@@ -87,6 +91,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const sync = useSync()
     const providers = useProviders()
     const models = useModels()
+    const language = useLanguage()
     const fixedSessionID = props.sessionID
 
     const id = createMemo(() => fixedSessionID ?? params.id ?? undefined)
@@ -104,7 +109,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     )
     // Existing choices were saved together by directory. Read them for old sessions
     // and write all new choices through the same session state as model selection.
-    const [previousSandbox, , , previousSandboxReady] = persisted(
+    const [previousSandbox, setPreviousSandbox, , previousSandboxReady] = persisted(
       Persist.workspace(sdk.directory, "sandbox-choice", ["sandbox-choice.v1"]),
       createStore<{ session: Record<string, SandboxPreset | undefined> }>({ session: {} }),
     )
@@ -143,6 +148,58 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       const session = id()
       if (!session) return store.draft
       return saved.session[session] ?? handoff[handoffKey(sdk.directory, session)]
+    })
+
+    const sessionID = () => {
+      const session = id()
+      if (session && !isDraftSessionId(session)) return session
+    }
+
+    const localSettings = (): SessionSettings | undefined => {
+      const state = scope()
+      const session = id()
+      const model = state?.modelSource === "selected" ? state.model : undefined
+      const variants = state?.variants ? { ...state.variants } : undefined
+      const sandboxMode = state?.sandboxMode ?? (session ? previousSandbox.session[session] : undefined)
+      if (model || variants || sandboxMode) return { model, variants, sandboxMode }
+    }
+
+    const settings = () => {
+      const session = sessionID()
+      if (!session) return localSettings()
+      return sync.session.get(session)?.settings ?? localSettings()
+    }
+
+    const writer = createSessionSettingsWriter<SessionSettingsPatch & { clearEscalation?: boolean }>(
+      async (sessionID, { clearEscalation, ...patch }) => {
+        if (clearEscalation) await sdk.client.permission.clearEscalation({ sessionID }, { throwOnError: true })
+        const { data } = await sdk.client.session.update({ sessionID, settings: patch }, { throwOnError: true })
+        if (!data?.settings) throw new Error("Session settings were not saved")
+        sync.set("session", (sessions) =>
+          sessions.map((session) => (session.id === sessionID ? { ...session, settings: data.settings } : session)),
+        )
+      },
+      (error) => showToast({ variant: "error", title: language.t("common.requestFailed"), description: String(error) }),
+    )
+
+    const migrated = new Set<string>()
+    createEffect(() => {
+      const session = sessionID()
+      if (!session || !ready() || migrated.has(session) || !sync.session.get(session)) return
+      migrated.add(session)
+      const previous = untrack(localSettings)
+      if (!previous) return
+      void writer.write(session, { ...previous, fillMissing: true }).then((ok) => {
+        if (!ok) return
+        setPreviousSandbox("session", session, undefined)
+        setSaved("session", session, {
+          agent: saved.session[session]?.agent,
+          model: undefined,
+          modelSource: undefined,
+          variants: undefined,
+          sandboxMode: undefined,
+        })
+      })
     })
 
     createEffect(() => {
@@ -212,10 +269,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
         batch(() => {
           setStore("current", item.name)
-          write({
-            agent: item.name,
-            ...(item.model ? { model: item.model, modelSource: "selected" } : {}),
-          })
+          write({ agent: item.name })
+          if (item.model) model.set(item.model)
         })
       },
       move(direction: 1 | -1) {
@@ -235,8 +290,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     }
 
     const current = () => {
+      const selected = settings()?.model
       const item = resolveSessionModel({
-        state: scope(),
+        state: selected ? { model: selected, modelSource: "selected" } : undefined,
         lastMessage: lastSessionModel(),
         agentDefault: agent.current()?.model,
         fallback: fallback(),
@@ -300,7 +356,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       },
       set(item: ModelKey | undefined, options?: { recent?: boolean }) {
         batch(() => {
-          write({ model: item, modelSource: "selected" })
+          const session = sessionID()
+          if (session) void writer.write(session, item ? { model: item } : { resetModel: true })
+          else write({ model: item, modelSource: "selected" })
           if (!item) return
           models.setVisibility(item, true)
           if (!options?.recent) return
@@ -318,12 +376,12 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           const model = currentModelKey()
           if (!model) return
 
-          const key = variantKey(model)
+          const key = sessionModelKey(model)
           const history = lastSessionModel()
           return resolveModelVariant({
             variants: this.list(),
-            selected: scope()?.variants?.[key],
-            history: history && variantKey(history) === key ? history.variant : undefined,
+            selected: settings()?.variants?.[key],
+            history: history && sessionModelKey(history) === key ? history.variant : undefined,
             configured: configured(),
           })
         },
@@ -335,7 +393,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         set(value: string | undefined) {
           const model = currentModelKey()
           if (!model) return
-          write({ variants: { ...scope()?.variants, [variantKey(model)]: value ?? "default" } })
+          const key = sessionModelKey(model)
+          const session = sessionID()
+          if (session) void writer.write(session, { variants: { [key]: value ?? "default" } })
+          else write({ variants: { ...scope()?.variants, [key]: value ?? "default" } })
         },
         cycle() {
           const variants = this.list()
@@ -352,20 +413,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       agent,
       sandbox: {
         current() {
-          const session = id()
-          return scope()?.sandboxMode ?? (session ? previousSandbox.session[session] : undefined)
+          return settings()?.sandboxMode
         },
-        set(sandboxMode: SandboxPreset) {
+        set(sandboxMode: SandboxPreset, clearEscalation: boolean) {
+          const session = sessionID()
+          if (session) return writer.write(session, { sandboxMode, clearEscalation })
           write({ sandboxMode })
+          return Promise.resolve(true)
         },
       },
       session: {
+        settings: localSettings,
+        pendingSettings: () => writer.wait(sessionID()),
         reset() {
           setStore("draft", undefined)
         },
         promote(dir: string, session: string) {
-          const next = clone(scope())
-          if (!next) return
+          const next = { agent: scope()?.agent }
+          if (!next.agent) return
 
           if (!fixedSessionID && dir === sdk.directory) {
             setSaved("session", session, next)
@@ -381,11 +446,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           if (!shouldSyncSessionModel(saved.session[session])) return
           if (handoff[handoffKey(sdk.directory, session)]) return
 
-          write({
-            agent: msg.agent,
-            model: msg.model,
-            modelSource: "message",
-          })
+          write({ agent: msg.agent })
         },
       },
     }

@@ -1,4 +1,5 @@
 import type { Message, Session } from "@wopal/ellamaka-sdk/v2/client"
+import type { SessionSettings } from "@wopal/ellamaka-sdk/v2"
 import { showToast } from "@wopal/ui/toast"
 import { base64Encode } from "@wopal/ellamaka-core/util/encode"
 import { Binary } from "@wopal/ellamaka-core/util/binary"
@@ -189,6 +190,8 @@ type PromptSubmitInput = {
   working: Accessor<boolean>
   /** Per-session sandbox mode reader for the composer's dock variant. */
   sandboxMode?: Accessor<SandboxPreset | undefined>
+  sessionSettings?: Accessor<SessionSettings | undefined>
+  pendingSettings?: () => Promise<boolean> | undefined
   editor: () => HTMLDivElement | undefined
   queueScroll: () => void
   promptLength: (prompt: Prompt) => number
@@ -307,6 +310,9 @@ export function createPromptSubmit(input: PromptSubmitInput) {
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault()
+    const targetSession = params.id
+    const pendingSettings = input.pendingSettings?.()
+    if (pendingSettings && (!(await pendingSettings) || params.id !== targetSession)) return
 
     const currentPrompt = prompt.current()
     const text = currentPrompt.map((part) => ("content" in part ? part.content : "")).join("")
@@ -322,6 +328,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     const currentAgent = local.agent.current()
     const variant = local.model.variant.current()
     const sandboxMode = input.sandboxMode?.()
+    const sessionSettings = input.sessionSettings?.()
     if (!currentModel || !currentAgent) {
       showToast({
         title: language.t("prompt.toast.modelAgentRequired.title"),
@@ -388,7 +395,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     let session = input.info()
     if (!session && isNewSession) {
       const created = await client.session
-        .create()
+        .create({ settings: sessionSettings })
         .then((x) => x.data ?? undefined)
         .catch((err) => {
           showToast({

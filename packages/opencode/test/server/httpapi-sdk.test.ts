@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from "bun:test"
+import { afterEach, beforeAll, describe, expect } from "bun:test"
 import { ConfigProvider, Deferred, Effect, Layer } from "effect"
 import type * as Scope from "effect/Scope"
 import { HttpRouter } from "effect/unstable/http"
@@ -21,6 +21,7 @@ import { Session as SessionNs } from "@/session/session"
 import { errorMessage } from "../../src/util/error"
 import { TestLLMServer } from "../lib/llm-server"
 import path from "path"
+import { pathToFileURL } from "url"
 import fs from "fs/promises"
 import { resetDatabase } from "../fixture/db"
 import { disposeAllInstances, TestInstance, tmpdirScoped } from "../fixture/fixture"
@@ -522,6 +523,14 @@ function seedMessage(directory: string, sessionID: string) {
   )
 }
 
+// Earlier test files in the same process can dispose the shared
+// HttpApiApp.webHandler() singleton without resetting it, leaving Server.Default()
+// bound to a closed layer scope.
+beforeAll(() => {
+  HttpApiApp.webHandler.reset()
+  Server.Default.reset()
+})
+
 afterEach(async () => {
   Flag.ELLAMAKA_SERVER_PASSWORD = original.ELLAMAKA_SERVER_PASSWORD
   Flag.ELLAMAKA_SERVER_USERNAME = original.ELLAMAKA_SERVER_USERNAME
@@ -906,7 +915,9 @@ describe("HttpApi SDK", () => {
   serverPathParity("matches generated SDK prompt no-reply routes", (serverPath) =>
     withStandardProject(serverPath, ({ sdk }) =>
       Effect.gen(function* () {
-        const session = yield* capture(() => sdk.session.create({ title: "prompt" }))
+        const session = yield* capture(() =>
+          sdk.session.create({ title: "prompt", settings: { sandboxMode: "read-only" } }),
+        )
         const sessionID = String(record(session.data).id)
         const prompt = yield* capture(() =>
           sdk.session.prompt({
@@ -916,15 +927,34 @@ describe("HttpApi SDK", () => {
             parts: [{ type: "text", text: "hello" }],
           }),
         )
+        const messageID = MessageID.ascending()
         const asyncPrompt = yield* capture(() =>
           sdk.session.promptAsync({
             sessionID,
+            messageID,
             agent: "build",
             noReply: true,
+            variant: "default",
             parts: [{ type: "text", text: "async hello" }],
           }),
         )
+        expect(asyncPrompt.status).toBe(204)
+        const accepted = yield* capture(() => sdk.session.message({ sessionID, messageID }))
+        expect(accepted.status).toBe(200)
+        expect(record(accepted.data).info).toMatchObject({ sandboxMode: "read-only", model: { variant: "default" } })
+        expect(record(accepted.data).parts).toMatchObject([{ type: "text", text: "async hello" }])
+
+        const rejected = yield* capture(() =>
+          sdk.session.promptAsync({
+            sessionID,
+            agent: "missing-fixture-agent",
+            noReply: true,
+            parts: [{ type: "text", text: "rejected async prompt" }],
+          }),
+        )
+        expect(rejected.status).toBe(400)
         const messages = yield* capture(() => sdk.session.messages({ sessionID }))
+        expect(array(messages.data)).toHaveLength(2)
 
         return {
           statuses: statuses({ session, prompt, asyncPrompt, messages }),
@@ -936,6 +966,60 @@ describe("HttpApi SDK", () => {
             .filter((text): text is string => typeof text === "string")
             .sort(),
         }
+      }),
+    ),
+  )
+
+  serverPathParity("deduplicates async retries after a transformed attachment", (serverPath) =>
+    withStandardProject(serverPath, ({ sdk, directory }) =>
+      Effect.gen(function* () {
+        const session = yield* capture(() => sdk.session.create({ title: "retry attachment" }))
+        const sessionID = String(record(session.data).id)
+        const messageID = MessageID.ascending()
+        const textID = PartID.ascending()
+        const fileID = PartID.ascending()
+        const input = {
+          sessionID,
+          messageID,
+          agent: "build",
+          noReply: true,
+          parts: [
+            { id: textID, type: "text" as const, text: "Read this file" },
+            {
+              id: fileID,
+              type: "file" as const,
+              mime: "text/plain",
+              filename: "missing.txt",
+              url: pathToFileURL(path.join(directory, "missing.txt")).href,
+            },
+          ],
+        }
+        const responses = yield* call(() =>
+          Promise.all([sdk.session.promptAsync(input), sdk.session.promptAsync(input)]),
+        )
+        expect(responses.map((result) => result.response.status)).toEqual([204, 204])
+        const message = yield* capture(() => sdk.session.message({ sessionID, messageID }))
+        const parts = array(record(message.data).parts).map(record)
+        expect(parts.some((part) => part.id === textID)).toBe(true)
+        expect(parts.some((part) => part.id === fileID)).toBe(false)
+        expect(parts.some((part) => typeof part.text === "string" && part.text.includes("failed"))).toBe(true)
+
+        const retry = yield* capture(() =>
+          sdk.session.promptAsync({
+            ...input,
+            parts: [{ id: textID, type: "text", text: "Must not overwrite the accepted message" }],
+          }),
+        )
+        expect(retry.status).toBe(204)
+        const after = yield* capture(() => sdk.session.message({ sessionID, messageID }))
+        expect(
+          array(record(after.data).parts)
+            .map(record)
+            .some((part) => part.text === "Read this file"),
+        ).toBe(true)
+        const all = yield* capture(() => sdk.session.messages({ sessionID }))
+        expect(array(all.data)).toHaveLength(1)
+        return { count: array(all.data).length }
       }),
     ),
   )

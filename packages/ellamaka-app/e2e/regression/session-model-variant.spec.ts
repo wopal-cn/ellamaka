@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import type { SessionSettings, SessionSettingsPatch } from "@wopal/ellamaka-sdk/v2"
 import { mockOpenCodeServer } from "../utils/mock-server"
 
 test.use({ actionTimeout: 10_000 })
@@ -82,8 +83,54 @@ async function setup(page: Page, extraSessions: typeof sessions = [], configure?
     },
     { space, sessions },
   )
+  const settings = new Map<string, SessionSettings>()
+  await page.route(
+    (url) => /^\/session\/ses_[^/]+$/.test(url.pathname),
+    (route) => {
+      const request = route.request()
+      const id = new URL(request.url()).pathname.split("/").at(-1)!
+      const found = [...sessions, ...extraSessions].find((session) => session.id === id)
+      if (!found) return route.fallback()
+      if (request.method() === "PATCH") {
+        const patch = (request.postDataJSON() as { settings: SessionSettingsPatch }).settings
+        const previous = settings.get(id)
+        settings.set(id, {
+          model:
+            patch.fillMissing && previous?.model
+              ? previous.model
+              : patch.resetModel
+                ? undefined
+                : (patch.model ?? previous?.model),
+          sandboxMode: patch.fillMissing
+            ? (previous?.sandboxMode ?? patch.sandboxMode)
+            : (patch.sandboxMode ?? previous?.sandboxMode),
+          variants: patch.fillMissing
+            ? { ...patch.variants, ...previous?.variants }
+            : { ...previous?.variants, ...patch.variants },
+        })
+      }
+      return route.fulfill({ json: { ...found, settings: settings.get(id) } })
+    },
+  )
+  await page.route(
+    (url) => url.pathname === "/session",
+    (route) => {
+      const request = route.request()
+      if (request.method() === "GET") {
+        return route.fulfill({
+          json: [...sessions, ...extraSessions].map((session) => ({ ...session, settings: settings.get(session.id) })),
+        })
+      }
+      if (request.method() !== "POST" || !extraSessions.length) return route.fallback()
+      const created = extraSessions[0]
+      const values = (request.postDataJSON() as { settings?: SessionSettings } | null)?.settings
+      if (values) settings.set(created.id, values)
+      return route.fulfill({ json: { ...created, settings: values } })
+    },
+  )
   await configure?.()
   await page.goto("/workbench")
+  return settings
 }
 
 const variantControl = (panel: Locator) => panel.locator('[data-action="prompt-model-variant"]')
@@ -93,7 +140,9 @@ async function chooseVariant(page: Page, panel: Locator, name: string) {
   const editor = panel.locator('[contenteditable="true"]')
   await editor.click()
   await expect(editor).toBeFocused()
-  await variantControl(panel).click()
+  const trigger = variantControl(panel)
+  await trigger.click()
+  await expect(trigger).toHaveAttribute("aria-expanded", "true")
   await page.getByRole("option", { name, exact: true }).press("Enter")
   await expect(variantControl(panel)).toHaveText(name)
 }
@@ -174,13 +223,6 @@ test("model selection stays in its chat and each model keeps its own effort", as
 test("carries draft choices to the created chat independently of its message history", async ({ page }) => {
   const created = { ...sessions[0], id: "ses_created", title: "Created from draft" }
   await setup(page, [created])
-  await page.route(
-    (url) => url.pathname === "/session",
-    (route) => {
-      if (route.request().method() !== "POST") return route.fallback()
-      return route.fulfill({ status: 200, json: created })
-    },
-  )
   await page.route("**/session/ses_created/prompt_async*", (route) => route.fulfill({ status: 204 }))
 
   const a = page.locator('[data-panel-id="panel-0"]')
@@ -224,24 +266,62 @@ async function mockSandbox(page: Page) {
 const sandbox = (panel: Locator) => panel.locator("[data-sandbox-preset]")
 
 async function chooseReadOnly(page: Page, panel: Locator) {
+  const editor = panel.locator('[contenteditable="true"]')
+  await editor.click()
+  await expect(editor).toBeFocused()
   const trigger = panel.locator('[data-action="prompt-sandbox"]')
-  await trigger.press("ArrowDown")
+  await trigger.click()
   await expect(trigger).toHaveAttribute("aria-expanded", "true")
   await page.getByRole("option", { name: "Read Only", exact: true }).press("Enter")
   await expect(sandbox(panel)).toHaveAttribute("data-sandbox-preset", "read-only")
 }
 
+test("migrates the legacy sandbox choice once", async ({ page }) => {
+  let patches = 0
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && new URL(request.url()).pathname === `/session/${sessions[0].id}`) patches++
+  })
+  const settings = await setup(page, [], async () => {
+    await mockSandbox(page)
+    await page.addInitScript((sessionID) => {
+      if (localStorage.getItem("legacy-sandbox-seeded")) return
+      localStorage.setItem("legacy-sandbox-seeded", "yes")
+      localStorage.setItem("sandbox-choice.v1", JSON.stringify({ session: { [sessionID]: "read-only" } }))
+    }, sessions[0].id)
+  })
+  await expect.poll(() => settings.get(sessions[0].id)?.sandboxMode).toBe("read-only")
+  await expect.poll(() => patches).toBe(1)
+  await page.reload()
+  await expect(sandbox(page.locator('[data-panel-id="panel-0"]'))).toHaveAttribute("data-sandbox-preset", "read-only")
+  await expect.poll(() => patches).toBe(1)
+})
+
+test("Chat reopens with the settings saved on the server", async ({ page }) => {
+  const settings = await setup(page)
+  await page.route(
+    (url) => url.pathname.endsWith("/prompt_async"),
+    (route) => route.fulfill({ status: 204 }),
+  )
+  const a = page.locator('[data-panel-id="panel-0"]')
+  await expect(a.locator('[data-slot="chat-user-text"]')).toHaveText("Earlier prompt")
+  await chooseModel(page, a, alternate.modelID)
+  await chooseVariant(page, a, "xhigh")
+  expect(settings.get(sessions[0].id)).toMatchObject({
+    model: alternate,
+    variants: { [JSON.stringify(["test", "other"])]: "xhigh" },
+  })
+  expect(settings.get(sessions[1].id)).toBeUndefined()
+  await page.reload()
+  await expect(modelControl(a)).toHaveText("Other model")
+  await expect(variantControl(a)).toHaveText("xhigh")
+  await expect(modelControl(page.locator('[data-panel-id="panel-1"]'))).toHaveText("Neon")
+  expect(await send(page, a, "Chat saved this")).toMatchObject({ model: alternate, variant: "xhigh" })
+})
+
 test("carries the draft sandbox choice into the first request and remembers it after reopening", async ({ page }) => {
   await page.setViewportSize({ width: 1680, height: 900 })
   const created = { ...sessions[0], id: "ses_created", title: "Created from draft" }
   await setup(page, [created], () => mockSandbox(page))
-  await page.route(
-    (url) => url.pathname === "/session",
-    (route) => {
-      if (route.request().method() !== "POST") return route.fallback()
-      return route.fulfill({ status: 200, json: created })
-    },
-  )
   await page.route(
     (url) => url.pathname.endsWith("/prompt_async"),
     (route) => route.fulfill({ status: 204 }),
@@ -275,7 +355,7 @@ test("separate chats in the same directory retain their sandbox choices after re
     (route) => route.fulfill({ status: 204 }),
   )
   await page.route(
-    (url) => url.pathname.endsWith("/clear_escalation"),
+    (url) => url.pathname.endsWith("/permissions/escalation"),
     (route) => route.fulfill({ json: true }),
   )
   const a = page.locator('[data-panel-id="panel-0"]')

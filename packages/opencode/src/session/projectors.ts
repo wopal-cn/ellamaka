@@ -110,9 +110,19 @@ export default [
 
   SyncEvent.project(Session.Event.Updated, (db, data) => {
     const info = data.info
+    const changes = toPartialRow(info as Session.Patch)
+    if (info.settings) {
+      const patch = info.settings
+      const saved = db.select({ settings: SessionTable.settings }).from(SessionTable)
+        .where(eq(SessionTable.id, data.sessionID)).get()?.settings
+      const model = patch.fillMissing && saved?.model ? saved.model : patch.resetModel ? undefined : patch.model ?? saved?.model
+      const sandboxMode = patch.fillMissing ? saved?.sandboxMode ?? patch.sandboxMode : patch.sandboxMode ?? saved?.sandboxMode
+      const variants = patch.fillMissing ? { ...patch.variants, ...saved?.variants } : { ...saved?.variants, ...patch.variants }
+      changes.settings = { model, sandboxMode, variants }
+    }
     const row = db
       .update(SessionTable)
-      .set({ time_updated: sql`${SessionTable.time_updated}`, ...toPartialRow(info as Session.Patch) })
+      .set({ time_updated: sql`${SessionTable.time_updated}`, ...changes })
       .where(eq(SessionTable.id, data.sessionID))
       .returning()
       .get()

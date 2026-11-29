@@ -101,6 +101,7 @@ export function fromRow(row: SessionRow): Info {
     },
     share,
     metadata: row.metadata ?? undefined,
+    settings: row.settings ?? undefined,
     revert,
     permission: row.permission ? [...row.permission] : undefined,
     time: {
@@ -133,6 +134,7 @@ export function toRow(info: Info) {
     // round-tripping so imported/legacy rows do not lose data.
     summary_diffs: info.summary?.diffs,
     metadata: info.metadata,
+    settings: info.settings,
     cost: info.cost ?? 0,
     tokens_input: (info.tokens ?? EmptyTokens).input,
     tokens_output: (info.tokens ?? EmptyTokens).output,
@@ -222,6 +224,17 @@ const Model = Schema.Struct({
 })
 
 export const Metadata = Schema.Record(Schema.String, Schema.Any)
+export const SettingsModel = Schema.Struct({ providerID: Schema.String, modelID: Schema.String })
+export const Settings = Schema.Struct({
+  model: Schema.optional(SettingsModel),
+  variants: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  sandboxMode: Schema.optional(Schema.Literals(["read-only", "workspace-write", "full-access"])),
+}).annotate({ identifier: "SessionSettings" })
+export const SettingsPatch = Schema.Struct({
+  ...Settings.fields,
+  resetModel: Schema.optional(Schema.Boolean),
+  fillMissing: Schema.optional(Schema.Boolean),
+}).annotate({ identifier: "SessionSettingsPatch" })
 
 export const Info = Schema.Struct({
   id: SessionID,
@@ -240,6 +253,7 @@ export const Info = Schema.Struct({
   model: optionalOmitUndefined(Model),
   version: Schema.String,
   metadata: optionalOmitUndefined(Metadata),
+  settings: optionalOmitUndefined(Settings),
   time: Time,
   permission: optionalOmitUndefined(Permission.Ruleset),
   revert: optionalOmitUndefined(Revert),
@@ -266,6 +280,7 @@ export const CreateInput = Schema.optional(
     agent: Schema.optional(Schema.String),
     model: Schema.optional(Model),
     metadata: Schema.optional(Metadata),
+    settings: Schema.optional(Settings),
     permission: Schema.optional(Permission.Ruleset),
     workspaceID: Schema.optional(WorkspaceID),
   }),
@@ -345,6 +360,7 @@ const UpdatedInfo = Schema.Struct({
   model: Schema.optional(Schema.NullOr(Model)),
   version: Schema.optional(Schema.NullOr(Schema.String)),
   metadata: Schema.optional(Schema.NullOr(Metadata)),
+  settings: Schema.optional(SettingsPatch),
   time: Schema.optional(UpdatedTime),
   permission: Schema.optional(Schema.NullOr(Permission.Ruleset)),
   revert: Schema.optional(Schema.NullOr(Revert)),
@@ -474,6 +490,7 @@ export interface Interface {
     agent?: string
     model?: Schema.Schema.Type<typeof Model>
     metadata?: typeof Metadata.Type
+    settings?: typeof Settings.Type
     permission?: Permission.Ruleset
     workspaceID?: WorkspaceID
   }) => Effect.Effect<Info>
@@ -483,6 +500,7 @@ export interface Interface {
   readonly setTitle: (input: { sessionID: SessionID; title: string }) => Effect.Effect<void>
   readonly setArchived: (input: { sessionID: SessionID; time?: number }) => Effect.Effect<void>
   readonly setMetadata: (input: typeof SetMetadataInput.Type) => Effect.Effect<void>
+  readonly setSettings: (sessionID: SessionID, settings: typeof SettingsPatch.Type) => Effect.Effect<void>
   readonly setPermission: (input: { sessionID: SessionID; permission: Permission.Ruleset }) => Effect.Effect<void>
   readonly setRevert: (input: {
     sessionID: SessionID
@@ -548,6 +566,7 @@ export const layer: Layer.Layer<
       directory: string
       path?: string
       metadata?: typeof Metadata.Type
+      settings?: typeof Settings.Type
       permission?: Permission.Ruleset
     }) {
       const ctx = yield* InstanceState.context
@@ -564,6 +583,7 @@ export const layer: Layer.Layer<
         agent: input.agent,
         model: input.model,
         metadata: input.metadata,
+        settings: input.settings,
         permission: input.permission ? [...input.permission] : undefined,
         cost: 0,
         tokens: EmptyTokens,
@@ -684,6 +704,7 @@ export const layer: Layer.Layer<
       agent?: string
       model?: Schema.Schema.Type<typeof Model>
       metadata?: typeof Metadata.Type
+      settings?: typeof Settings.Type
       permission?: Permission.Ruleset
       workspaceID?: WorkspaceID
     }) {
@@ -697,6 +718,7 @@ export const layer: Layer.Layer<
         agent: input?.agent,
         model: input?.model,
         metadata: input?.metadata,
+        settings: input?.settings,
         permission: input?.permission,
         workspaceID: input?.workspaceID ?? workspace,
       })
@@ -713,6 +735,7 @@ export const layer: Layer.Layer<
         workspaceID: original.workspaceID,
         title,
         metadata: structuredClone(original.metadata),
+        settings: structuredClone(original.settings),
       })
       const msgs = yield* messages({ sessionID: input.sessionID })
       const idMap = new Map<string, MessageID>()
@@ -770,6 +793,8 @@ export const layer: Layer.Layer<
     const setMetadata = Effect.fn("Session.setMetadata")(function* (input: typeof SetMetadataInput.Type) {
       yield* patch(input.sessionID, { metadata: input.metadata, time: { updated: Date.now() } })
     })
+
+    const setSettings: Interface["setSettings"] = (sessionID, settings) => patch(sessionID, { settings })
 
     const setPermission = Effect.fn("Session.setPermission")(function* (input: {
       sessionID: SessionID
@@ -878,6 +903,7 @@ export const layer: Layer.Layer<
       setTitle,
       setArchived,
       setMetadata,
+      setSettings,
       setPermission,
       setRevert,
       clearRevert,

@@ -1,7 +1,7 @@
 # Ellamaka SDK — Unified Public API and Client Transport
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-11-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -113,6 +113,12 @@ Official App BFF 使用独立的私有 schema/HttpApi composition，并可为 `e
 | wopalSpace.space                       | private `@wopal/wopalspace` | Space lifecycle、registry、query、selection |
 
 Product 安装/更新不进入 WopalSpace API；继续由 Wopal CLI 拥有。Evolution 全部在 Wopal CLI 本机执行，不消费 SDK 的 Ontology/Space operations，也不增加 Evolution 提交或恢复 API。
+
+### Session Settings and Message Acceptance
+
+Runtime 随会话保存选中的模型、该会话中各模型的思考档位和沙箱模式。调用方可以随创建请求提供设置，也可以按字段更新已有会话。服务端合并不同字段的更新及不同模型的档位，读取会话时返回合并后的结果。补齐请求只填空项，已有数据库记录缺少设置时仍可读取。见 [Session 数据契约](../packages/opencode/src/session/session.ts)和 [Session 写入](../packages/opencode/src/session/projectors.ts)。
+
+`session.promptAsync` 保存用户消息后返回 `204`，助手回复在后台运行。消息未能保存时，接口返回错误。客户端若在收到确认前断开，可以用原消息 ID 查询该会话是否已保存消息。普通提示词没有显式沙箱模式时使用会话保存的模式。见 [Session HTTP handler](../packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts)。
 
 ## One Generated Client Model
 

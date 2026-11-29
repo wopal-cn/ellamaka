@@ -390,7 +390,8 @@ export function Prompt(props: PromptProps) {
     ),
   )
 
-  // Initialize agent/model/variant from last user message when session changes
+  // Only the agent follows history here. Model and effort resolve separately
+  // from the session's saved settings and eligible history.
   let syncedSessionID: string | undefined
   createEffect(() => {
     const sessionID = props.sessionID
@@ -406,10 +407,6 @@ export function Prompt(props: PromptProps) {
       if (msg.agent && isPrimaryAgent) {
         // Keep command line --agent if specified.
         if (!args.agent) local.agent.set(msg.agent)
-        if (msg.model) {
-          local.model.set(msg.model)
-          local.model.variant.set(msg.model.variant)
-        }
       }
     }
   })
@@ -1005,6 +1002,48 @@ export function Prompt(props: PromptProps) {
     }
   })
 
+  type PromptRequest = NonNullable<Parameters<typeof sdk.client.session.promptAsync>[0]> & { messageID: string }
+  let createdSession: string | undefined
+  let createdSettings: string | undefined
+  let unconfirmed: { draft: string; request: PromptRequest } | undefined
+
+  async function receipt(request: PromptRequest) {
+    try {
+      const { data, response } = await sdk.client.session.message({
+        sessionID: request.sessionID,
+        messageID: request.messageID,
+      })
+      if (response.status === 404) return "missing"
+      const marker = request.parts?.findLast((part) => part.type === "text" && !part.synthetic && part.id)?.id
+      if (data?.info.role === "user" && marker && data.parts.some((saved) => saved.id === marker)) {
+        return "saved"
+      }
+    } catch {
+      // A transport error does not tell us whether the server kept the message.
+    }
+    return "unknown"
+  }
+
+  async function sendPrompt(draft: string, request: PromptRequest) {
+    if (unconfirmed?.draft === draft && unconfirmed.request.sessionID === request.sessionID) {
+      const previous = await receipt(unconfirmed.request)
+      if (previous === "saved") {
+        unconfirmed = undefined
+        return
+      }
+      if (previous === "unknown") {
+        request = { ...request, messageID: unconfirmed.request.messageID, parts: unconfirmed.request.parts }
+      }
+    }
+    unconfirmed = { draft, request }
+    try {
+      await sdk.client.session.promptAsync(request, { throwOnError: true })
+    } catch (error) {
+      if ((await receipt(request)) !== "saved") throw error
+    }
+    unconfirmed = undefined
+  }
+
   let submitting = false
   async function submit() {
     // Prevent overlapping invocations (e.g. a double-pressed Enter, or the
@@ -1036,6 +1075,10 @@ export function Prompt(props: PromptProps) {
     if (workspaceCreating()) return false
     if (auto()?.visible) return false
     if (!store.prompt.input) return false
+    const target = props.sessionID
+    const pendingSettings = local.pendingSettings()
+    if (pendingSettings && (!(await pendingSettings) || target !== props.sessionID || input.isDestroyed)) return false
+    const draft = structuredClone(unwrap(store.prompt))
     const agent = local.agent.current()
     if (!agent) return false
     const trimmed = store.prompt.input.trim()
@@ -1074,42 +1117,8 @@ export function Prompt(props: PromptProps) {
     }
 
     const variant = local.model.variant.current()
-    let sessionID = props.sessionID
-    if (sessionID == null) {
-      const workspace = workspaceSelection()
-      const workspaceID = iife(() => {
-        if (!workspace) return undefined
-        if (workspace.type === "none") return undefined
-        if (workspace.type === "existing") return workspace.workspaceID
-        return undefined
-      })
-
-      const res = await sdk.client.session.create({
-        workspace: workspaceID,
-        agent: agent.name,
-        model: {
-          providerID: selectedModel.providerID,
-          id: selectedModel.modelID,
-          variant,
-        },
-      })
-
-      if (res.error) {
-        console.log("Creating a session failed:", res.error)
-
-        toast.show({
-          message: "Creating a session failed. Open console for more details.",
-          variant: "error",
-        })
-
-        return true
-      }
-
-      sessionID = res.data.id
-    }
-
     const messageID = MessageID.ascending()
-    let inputText = store.prompt.input
+    let inputText = draft.input
 
     // Expand pasted text inline before submitting
     const allExtmarks = input.extmarks.getAllForTypeId(promptPartTypeId)
@@ -1118,7 +1127,7 @@ export function Prompt(props: PromptProps) {
     for (const extmark of sortedExtmarks) {
       const partIndex = store.extmarkToPartIndex.get(extmark.id)
       if (partIndex !== undefined) {
-        const part = store.prompt.parts[partIndex]
+        const part = draft.parts[partIndex]
         if (part?.type === "text" && part.text) {
           const before = inputText.slice(0, extmark.start)
           const after = inputText.slice(extmark.end)
@@ -1128,7 +1137,7 @@ export function Prompt(props: PromptProps) {
     }
 
     // Filter out text parts (pasted content) since they're now expanded inline
-    const nonTextParts = store.prompt.parts.filter((part) => part.type !== "text")
+    const nonTextParts = draft.parts.filter((part) => part.type !== "text")
 
     // Capture mode before it gets reset
     const currentMode = store.mode
@@ -1151,93 +1160,126 @@ export function Prompt(props: PromptProps) {
           ]
         : []
 
-    if (store.mode === "shell") {
-      void sdk.client.session.shell({
-        sessionID,
-        agent: agent.name,
-        model: {
-          providerID: selectedModel.providerID,
-          modelID: selectedModel.modelID,
-        },
-        command: inputText,
-      })
-      setStore("mode", "normal")
-    } else if (
-      inputText.startsWith("/") &&
-      iife(() => {
-        const firstLine = inputText.split("\n")[0]
-        const command = firstLine.split(" ")[0].slice(1)
-        return sync.data.command.some((x) => x.name === command)
-      })
-    ) {
-      // Parse command from first line, preserve multi-line content in arguments
-      const firstLineEnd = inputText.indexOf("\n")
-      const firstLine = firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd)
-      const [command, ...firstLineArgs] = firstLine.split(" ")
-      const restOfInput = firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1)
-      const args = firstLineArgs.join(" ") + (restOfInput ? "\n" + restOfInput : "")
+    const sandboxMode = local.settings()?.sandboxMode
+    try {
+      let sessionID = target ?? createdSession
+      if (sessionID == null) {
+        const workspace = workspaceSelection()
+        const workspaceID = iife(() => {
+          if (!workspace) return undefined
+          if (workspace.type === "none") return undefined
+          if (workspace.type === "existing") return workspace.workspaceID
+          return undefined
+        })
 
-      void sdk.client.session.command({
-        sessionID,
-        command: command.slice(1),
-        arguments: args,
-        agent: agent.name,
-        model: `${selectedModel.providerID}/${selectedModel.modelID}`,
-        messageID,
-        variant,
-        parts: nonTextParts
-          .filter((x) => x.type === "file")
-          .map((x) => ({
-            id: PartID.ascending(),
-            ...x,
-          })),
-      })
-    } else {
-      sdk.client.session
-        .prompt({
+        const settings = structuredClone(unwrap(local.settings()))
+        const res = await sdk.client.session.create({
+          workspace: workspaceID,
+          settings,
+          agent: agent.name,
+          model: {
+            providerID: selectedModel.providerID,
+            id: selectedModel.modelID,
+            variant,
+          },
+        })
+
+        if (res.error) {
+          console.log("Creating a session failed:", res.error)
+
+          toast.show({
+            message: "Creating a session failed. Open console for more details.",
+            variant: "error",
+          })
+
+          return false
+        }
+
+        sessionID = res.data.id
+        createdSession = sessionID
+        createdSettings = JSON.stringify(settings)
+      } else if (!target && createdSettings !== JSON.stringify(local.settings())) {
+        const settings = structuredClone(unwrap(local.settings()))
+        await sdk.client.session.update({ sessionID, settings }, { throwOnError: true })
+        createdSettings = JSON.stringify(settings)
+      }
+
+      if (target !== props.sessionID || input.isDestroyed) return false
+      if (currentMode === "shell") {
+        await sdk.client.session.shell(
+          { sessionID, agent: agent.name, model: selectedModel, command: inputText },
+          { throwOnError: true },
+        )
+      } else if (
+        inputText.startsWith("/") &&
+        iife(() => {
+          const command = inputText.split("\n")[0].split(" ")[0].slice(1)
+          return sync.data.command.some((item) => item.name === command)
+        })
+      ) {
+        const firstLineEnd = inputText.indexOf("\n")
+        const firstLine = firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd)
+        const [command, ...args] = firstLine.split(" ")
+        const rest = firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd)
+        await sdk.client.session.command({
           sessionID,
-          ...selectedModel,
+          command: command.slice(1),
+          arguments: args.join(" ") + rest,
+          agent: agent.name,
+          model: `${selectedModel.providerID}/${selectedModel.modelID}`,
+          messageID,
+          variant,
+          parts: nonTextParts
+            .filter((part): part is FilePart => part.type === "file")
+            .map((part) => ({
+              id: PartID.ascending(),
+              type: "file" as const,
+              mime: part.mime,
+              filename: part.filename,
+              url: part.url,
+              source: part.source,
+            })),
+        }, { throwOnError: true })
+      } else {
+        await sendPrompt(JSON.stringify([draft, editorSelection]), {
+          sessionID,
           messageID,
           agent: agent.name,
           model: selectedModel,
           variant,
+          sandboxMode,
           parts: [
             ...editorParts,
-            {
-              id: PartID.ascending(),
-              type: "text",
-              text: inputText,
-            },
+            { id: PartID.ascending(), type: "text", text: inputText },
             ...nonTextParts.map(assign),
           ],
         })
-        .catch(() => {})
-      if (editorParts.length > 0) editor.markSelectionSent()
-    }
-    history.append({
-      ...store.prompt,
-      mode: currentMode,
-    })
-    input.extmarks.clear()
-    setStore("prompt", {
-      input: "",
-      parts: [],
-    })
-    setStore("extmarkToPartIndex", new Map())
-    props.onSubmit?.()
+        if (editorParts.length > 0) editor.markSelectionSent()
+      }
 
-    // temporary hack to make sure the message is sent
-    if (!props.sessionID) {
-      if (editorParts.length > 0) editor.preserveSelectionFromNewSession()
-      setTimeout(() => {
-        route.navigate({
-          type: "session",
-          sessionID,
-        })
-      }, 50)
+      history.append({ ...draft, mode: currentMode })
+      if (target !== props.sessionID || input.isDestroyed) return true
+      const unchanged = input.plainText === draft.input && JSON.stringify(store.prompt.parts) === JSON.stringify(draft.parts)
+      if (unchanged) {
+        input.extmarks.clear()
+        setStore("prompt", { input: "", parts: [] })
+        setStore("extmarkToPartIndex", new Map())
+        input.clear()
+        if (currentMode === "shell") setStore("mode", "normal")
+      }
+      props.onSubmit?.()
+      if (!target) {
+        if (editorParts.length > 0) editor.preserveSelectionFromNewSession()
+        route.navigate({ type: "session", sessionID, prompt: unchanged ? undefined : structuredClone(unwrap(store.prompt)) })
+      }
+      return true
+    } catch (error) {
+      toast.show({
+        message: error instanceof Error ? error.message : "Could not send message. Your input is still here.",
+        variant: "error",
+      })
+      return false
     }
-    input.clear()
-    return true
   }
   const exit = useExit()
 
@@ -1407,12 +1449,19 @@ export function Prompt(props: PromptProps) {
     return local.agent.color(agent.name)
   })
 
-  const showVariant = createMemo(() => {
-    const variants = local.model.variant.list()
-    if (variants.length === 0) return false
-    const current = local.model.variant.current()
-    return !!current
+  const variantLabel = createMemo(() => {
+    const variant = local.model.variant.current()
+    if (!variant) return
+    if (variant === "default") return "Default"
+    return local.model.variant.list().includes(variant) ? variant : "Default"
   })
+
+  const showVariant = createMemo(() => {
+    if (local.model.variant.list().length === 0) return false
+    return !!variantLabel()
+  })
+  const narrow = createMemo(() => dimensions().width < 72)
+  const sandboxMode = () => local.settings()?.sandboxMode
 
   const agentMetaAlpha = createFadeIn(() => !!local.agent.current(), animationsEnabled)
   const modelMetaAlpha = createFadeIn(() => !!local.agent.current() && store.mode === "normal", animationsEnabled)
@@ -1575,8 +1624,8 @@ export function Prompt(props: PromptProps) {
               cursorColor={props.disabled ? theme.backgroundElement : theme.text}
               syntaxStyle={syntax()}
             />
-            <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} justifyContent="space-between">
-              <box flexDirection="row" gap={1}>
+            <box flexDirection={narrow() ? "column" : "row"} flexShrink={0} paddingTop={1} gap={1} justifyContent="space-between">
+              <box flexDirection="row" gap={1} flexShrink={1} overflow="hidden">
                 <Show when={local.agent.current()} fallback={<box height={1} />}>
                   {(agent) => (
                     <>
@@ -1587,17 +1636,22 @@ export function Prompt(props: PromptProps) {
                         <box flexDirection="row" gap={1}>
                           <text fg={fadeColor(theme.textMuted, modelMetaAlpha())}>·</text>
                           <text
-                            flexShrink={0}
+                            flexShrink={1}
+                            overflow="hidden"
                             fg={fadeColor(leader() ? theme.textMuted : theme.text, modelMetaAlpha())}
                           >
-                            {local.model.parsed().model}
+                            {narrow()
+                              ? Locale.truncate(local.model.parsed().model, Math.max(10, dimensions().width - 17))
+                              : local.model.parsed().model}
                           </text>
-                          <text fg={fadeColor(theme.textMuted, modelMetaAlpha())}>{currentProviderLabel()}</text>
-                          <Show when={showVariant()}>
+                          <Show when={!narrow()}>
+                            <text flexShrink={1} overflow="hidden" fg={fadeColor(theme.textMuted, modelMetaAlpha())}>{currentProviderLabel()}</text>
+                          </Show>
+                          <Show when={showVariant() && !narrow()}>
                             <text fg={fadeColor(theme.textMuted, variantMetaAlpha())}>·</text>
-                            <text>
+                            <text flexShrink={0}>
                               <span style={{ fg: fadeColor(theme.warning, variantMetaAlpha()), bold: true }}>
-                                {local.model.variant.current()}
+                                {variantLabel()}
                               </span>
                             </text>
                           </Show>
@@ -1607,8 +1661,18 @@ export function Prompt(props: PromptProps) {
                   )}
                 </Show>
               </box>
+              <Show when={store.mode === "normal" && (narrow() && showVariant() || sandboxMode())}>
+                <box flexDirection="row" flexWrap="wrap" gap={1}>
+                  <Show when={narrow() && showVariant()}>
+                    <text flexShrink={0} fg={theme.warning}>Effort: {variantLabel()}</text>
+                  </Show>
+                  <Show when={sandboxMode()}>
+                    {(mode) => <text flexShrink={0} fg={theme.textMuted}>Sandbox: {mode()}</text>}
+                  </Show>
+                </box>
+              </Show>
               <Show when={hasRightContent()}>
-                <box flexDirection="row" gap={1} alignItems="center">
+                <box flexShrink={0} flexDirection="row" gap={1} alignItems="center">
                   {props.right}
                 </box>
               </Show>

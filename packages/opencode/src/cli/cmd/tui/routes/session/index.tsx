@@ -186,7 +186,8 @@ function use() {
 
 export function Session() {
   const route = useRouteData("session")
-  const { navigate } = useRoute()
+  const routeContext = useRoute()
+  const { navigate } = routeContext
   const sync = useSync()
   const event = useEvent()
   const project = useProject()
@@ -315,10 +316,17 @@ export function Session() {
   const bind = (r: PromptRef | undefined) => {
     prompt = r
     promptRef.set(r)
-    if (seeded || !route.prompt || !r) return
+    if (seeded || !r) return
     seeded = true
-    r.set(route.prompt)
+    if (route.prompt) r.set(route.prompt)
   }
+  createEffect(() => {
+    if (!prompt || !route.prompt) return
+    const data = routeContext.data
+    if (data.type !== "session") return
+    prompt.set(route.prompt)
+    routeContext.navigate({ type: "session", sessionID: data.sessionID })
+  })
   const keymap = useOpencodeKeymap()
   const dialog = useDialog()
   const renderer = useRenderer()
@@ -604,20 +612,23 @@ export function Session() {
         name: "undo",
       },
       run: async () => {
-        const status = sync.data.session_status?.[route.sessionID]
-        if (status?.type !== "idle") await sdk.client.session.abort({ sessionID: route.sessionID }).catch(() => {})
+        const sessionID = route.sessionID
         const revert = session()?.revert?.messageID
         const message = messages().findLast((x) => (!revert || x.id < revert) && x.role === "user")
         if (!message) return
-        void sdk.client.session
-          .revert({
-            sessionID: route.sessionID,
-            messageID: message.id,
-          })
-          .then(() => {
-            toBottom()
-          })
-        const parts = sync.data.part[message.id]
+        try {
+          const status = sync.data.session_status?.[sessionID]
+          if (status && status.type !== "idle") {
+            await sdk.client.session.abort({ sessionID }, { throwOnError: true })
+          }
+          await sdk.client.session.revert({ sessionID, messageID: message.id }, { throwOnError: true })
+        } catch {
+          toast.show({ message: "Could not undo the previous message", variant: "error" })
+          return
+        }
+        if (route.sessionID !== sessionID) return
+        toBottom()
+        const parts = sync.data.part[message.id] ?? []
         prompt?.set(
           parts.reduce(
             (agg, part) => {

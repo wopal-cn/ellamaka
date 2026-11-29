@@ -1,6 +1,6 @@
-import { createStore } from "solid-js/store"
+import { createStore, reconcile } from "solid-js/store"
 import { createSimpleContext } from "./helper"
-import { batch, createEffect, createMemo } from "solid-js"
+import { batch, createEffect, createMemo, on } from "solid-js"
 import { useSync } from "@tui/context/sync"
 import { useTheme } from "@tui/context/theme"
 import { useRoute } from "@tui/context/route"
@@ -8,6 +8,8 @@ import { useEvent } from "@tui/context/event"
 import { uniqueBy } from "remeda"
 import path from "path"
 import { Global } from "@wopal/ellamaka-core/global"
+import { createSessionSettingsWriter, sessionModelKey } from "@wopal/ellamaka-core/session-settings"
+import type { SessionSettings, SessionSettingsPatch, UserMessage } from "@wopal/ellamaka-sdk/v2"
 import { iife } from "@/util/iife"
 import { useToast } from "../ui/toast"
 import { useArgs } from "./args"
@@ -29,6 +31,45 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const sync = useSync()
     const sdk = useSDK()
     const toast = useToast()
+    const route = useRoute()
+    const sessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
+    const [draftSettings, setDraftSettings] = createStore<SessionSettings>({})
+    createEffect(on(sessionID, (id, previous) => {
+      if (!id && previous) setDraftSettings(reconcile({}))
+    }, { defer: true }))
+    const settings = () => {
+      const id = sessionID()
+      return id ? sync.session.get(id)?.settings : draftSettings
+    }
+    const lastUser = createMemo(() => {
+      const id = sessionID()
+      if (!id) return
+      const revert = sync.session.get(id)?.revert?.messageID
+      return sync.data.message[id]?.findLast((message): message is UserMessage => {
+        if (message.role !== "user" || (revert && message.id >= revert)) return false
+        const parts = sync.data.part[message.id]
+        return !parts?.some((part) => part.type === "compaction") &&
+          (!parts?.length || parts.some((part) => part.type !== "text" || !part.synthetic))
+      })
+    })
+    const writer = createSessionSettingsWriter<SessionSettingsPatch & { clearEscalation?: boolean }>(
+      async (id, { clearEscalation, ...patch }) => {
+        if (clearEscalation) await sdk.client.permission.clearEscalation({ sessionID: id }, { throwOnError: true })
+        const { data } = await sdk.client.session.update({ sessionID: id, settings: patch }, { throwOnError: true })
+        if (!data?.settings) throw new Error("Session settings were not saved")
+        sync.set("session", (sessions) =>
+          sessions.map((session) => (session.id === id ? { ...session, settings: data.settings } : session)),
+        )
+      },
+      () => toast.show({ message: "Could not save chat settings", variant: "error" }),
+    )
+    function selectModel(model: { providerID: string; modelID: string }) {
+      const id = sessionID()
+      const selection = { providerID: model.providerID, modelID: model.modelID }
+      if (id) return writer.write(id, { model: selection })
+      setDraftSettings("model", selection)
+      return Promise.resolve(true)
+    }
 
     function isModelValid(model: { providerID: string; modelID: string }) {
       const provider = sync.data.provider.find((x) => x.id === model.providerID)
@@ -105,13 +146,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const model = iife(() => {
       const [modelStore, setModelStore] = createStore<{
         ready: boolean
-        model: Record<
-          string,
-          {
-            providerID: string
-            modelID: string
-          }
-        >
         recent: {
           providerID: string
           modelID: string
@@ -120,13 +154,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           providerID: string
           modelID: string
         }[]
-        variant: Record<string, string | undefined>
       }>({
         ready: false,
-        model: {},
         recent: [],
         favorite: [],
-        variant: {},
       })
 
       const filePath = path.join(Global.Path.state, "model.json")
@@ -143,7 +174,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         void Filesystem.writeJson(filePath, {
           recent: modelStore.recent,
           favorite: modelStore.favorite,
-          variant: modelStore.variant,
         })
       }
 
@@ -151,7 +181,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         .then((x: any) => {
           if (Array.isArray(x.recent)) setModelStore("recent", x.recent)
           if (Array.isArray(x.favorite)) setModelStore("favorite", x.favorite)
-          if (typeof x.variant === "object" && x.variant !== null) setModelStore("variant", x.variant)
         })
         .catch(() => {})
         .finally(() => {
@@ -181,12 +210,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           }
         }
 
-        for (const item of modelStore.recent) {
-          if (isModelValid(item)) {
-            return item
-          }
-        }
-
         const provider = sync.data.provider[0]
         if (!provider) return undefined
         const defaultModel = sync.data.provider_default[provider.id]
@@ -201,13 +224,13 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
       const currentModel = createMemo(() => {
         const a = agent.current()
-        return (
-          getFirstValidModel(
-            () => a && modelStore.model[a.name],
-            () => a && a.model,
-            fallbackModel,
-          ) ?? undefined
+        const model = getFirstValidModel(
+          () => settings()?.model,
+          () => lastUser()?.model,
+          () => a?.model,
+          fallbackModel,
         )
+        if (model) return { providerID: model.providerID, modelID: model.modelID }
       })
 
       return {
@@ -249,9 +272,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           if (next >= recent.length) next = 0
           const val = recent[next]
           if (!val) return
-          const a = agent.current()
-          if (!a) return
-          setModelStore("model", a.name, { ...val })
+          void selectModel(val)
         },
         cycleFavorite(direction: 1 | -1) {
           const favorites = modelStore.favorite.filter((item) => isModelValid(item))
@@ -277,9 +298,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           }
           const next = favorites[index]
           if (!next) return
-          const a = agent.current()
-          if (!a) return
-          setModelStore("model", a.name, { ...next })
+          void selectModel(next)
           const uniq = uniqueBy([next, ...modelStore.recent], (x) => `${x.providerID}/${x.modelID}`)
           if (uniq.length > 10) uniq.pop()
           setModelStore(
@@ -289,18 +308,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           save()
         },
         set(model: { providerID: string; modelID: string }, options?: { recent?: boolean }) {
-          batch(() => {
+          return batch(() => {
             if (!isModelValid(model)) {
               toast.show({
                 message: `Model ${model.providerID}/${model.modelID} is not valid`,
                 variant: "warning",
                 duration: 3000,
               })
-              return
+              return Promise.resolve(false)
             }
-            const a = agent.current()
-            if (!a) return
-            setModelStore("model", a.name, model)
             if (options?.recent) {
               const uniq = uniqueBy([model, ...modelStore.recent], (x) => `${x.providerID}/${x.modelID}`)
               if (uniq.length > 10) uniq.pop()
@@ -310,6 +326,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
               )
               save()
             }
+            return selectModel(model)
           })
         },
         toggleFavorite(model: { providerID: string; modelID: string }) {
@@ -339,14 +356,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           selected() {
             const m = currentModel()
             if (!m) return undefined
-            const key = `${m.providerID}/${m.modelID}`
-            return modelStore.variant[key]
+            return settings()?.variants?.[sessionModelKey(m)]
           },
           current() {
-            const v = this.selected()
-            if (!v) return undefined
-            if (!this.list().includes(v)) return undefined
-            return v
+            const model = currentModel()
+            if (!model) return
+            const variants = this.list()
+            const selected = this.selected()
+            if (selected !== undefined) return variants.includes(selected) ? selected : "default"
+            const previous = lastUser()?.model
+            if (previous && sessionModelKey(previous) === sessionModelKey(model)) {
+              if (previous.variant === "default" || (previous.variant && variants.includes(previous.variant)))
+                return previous.variant
+            }
+            const defaults = agent.current()
+            if (defaults?.model && sessionModelKey(defaults.model) === sessionModelKey(model)) {
+              if (defaults.variant && variants.includes(defaults.variant)) return defaults.variant
+            }
+            return variants.length ? "default" : undefined
           },
           list() {
             const m = currentModel()
@@ -354,20 +381,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             const provider = sync.data.provider.find((x) => x.id === m.providerID)
             const info = provider?.models[m.modelID]
             if (!info?.variants) return []
-            return Object.keys(info.variants)
+            return Object.keys(info.variants).filter((variant) => variant !== "default")
           },
           set(value: string | undefined) {
             const m = currentModel()
             if (!m) return
-            const key = `${m.providerID}/${m.modelID}`
-            setModelStore("variant", key, value ?? "default")
-            save()
+            const key = sessionModelKey(m)
+            const variants = { [key]: value ?? "default" }
+            const id = sessionID()
+            if (id) void writer.write(id, { variants })
+            else setDraftSettings("variants", { ...draftSettings.variants, ...variants })
           },
           cycle() {
             const variants = this.list()
             if (variants.length === 0) return
             const current = this.current()
-            if (!current) {
+          if (!current || current === "default") {
               this.set(variants[0])
               return
             }
@@ -417,7 +446,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           if (state.pending) save()
         })
 
-      const route = useRoute()
       const event = useEvent()
 
       const slots = createMemo(() => {
@@ -504,6 +532,16 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       agent,
       mcp,
       session,
+      settings,
+      pendingSettings: () => writer.wait(sessionID()),
+      sandbox: {
+        set(mode: NonNullable<SessionSettings["sandboxMode"]>) {
+          const id = sessionID()
+          if (id) return writer.write(id, { sandboxMode: mode, clearEscalation: true })
+          setDraftSettings("sandboxMode", mode)
+          return Promise.resolve(true)
+        },
+      },
     }
     return result
   },

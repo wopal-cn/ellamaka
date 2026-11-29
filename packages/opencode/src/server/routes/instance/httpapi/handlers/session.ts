@@ -14,7 +14,7 @@ import { SessionStatus } from "@/session/status"
 import { Todo } from "@/session/todo"
 import { MessageID, PartID, SessionID } from "@/session/schema"
 import { NamedError } from "@wopal/ellamaka-core/util/error"
-import { Cause, Effect, Option, Schema, Scope } from "effect"
+import { Cause, Deferred, Effect, Option, Schema, Scope } from "effect"
 import * as Stream from "effect/Stream"
 import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
 import { HttpApiBuilder, HttpApiError, HttpApiSchema } from "effect/unstable/httpapi"
@@ -55,6 +55,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
     const todoSvc = yield* Todo.Service
     const bus = yield* Bus.Service
     const scope = yield* Scope.Scope
+    const pendingPrompts = new Map<string, Deferred.Deferred<void, HttpApiError.BadRequest>>()
 
     const list = Effect.fn("SessionHttpApi.list")(function* (ctx: { query: typeof ListQuery.Type }) {
       return yield* session.list({
@@ -178,6 +179,9 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       if (ctx.payload.metadata !== undefined) {
         yield* session.setMetadata({ sessionID: ctx.params.sessionID, metadata: ctx.payload.metadata })
       }
+      if (ctx.payload.settings !== undefined) {
+        yield* session.setSettings(ctx.params.sessionID, ctx.payload.settings)
+      }
       if (ctx.payload.permission !== undefined) {
         yield* session.setPermission({
           sessionID: ctx.params.sessionID,
@@ -300,20 +304,56 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       payload: typeof PromptPayload.Type
     }) {
       yield* requireSession(ctx.params.sessionID)
-      yield* promptSvc.prompt({ ...ctx.payload, sessionID: ctx.params.sessionID }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.gen(function* () {
-            yield* Effect.logError("prompt_async failed").pipe(
-              Effect.annotateLogs({ sessionID: ctx.params.sessionID, cause }),
-            )
-            yield* bus.publish(Session.Event.Error, {
+      const accepted = yield* Effect.uninterruptible(Effect.gen(function* () {
+        const marker = ctx.payload.parts.findLast((part) => part.type === "text" && !part.synthetic && part.id)?.id
+        const key = ctx.payload.messageID && marker ? `${ctx.params.sessionID}:${ctx.payload.messageID}` : undefined
+        const pending = key ? pendingPrompts.get(key) : undefined
+        if (pending) return pending
+        const next = Deferred.makeUnsafe<void, HttpApiError.BadRequest>()
+        if (key) pendingPrompts.set(key, next)
+        const clear = () => {
+          if (key && pendingPrompts.get(key) === next) pendingPrompts.delete(key)
+        }
+        const failNext = Deferred.fail(next, new HttpApiError.BadRequest({})).pipe(
+          Effect.andThen(Effect.sync(clear)),
+          Effect.asVoid,
+        )
+        yield* Effect.gen(function* () {
+          if (key && ctx.payload.messageID && marker) {
+            const existing = yield* MessageV2.get({
               sessionID: ctx.params.sessionID,
-              error: new NamedError.Unknown({ message: Cause.pretty(cause) }).toObject(),
-            })
-          }),
-        ),
-        Effect.forkIn(scope, { startImmediately: true }),
-      )
+              messageID: ctx.payload.messageID,
+            }).pipe(Effect.catch(() => Effect.succeed(undefined)))
+            if (existing?.info.role === "user" && existing.parts.some((part) => part.id === marker)) {
+              yield* Deferred.succeed(next, undefined)
+              clear()
+              return
+            }
+          }
+          yield* promptSvc.prompt(
+            { ...ctx.payload, sessionID: ctx.params.sessionID },
+            Deferred.succeed(next, undefined).pipe(Effect.tap(() => Effect.sync(clear)), Effect.asVoid),
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.gen(function* () {
+                yield* failNext
+                yield* Effect.logError("prompt_async failed").pipe(
+                  Effect.annotateLogs({ sessionID: ctx.params.sessionID, cause }),
+                )
+                yield* bus.publish(Session.Event.Error, {
+                  sessionID: ctx.params.sessionID,
+                  error: new NamedError.Unknown({ message: Cause.pretty(cause) }).toObject(),
+                })
+              }),
+            ),
+            Effect.ensuring(failNext),
+            Effect.interruptible,
+            Effect.forkIn(scope, { startImmediately: true }),
+          )
+        }).pipe(Effect.onError(() => failNext))
+        return next
+      }))
+      yield* Deferred.await(accepted).pipe(Effect.mapError(() => new HttpApiError.BadRequest({})))
       return HttpApiSchema.NoContent.make()
     })
 

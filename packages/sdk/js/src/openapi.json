@@ -13425,6 +13425,9 @@
                   "metadata": {
                     "type": "object"
                   },
+                  "settings": {
+                    "$ref": "#/components/schemas/SessionSettings"
+                  },
                   "permission": {
                     "$ref": "#/components/schemas/PermissionRuleset"
                   },
@@ -13829,6 +13832,9 @@
                   },
                   "metadata": {
                     "type": "object"
+                  },
+                  "settings": {
+                    "$ref": "#/components/schemas/SessionSettingsPatch"
                   },
                   "permission": {
                     "$ref": "#/components/schemas/PermissionRuleset"
@@ -15381,7 +15387,7 @@
             }
           }
         },
-        "description": "Create and send a new message to a session asynchronously, starting the session if needed and returning immediately.",
+        "description": "Save the user message and return once accepted. The assistant runs asynchronously.",
         "summary": "Send async message",
         "requestBody": {
           "content": {
@@ -20245,6 +20251,35 @@
         "required": ["additions", "deletions"],
         "additionalProperties": false
       },
+      "SessionSettings": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "object",
+            "properties": {
+              "providerID": {
+                "type": "string"
+              },
+              "modelID": {
+                "type": "string"
+              }
+            },
+            "required": ["providerID", "modelID"],
+            "additionalProperties": false
+          },
+          "variants": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "sandboxMode": {
+            "type": "string",
+            "enum": ["read-only", "workspace-write", "full-access"]
+          }
+        },
+        "additionalProperties": false
+      },
       "PermissionAction": {
         "type": "string",
         "enum": ["allow", "deny", "ask"]
@@ -20389,6 +20424,9 @@
           },
           "metadata": {
             "type": "object"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SessionSettings"
           },
           "time": {
             "type": "object",
@@ -22313,6 +22351,41 @@
           }
         },
         "required": ["text"],
+        "additionalProperties": false
+      },
+      "SessionSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "object",
+            "properties": {
+              "providerID": {
+                "type": "string"
+              },
+              "modelID": {
+                "type": "string"
+              }
+            },
+            "required": ["providerID", "modelID"],
+            "additionalProperties": false
+          },
+          "variants": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "sandboxMode": {
+            "type": "string",
+            "enum": ["read-only", "workspace-write", "full-access"]
+          },
+          "resetModel": {
+            "type": "boolean"
+          },
+          "fillMissing": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "GlobalEvent": {
@@ -24316,6 +24389,9 @@
           },
           "metadata": {
             "type": "object"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SessionSettings"
           },
           "time": {
             "type": "object",
@@ -26330,6 +26406,16 @@
                     "anyOf": [
                       {
                         "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "settings": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/SessionSettingsPatch"
                       },
                       {
                         "type": "null"

@@ -8,6 +8,7 @@ const INPUT_CONTROL_SELECTOR =
  * input surface.
  */
 export function shouldSkipRestoreFocus(editor: HTMLElement): boolean {
+  if (document.querySelector('[data-action^="prompt-"][aria-expanded="true"]')) return true
   const active = document.activeElement
   if (!(active instanceof HTMLElement) || !active.isConnected) return false
   if (active === editor || editor.contains(active)) return false

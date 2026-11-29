@@ -204,6 +204,8 @@ import type {
   SessionPromptResponses,
   SessionRevertErrors,
   SessionRevertResponses,
+  SessionSettings,
+  SessionSettingsPatch,
   SessionShareErrors,
   SessionShareResponses,
   SessionShellErrors,
@@ -4275,6 +4277,7 @@ export class Session3 extends HeyApiClient {
       metadata?: {
         [key: string]: unknown
       }
+      settings?: SessionSettings
       permission?: PermissionRuleset
       workspaceID?: string
     },
@@ -4292,6 +4295,7 @@ export class Session3 extends HeyApiClient {
             { in: "body", key: "agent" },
             { in: "body", key: "model" },
             { in: "body", key: "metadata" },
+            { in: "body", key: "settings" },
             { in: "body", key: "permission" },
             { in: "body", key: "workspaceID" },
           ],
@@ -4418,6 +4422,7 @@ export class Session3 extends HeyApiClient {
       metadata?: {
         [key: string]: unknown
       }
+      settings?: SessionSettingsPatch
       permission?: PermissionRuleset
       time?: {
         archived?: number
@@ -4435,6 +4440,7 @@ export class Session3 extends HeyApiClient {
             { in: "query", key: "workspace" },
             { in: "body", key: "title" },
             { in: "body", key: "metadata" },
+            { in: "body", key: "settings" },
             { in: "body", key: "permission" },
             { in: "body", key: "time" },
           ],
@@ -4911,7 +4917,7 @@ export class Session3 extends HeyApiClient {
   /**
    * Send async message
    *
-   * Create and send a new message to a session asynchronously, starting the session if needed and returning immediately.
+   * Save the user message and return once accepted. The assistant runs asynchronously.
    */
   public promptAsync<ThrowOnError extends boolean = false>(
     parameters: {

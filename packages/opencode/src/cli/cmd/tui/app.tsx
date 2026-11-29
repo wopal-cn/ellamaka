@@ -83,6 +83,7 @@ import {
 
 import type { EventSource } from "./context/sdk"
 import { DialogVariant } from "./component/dialog-variant"
+import { DialogSelect } from "./ui/dialog-select"
 
 const appGlobalBindingCommands = [
   "session.list",
@@ -723,6 +724,40 @@ function App(props: { onSnapshot?: () => Promise<string[]> }) {
         slashName: "variants",
         run: () => {
           dialog.replace(() => <DialogVariant />)
+        },
+      },
+      {
+        name: "sandbox.mode",
+        title: "Set chat sandbox mode",
+        category: "Session",
+        slashName: "sandbox",
+        run: async () => {
+          const [health, config] = await Promise.all([
+            sdk.client.global.health(),
+            sdk.client.config.configGet(),
+          ]).catch(() => [{ data: undefined }, { data: undefined }] as const)
+          if (health.data?.dsh?.tools !== "ready" ||
+            (config.data?.effective.wopal?.pluginConfig?.["dsh-adapter"] as
+              | { sandbox?: { enabled?: boolean } }
+              | undefined)?.sandbox?.enabled !== true) {
+            toast.show({ variant: "warning", message: "The chat sandbox is unavailable" })
+            return
+          }
+          const modes = [
+            { value: "read-only", title: "Read Only" },
+            { value: "workspace-write", title: "Workspace Write" },
+            { value: "full-access", title: "Full Access" },
+          ] as const
+          dialog.replace(() => (
+            <DialogSelect
+              title="Chat sandbox mode"
+              current={local.settings()?.sandboxMode}
+              options={[...modes]}
+              onSelect={async ({ value }) => {
+                if (await local.sandbox.set(value)) dialog.clear()
+              }}
+            />
+          ))
         },
       },
       {

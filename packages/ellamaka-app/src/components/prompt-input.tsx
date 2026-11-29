@@ -326,9 +326,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const shell = createMemo(() => motion(1 - buttonsSpring()))
   const control = createMemo(() => ({ height: "28px", ...buttons() }))
 
-  const sandboxSelect = (preset: SandboxPreset, options?: { fromEscalation?: boolean }) => {
-    local.sandbox.set(preset)
+  const sandboxSelect = async (preset: SandboxPreset, options?: { fromEscalation?: boolean }) => {
     const id = params.id
+    if (!(await local.sandbox.set(preset, !options?.fromEscalation)) || id !== params.id) return
     if (!id || isDraftSessionId(id)) return
     // Both the manual selector and the escalation linkage land here: announce
     // the new mode to the model before either path branches, so the agent
@@ -341,14 +341,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         parts: [{ type: "text", text: sandboxModeReminderText(preset), synthetic: true }],
       })
       .catch(() => undefined)
-    // A MANUAL mode choice restates the session's trust level, so standing
-    // escalation grants accumulated through earlier "always" approvals are
-    // dropped — otherwise the selector would show the narrower mode while
-    // the engine kept silently applying the previously granted wider one.
-    // The escalation-linkage path (fromEscalation) must NOT clear: it runs
-    // right after the user granted that very mode on an approval card.
-    if (options?.fromEscalation) return
-    sdk.client.permission.clearEscalation({ sessionID: id, directory: sdk.directory }).catch(() => undefined)
   }
 
   // "Allow always" on a sandbox-escalation approval applies the escalated
@@ -1182,7 +1174,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     />
   )
 
-  const variants = createMemo(() => ["default", ...local.model.variant.list()])
+  const variants = createMemo(() => ["default", ...local.model.variant.list()], undefined, {
+    equals: (previous, next) =>
+      previous.length === next.length && previous.every((value, index) => value === next[index]),
+  })
   const accepting = createMemo(() => {
     const id = params.id
     if (!id) return permission.isAutoAcceptingDirectory(sdk.directory)
@@ -1197,6 +1192,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     mode: () => store.mode,
     working,
     sandboxMode: local.sandbox.current,
+    sessionSettings: local.session.settings,
+    pendingSettings: local.session.pendingSettings,
     editor: () => editorRef,
     queueScroll,
     promptLength,
@@ -1583,13 +1580,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               if (!(target instanceof HTMLElement)) return
               if (target.closest('[data-action^="prompt-"]')) return
               editorRef?.focus()
-              requestAnimationFrame(() => {
-                const selection = window.getSelection()
-                if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
-                  if (!editorRef.contains(selection.getRangeAt(0).commonAncestorContainer)) return
-                }
-                editorRef?.focus()
-              })
             }}
           >
             <div class="relative max-h-[180px] overflow-y-auto no-scrollbar" ref={(el) => (scrollRef = el)}>
@@ -1608,9 +1598,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 onKeyDown={handleKeyDown}
                 onMouseDown={() => {
                   editorRef?.focus()
-                  requestAnimationFrame(() => {
-                    editorRef?.focus()
-                  })
                 }}
                 onClick={() => {
                   editorRef?.focus()
@@ -1658,6 +1645,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                   variants={variants}
                   current={() => local.model.variant.current()}
                   onSelect={(value) => {
+                    if (!value || value === (local.model.variant.current() ?? "default")) return
                     local.model.variant.set(value === "default" ? undefined : value)
                     restoreFocus()
                   }}

@@ -2,6 +2,7 @@ import { sqliteTable, text, integer, index, primaryKey, real } from "drizzle-orm
 import { ProjectTable } from "../project/project.sql"
 import type { MessageV2 } from "./message-v2"
 import type { SessionMessage } from "@wopal/ellamaka-core/session-message"
+import type { Session } from "./session"
 import type { Permission } from "../permission"
 import type { ProjectID } from "../project/schema"
 import type { SessionID, MessageID, PartID } from "./schema"
@@ -34,6 +35,7 @@ export const SessionTable = sqliteTable(
     /** @deprecated historical git-snapshot diffs; no longer written */
     summary_diffs: text({ mode: "json" }).$type<MessageV2.FileDiff[]>(),
     metadata: text({ mode: "json" }).$type<Record<string, unknown>>(),
+    settings: text({ mode: "json" }).$type<typeof Session.Settings.Type>(),
     cost: real().notNull().default(0),
     tokens_input: integer().notNull().default(0),
     tokens_output: integer().notNull().default(0),
