@@ -12,9 +12,14 @@
 > - `./DESIGN-desktop.md` — Desktop sidecar 与 Renderer 生命周期
 > - `./DESIGN-dsh-base.md` — DSH Preparation / Activation 与 Home 安全协议
 
-## Purpose
+## Overview and Scope
 
-Onboarding 是 WopalSpace Setup 的**唯一用户形态**。不存在 Terminal Setup 向导，也不存在 CLI 侧第二套 Setup planner/state machine。
+Onboarding 是 WopalSpace Setup 唯一面向用户的形态：用户第一次配置产品时，所有交互都在 Web 界面完成，没有终端向导，也没有第二套 Setup 状态机。
+
+最需要注意的是边界：`wopal setup` 命令还在，但它只是启动器——启动或复用 `ellamaka serve`、把 host/port/password 交给该进程，然后打开 `/onboarding`；真正的初始化逻辑全部归 private WopalSpace 的 Setup 业务。
+
+本文讲前端归属、应用启动门（Application Startup Gate）、Setup 归属与产品边界。
+不存在 Terminal Setup 向导，也不存在 CLI 侧第二套 Setup planner/state machine。
 
 `wopal setup` 命令仍保留，但它只是 Onboarding 启动器：启动或复用 `ellamaka serve`，把用户指定的 host、port、password 等 Server 启动参数交给该进程，然后打开 `/onboarding`。真正的初始化交互全部在 Web UI 完成。
 

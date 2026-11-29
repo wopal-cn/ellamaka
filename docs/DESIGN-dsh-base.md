@@ -1,7 +1,7 @@
 # DSH 集成基础设计
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-11-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -11,6 +11,14 @@
 > - `./DESIGN-desktop.md` — Desktop sidecar 的 Host Environment 与启动边界
 >
 > **Scope**: DSH v0.2 的运行资源、固定 Home 基本防护、切代前备份与 profile 生命周期。
+
+## Overview and Scope
+
+DSH 是 Ellamaka 集成进来的第二个核心：它提供完整 Web 界面和工具执行能力，Ellamaka 负责把它固定成产品的一部分。这个模块就是那层固定——物化 DSH 依赖闭包、守住唯一的 DSH Home、切换版本前先备份，并按入口需要只准备本次真正启用的 profile。
+
+最需要注意的一条：Home 只能有一个，且版本只能前进。较新的闭包取得所有权后，较旧的构建再也打不开它，没有任何降级或自动恢复路径。
+
+本文只讲 Bridge（`@wopal/ellamaka-cordis`）内部的闭包、Home 与 profile 生命周期。Web 界面与插件供应链归 [Web profile](./DESIGN-dsh-web.md)，工具容器的装配与工具投影归 [工具容器](./DESIGN-ellamaka-tools.md)。
 
 Bridge 就是 `@wopal/ellamaka-cordis` 包。它负责加载本产品固定的 DSH、准备共享 closure/Home、按入口需要独立挂载 `web` 与 `ellamaka-tools` profile、适配 Bun/Electron 执行差异，以及把 Tools profile 接到 Ellamaka。普通工具、Web PTC 程序执行和沙箱的底层能力由 DSH 提供；Ellamaka 只向 Native Agent 投影普通工具。
 
@@ -176,6 +184,48 @@ Bun 在引擎和界面 preload 之前安装 Node diagnostic 兼容层，解决 `
 
 Bun 的 Web PTC 宿主适配只处理公开模块加载接口的差异，程序执行交给 CorePreparation 准备的 Node 24 Worker；源码 CLI 与正式编译 CLI 使用相同官方 `node-script` 启动协议。Web 的真实 PTC 程序、fd7 通道、长输出、连续调用、取消、超时和回收必须在 macOS、Linux、Windows 的制品上验证；Node Worker 未通过验证时不得发布 Web PTC Ready。
 
+## Core Readiness and Preparation
+
+Core Preparation 是 `@wopal/ellamaka-core` 的代码级 readiness service。它不表达“整机 Ellamaka 是否 Ready”，而是回答**某个具体产品/build 或某个 Space instance 是否具备它自己需要的运行资源**。
+
+统一状态为 `READY | NEEDS_PREPARATION | PREPARING | BUSY | DEGRADED`。`inspect` 只读 facts；`prepare` 对同一 target single-flight。
+
+`host` 指当前运行产品的 build-bound target，不是整机全局状态。产品 identity 由宿主注入；调用方只选择目标，不指定内部 steps。产品入口注入 Cordis contributors，instance contributor 使用可独立运行的配置声明读取与依赖准备原语。
+
+结果同时保留各 capability/step 的状态与稳定 reason，产品入口只激活已 Ready 的能力。进度使用 `CorePreparationEvent`，包含 run/target/step identity 和实际 phase；计量值只在底层可度量时出现。取消在安全检查点生效，已开始的持久提交完成或明确失败后才释放锁；订阅者断连不取消共享任务。
+
+READY 是观察结果，不是 Home 使用许可；DSH Activation 必须重新检查当前 closureVersion，并持有 Home lock。
+
+产品入口从自己的 Core Runtime Descriptor 取得 build identity、closureVersion 与所需 resources：
+
+```text
+ellamaka serve/web -> prepare current CLI build -> activate required DSH
+Desktop sidecar    -> prepare embedded build    -> activate required DSH
+TUI                -> prepare current build     -> activate entry-required capability
+ellamaka run       -> native Core only; DSH branch permanently disabled
+```
+
+`wopal setup` 不调用 CorePreparation，也不读取其他产品 descriptor；它启动的 `ellamaka serve` 按正常产品启动路径准备当前 build。
+
+Wopal-managed serve 的 Runtime health 回显启动时注入的 `managedInstanceId`，用于 CLI 核验进程所有权。身份由宿主启动配置绑定，普通 HTTP request 不能替换；health 的 DSH/Core detail 与该管理身份互不替代。
+
+Space instance 只有在 `.wopal` 物化后才准备 path-plugin dependencies。`space.init` 主动准备；Runtime 第一次激活该 Space 时 `inspect(instance)` 并保留 fallback。Instance failure 只影响该 Space。
+
+DSH Preparation 与 Runtime Activation 分离：CorePreparation 负责共享 closure/Home 与本次实际请求的 profile 准备；真正产品入口再独立执行 `mountDshWeb` / `mountDshTools`。Web profile 是否请求由全局 `wopal.dsh.web.enabled` 决定，Tools profile 是否请求只由进程环境 `ELLAMAKA_DSH_TOOLS` 决定。Server 不分成 Bootstrap/Full 两套 Runtime，某个 profile 的 PREPARING/DEGRADED 只影响该 profile。
+
+`/global/health` 的 DSH 状态按 profile 分开表达：
+
+```ts
+dsh: {
+  web: "disabled" | "preparing" | "ready" | "degraded"
+  tools: "disabled" | "preparing" | "ready" | "degraded"
+}
+```
+
+`web` 只描述 DSH Web profile 是否可以提供 Workbench 界面；`tools` 只描述 `ellamaka-tools` profile 是否已经成功加载并可以供 `dsh-adapter` 采用。单次工具执行的 sandbox deny、approval deny、参数错误、超时或 provider 错误都是调用结果，不改变 `tools` profile 的 ready 状态，也不得触发 Native Tool 重试。
+
+独立 `ellamaka dsh init` 不属于目标态；DSH preparation 统一由真正需要 DSH 的产品入口按需完成。
+
 ## Closure and Startup Lifecycle
 
 ### Product Binding
@@ -259,13 +309,37 @@ Stable Desktop、Beta Desktop、external CLI 可以来自不同 release；真正
 | internal dsh-adapter   | Tools profile `ready` 且当前 Space 配置采用时接入 Ellamaka；profile 加载失败时保持 Native Tools，已采用后的调用失败不回退 |
 | Runtime startup caller | 未 READY 时调用 `CorePreparation.prepare(host)` 兜底；不复制 DSH mechanics                                                |
 
+## Unified Reload and Lifecycle
+
+后端把运行时单元的可重载能力统一为一个模型：一个 `ReloadController` 管理若干 `ReloadUnit`，每个单元独立用同一套生命周期协议重载。单元是由 Runtime host 管理的可重载边界：
+
+| 单元                   | 状态源                                    | 重载含义                                                       |
+| ---------------------- | ----------------------------------------- | -------------------------------------------------------------- |
+| `global`               | 全局 config 与 provider                   | dispose 全部 instance 并重新 bootstrap，发出 `global.disposed` |
+| `instance:<directory>` | 单目录 instance                           | `InstanceStore.reload`（dispose + bootstrap）                  |
+| `dsh:web`              | web profile manifest / closure            | 重建 DSH web 容器                                              |
+| `dsh:tools`            | ellamaka-tools profile manifest / closure | 重建 DSH 工具容器                                              |
+
+**两级重载**：
+
+- **Hot replay**：只重放配置/patch，不更换进程模块图。
+- **Cold reload**：代码或包版本变化时，按 `drain → dispose → build → verify → publish → notify` 重建对应单元。这里的单元 revision 只用于重载事件，不是 DSH `closureVersion`。
+
+**隔离边界**：进程内重挂载复用同 URL 的已求值模块（原生 `import()` 与内部 loader 均按 URL 缓存），插件版本升级不生效；冷重载依赖新进程边界来重置模块图，与内部 loader 无关。`dsh:web` 的 build 在独立可重启子进程中完成，宿主以 loopback HTTP 承接并稳定转发 `/dsh` 前缀。Desktop 复用 `utilityProcess`（现有 sidecar 已是同款）；bun standalone serve 以全新 bun 子进程承载 web 容器，宿主经 loopback 代理转发 `/dsh`：HTTP 走 `node:http` 请求代理；WebSocket upgrade 在宿主以 `ws` noServer 终结（Bun 对 `ws` 握手走原生通道），再以 Bun 原生 WebSocket 客户端拨子进程桥接帧——禁止在宿主 upgrade socket 上直接 `socket.write`（Bun 吞掉全部字节，oven-sh/bun#9882/#35325），也不得改用 `ws` 包客户端拨号（其握手依赖 `node:http` 的 upgrade 事件，Bun 不投递）。桥接必须保持两条不变量：拨号携带浏览器原始 Host/Cookie/Origin（子进程 DSH 见证 Host 派生 cookie 名并校验 cookie，改写为子进程 loopback authority 必然 401）；逐帧保持文本/二进制类型（RPC 在同一 socket 混发 JSON 文本与二进制，文本降级为二进制会被解码拒绝并断开）。子进程拒绝 upgrade 时不得先回浏览器 101——握手完成必须晚于上游接受，否则认证或后端失败会表现为永久重连。`dsh:tools` 是无会话的 per-call 执行，默认 in-process，必要时升级为同款隔离。`--expose-internals` 服务于官方 node-hmr，在 Electron 中当前不可用，是本设计的非依赖项；普通 Node 22 与 bun 子进程均可分载 web 容器并返回认证首页、宿主代理转发 200（已 spike）。
+
+**触发定域**：按状态源变化定单元，不做固定组合——web profile 变 → `dsh:web`；tools profile 变 → `dsh:tools`。Web 使用官方 Web 配置；tools 从空根按标准声明装配自身插件，`dsh-base` 的配置变化只影响采用该 bundle 的 Web。共同输入只在确实被两个 profile 消费时影响两者。产品闭包变更由产品重启与 Home 协议接管；全局 provider/config 变 → `global` 与各 `instance:*`，不牵动 dsh。单元用 `invalidatedBy` 声明实际依赖边。
+
+**发布与事件**：每个单元原子发布 entry/route 与自身 revision，事件携带 `unit` 与 `revision`。`global.disposed` 语义保持不变；DSH 单元重载只重建 Workbench 的 DSH iframe，不触发整个 sidecar 重启。
+
+**一致性**：DSH closure 下载由 materialize.lock 保护；Home 版本切换由 DESIGN-dsh-base.md 的单一 Home lock 与切换前备份保护。Cold reload 不另建 Home 状态机。重载失败只降级对应单元。
+
 ## Persistent Data
 
 当前 DSH native 配置落在 `$WOPAL_HOME/dsh/home/profiles/<profile>/cordis.patch.yml`；Settings/ConfigEditor/HMR/Loader 拥有字段校验、revision 与 native apply lifecycle。closure-change backup 只保存恢复副本和最小元数据，不成为配置读写来源。
 
 用户 preset 采用目标 DSH 的标准 bundle 声明与官方 YAML 方言；来源的生成文件和实际配置都保留。用户插件使用 profile 的固定依赖声明；官方解析层按当前 closure 重建，第三方兼容性按实际包声明和 Loader 诊断检查。不兼容实体不能通过沿用 revision/source 链接继续执行。closure-change backup 不冻结用户自行修改的外部插件源码或外部服务；内部 adapter 的匹配由产品制品保证。
 
-Ellamaka 的 `settings.jsonc` 和三层 `wopal.pluginConfig` 仍是内部 adapter 行为配置来源，不写入 DSH profile 代替它。职责与字段归 [工具容器设计](./DESIGN-ellamaka-tools.md#internal-adapter) 与主设计的 [配置面](./DESIGN.md#config-surface)。
+Ellamaka 的 `settings.jsonc` 和三层 `wopal.pluginConfig` 仍是内部 adapter 行为配置来源，不写入 DSH profile 代替它。职责与字段归 [工具容器设计](./DESIGN-ellamaka-tools.md#internal-adapter) 与 [配置消费](./DESIGN-config-engine.md#config-surface-and-bootstrap-consumption)。
 
 Active Home 与 closure-change backup 按原敏感级别保存；失败信息只记录 backup 标识、相对路径和错误 code。用户编辑、复制配置或外部工具副作用不自动重放。
 
@@ -275,7 +349,7 @@ Active Home 与 closure-change backup 按原敏感级别保存；失败信息只
 - **元数据异常失败关闭**：`managed` marker 与 `state/current.json` 状态冲突、损坏或不可读时必须报告未知状态并拒绝写入 Home，禁止猜测或自动恢复 DSH 私有数据。
 - **配置激活回滚与故障隔离**：Profile 配置重放失败时恢复上一份成功补丁并校验原状态，恢复失败则使该挂载进入 `degraded`；DSH 准备或激活失败只降级对应 profile，不阻断原生 Ellamaka 会话；`ellamaka run` 永久跳过 DSH。
 
-## Reference Documents
+## References
 
 | 资料                                                                 | 用途         |
 | -------------------------------------------------------------------- | ------------ |

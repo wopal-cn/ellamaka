@@ -1,7 +1,7 @@
 # Web profile 设计
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-11-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -10,6 +10,14 @@
 > - `./DESIGN-dsh-base.md` — DSH 集成基础、依赖闭包与 Profile 生命周期
 > - `./DESIGN-ellamaka-tools.md` — 工具容器 profile 的装配与投影
 > - `./DESIGN-workbench.md` — Workbench 工作台设计
+
+## Overview and Scope
+
+`web` profile 让用户在 Workbench 里用到 DSH 的完整界面：独立会话、账本、检查点与 agent 配置体系。它由产品随包固定版本提供，用户和空间只能通过官方补丁与插件机制扩展。
+
+最需要注意的是升级边界：官方拥有自己的配置、会话数据和格式转换，Ellamaka 只拥有宿主挂载、Home 备份与运行诊断。出现破坏性变更时保留诊断让人工修正，不猜官方未来会怎么改。
+
+本文定义 Web 的插件供应链、声明式 preset 与界面承载。闭包、Home 与 profile 生命周期归 [DSH 基础设计](./DESIGN-dsh-base.md)。
 
 `web` profile 承载 DSH 的完整界面与会话。宿主基座、Home、包解析与配置队列由 [DSH 基础设计](./DESIGN-dsh-base.md) 拥有，本文定义 Web 的插件供应链、声明式 preset 和界面承载。
 
@@ -122,6 +130,54 @@ Web 插件通过 VirtualWebServer 的官方 handler 与 `resource(Request, peer)
 
 原生 pluginManager 的客户端和服务端位于同一 profile，数据、进度和结果经官方连接通道传输。Workbench 消费同源的认证入口与挂载状态，运行时挂载失败显示不可用状态。Web 子进程只在核心服务成功挂载后发布 Ready；Ready 前发生启动失败时返回非零退出码，宿主有界收集子进程 stderr 后记录故障并标记降级，不能把异常退出当作正常关闭。
 
+### 单端口分发
+
+dsh 的 Web 路由与 ellamaka 原生路由共用 ellamaka 的监听端口：
+
+1. ellamaka Server 提供受控 Node 路由挂载点，保存前缀与 HTTP/upgrade handler。
+2. `VirtualWebServer` 持有 dsh 官方插件注册的路由与 upgrade socket，暴露分发能力。
+3. `mountDshWeb` 返回的 webServer 经 `Listener.mountNodeRoute({ prefix: "/dsh", ... })` 挂到主 listener。
+4. 主服务器剥离 `/dsh` 前缀后，`VirtualWebServer` 看到的是官方 `/api`、`/plugins` 原始路径。
+
+调用方获得 register 与 dispose 能力，不获得原始 `node:http.Server`。upgrade socket 由 `VirtualWebServer` 持有，在 host dispose 与主 listener 停止时销毁，补足 Node `closeAllConnections()` 不覆盖 WebSocket 的行为。
+
+`/dsh` 保持前缀挂载而不升根。这让 dsh 成为前缀自治的独立表面：它内部硬编码的 `/api` 与引擎自己的 API 命名空间不冲突，桌面壳的代理判据与认证的信任域边界都以这个前缀为准。
+
+### 浏览器前缀适配
+
+dsh 前端在隔离 iframe 内加载。`VirtualWebServer` 在 index 注入链末尾注入适配脚本，把 dsh 浏览器的传输映射到 `/dsh/*`：
+
+- `fetch`（字符串、`Request`、`URL` 对象）、`WebSocket`、`EventSource`
+- `document.createElement("script")` 动态加载的插件 bundle
+- 覆盖相对路径与同源绝对 URL；外部 URL 与已带 `/dsh` 的 URL 保持不变
+
+静态资源使用文档相对路径（`./assets/*`），官方靠注入 `<base href="/">` 锚定根。index 变换把根绝对与相对 URL 一并绝对化到 `/dsh` 前缀，免疫 base 标签逃逸，并移除 iframe 不需要的 PWA manifest 链接。
+
+### 浏览器认证
+
+dsh 的 Web 面使用官方 `browser-auth`。进程持有启动令牌，浏览器首次访问 index 必须携带令牌换取一张绑定授权的签名 cookie（HttpOnly、Path=/、SameSite=Strict、默认 30 天）。`/api` 通道叠加主机与来源信任校验（403）和 cookie 认证（401）两层栅栏，静态资源公开。
+
+集成使用官方代码，不自造会话机制：
+
+- **认证入口**：`mountDshWeb` 从官方 connection 服务现算认证路径（`/dsh/?token=...`），令牌不持久化。
+- **出站跳转改写**：官方令牌交换的 303 响应使用相对 Location `./`，浏览器按当前 `/dsh/` 请求解析，保持挂载前缀；VirtualWebServer 也将根相对跳转改写到该前缀。
+- **下发通道**：serve 端把入口地址发布到模块级单槽，经 `GET /workbench/dsh-url` 由已认证的 workbench API 现答。令牌只经 ellamaka 的已认证面下发。
+- **前端消费**：`DshSurface` 经 SDK 取地址，来源与活跃 server 一致才采用，否则回落 `<server>/dsh/` 派生。同源判定把回环别名归一化（localhost、127.0.0.1、[::1] 同主机同端口视为同源）。
+- **开发拓扑**：cookie 是 SameSite=Strict，Vite 开发端口到后端端口的跨站 iframe 带不上 cookie。开发配置把 `/dsh` 代理到后端，使 iframe 与 cookie 同源。代理同时把 Origin 头对齐目标来源，因为官方信任栅栏要求 Origin 与 Host 一致。
+
+### 认证的双信任域
+
+ellamaka 的基础认证与 dsh 的 browser-auth 各守各的门。基础认证守外层，即令牌的分发面；cookie 守内层，即 dsh 自己的 `/api` 通道与 index。
+
+iframe 内运行的是 dsh 自己的前端代码，它的请求不携带 ellamaka 前端的认证凭证，因此内层必须有一张 dsh 自己认可的凭证。用户感知上是统一的：一次外层登录，令牌与 cookie 在后台流转。
+
+这个边界由四项机制固化：
+
+- **信任跟随跨域决策**：dsh 的主机信任列表从宿主跨域信任决策派生（服务器跨域配置与命令行参数合并后的来源列表），经 profile 补丁层注入。非回环主机必须命中该列表。默认空列表的行为不变，只信任回环地址。认证机制本身仍归官方实现。
+- **iframe 失效自愈**：前端探测 iframe 内的 401 响应，命中即重取入口地址并重载，令牌地址重载即重新换取 cookie。
+- **挂载认证显式声明**：路由挂载点强制声明认证策略（自带完整认证或明确公开），不允许默认无认证。
+- **升级与请求共享认证路径**：WebSocket 握手与 `/api` 请求经同一道认证，由官方实现守卫，宿主不设独立认证。
+
 ## Wopal Preset Bundle
 
 Wopal 的角色 preset 由 ontology 的 `dsh/agents-presets/` 提供，包名为 `@wopal/dsh-presets`。它是声明式 bundle，包含 wopal、fae、rook 三个 preset 与随包技能；不承载 Ellamaka 内部 adapter、工具安装器或另一套工具可见性插件。
@@ -212,7 +268,7 @@ iframe 的来源地址优先取认证入口，回落 `<server url>/dsh/` 派生�
 - **单一闭合依赖来源**：`web/pnpm-workspace.yaml` 固定 `autoInstallPeers: false`，禁止把 `@deepseek-ai/*` 写入 `web/node_modules`；`pnpm` 缺失时在安装入口直接报错。
 - **Web Tab 与 iframe 稳定边界**：`wopal.dsh.web.enabled` 仅从用户全局配置读取且修改后需重启生效；sidecar 未 `ready` 前不请求 `dshEntry` 或抢跑加载 `/dsh/`，子进程异常退出时有界收集 stderr 并标为 `degraded`。
 
-## Reference Documents
+## References
 
 | 文档                                                                 | 引用目的     |
 | -------------------------------------------------------------------- | ------------ |

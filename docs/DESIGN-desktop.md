@@ -12,7 +12,13 @@
 > - `./DESIGN-ellamaka-sdk.md` — Renderer 的 Public Platform SDK 与 App-private BFF 边界
 > - `./DESIGN-logging.md` — Desktop Host Environment bootstrap 的持久诊断与脱敏边界
 
-本文档描述 `packages/ellamaka-desktop` 的目标架构。桌面应用承载 `ellamaka-app` Workbench。Electron 主进程管理窗口和本地 sidecar，sidecar 统一管理 Web 与 Desktop 的 PTY 生命周期。
+## Overview and Scope
+
+桌面端让用户在原生窗口里用 Workbench：Electron 主进程管理窗口和本地 sidecar，sidecar 统一管理 Web 与 Desktop 共用的一套 PTY 生命周期。
+
+最需要注意的是生命周期分离：Renderer 刷新只重载界面，已有的终端和 TUI 继续跑；页面或窗口关闭后由 sidecar 在宽限期结束时回收 PTY；应用退出才终止全部子进程。
+
+本文讲 `packages/ellamaka-desktop` 的架构、Host Environment 解析、SidecarSupervisor 与窗口生命周期。Workbench 界面本身归 [Workbench](./DESIGN-workbench.md)，DSH 侧的准备与激活归 [DSH 基础设计](./DESIGN-dsh-base.md)。
 
 ## Design Goals
 

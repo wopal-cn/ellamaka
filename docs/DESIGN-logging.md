@@ -15,16 +15,15 @@
 
 ---
 
-## What This Owns
+## Overview and Scope
 
-引擎日志体系（`@wopal/ellamaka-core` 的 `Log`）是引擎唯一的日志落盘通道：CLI 各角色、TUI 主进程与 worker、Desktop sidecar、DSH runtime 与 cordis 插件导出记录都经它写入。本设计定义四件事：
+引擎所有日志从这里出去：CLI 各角色、TUI 主进程与 worker、Desktop sidecar、DSH runtime 和 cordis 插件记录，全部经 `@wopal/ellamaka-core` 的 `Log` 写入。它是引擎唯一的落盘通道。
 
-- **目录路由**：每个进程的日志落在哪个目录
-- **文件生命周期**：命名、创建时机与保留上限
-- **输出通道、级别与 Trace**：终端与文件各自承载什么；`DEBUG` 与 `TRACE` 的语义
-- **脱敏与边界**：什么内容允许进入日志
+最需要注意的两条：日志目录和生效级别在进程启动时确定一次，运行期不切换；凭证、请求体、prompt、工具参数、Shell/Home 绝对路径和无界子进程输出一律不写日志。
 
-归属边界：空间注册与 .wopal-space 目录物化归共享准备服务，运行数据归空间运行时，引擎按其既有结构写入；CLI 自身日志策略归 CLI 侧设计；空间运行态组件（如 wopal-plugin）的日志归其自身所有。
+本文定义四件事：每个进程的日志落在哪个目录；文件的命名、创建时机与保留上限；终端与文件各自承载什么，以及 `DEBUG` 与 `TRACE` 的语义；哪些内容允许进入日志。Agent 写日志时必须遵守的规则集中在根 [AGENTS.md](../AGENTS.md)。
+
+归属边界：空间注册与 `.wopal-space` 目录物化归共享准备服务，运行数据归空间运行时，引擎按既有结构写入；CLI 自身的日志策略归 CLI 侧设计；空间运行态组件（如 wopal-plugin）的日志归其自身所有。
 
 ## Log Routing
 

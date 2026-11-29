@@ -12,6 +12,14 @@
 >
 > **Scope**: DSH v0.2 的工具采用、内置 adapter、容器装配、审批与沙箱兼容。
 
+## Overview and Scope
+
+Ellamaka Agent 的普通工具（读、写、改、bash、搜索）由 DSH 的 `ellamaka-tools` profile 执行，工具容器把这个能力投影回 Ellamaka 的 ToolRegistry。持久 Session、Agent 身份、权限和消息始终归 Ellamaka，容器只提供一次调用所需的最小上下文。
+
+最需要记住的一条：Tools profile 是进程级开关，只认 `ELLAMAKA_DSH_TOOLS`；Workbench 里按 Space 选的沙箱设置决定是否采用，但不启停 profile。profile 一旦就绪并被某个 Space 采用，单次工具调用或沙箱失败必须原样返回，不允许悄悄退回 Native Tools。
+
+本文讲工具采用、容器装配、内建 adapter、审批与沙箱兼容。闭包与 Home 归 [DSH 基础设计](./DESIGN-dsh-base.md)。
+
 Ellamaka 通过 `ellamaka-tools` profile 获得工具执行后端。容器装配在进程内共享，当前 General / Space Instance 的有效配置决定是否采用沙箱投影。工具容器使用最小调用外观，Ellamaka 拥有持久 Session、权限与消息。
 
 Tools profile 是 Ellamaka 与 DSH 的内部集成能力，不属于 DSH Web 的界面开关。当前进程只由 `ELLAMAKA_DSH_TOOLS` 控制是否准备和加载该 profile：精确值 `0` 表示禁用，未设置或其他值表示允许。Workbench Settings 不写这个环境变量，也不按 Space 启停进程级 Tools profile。

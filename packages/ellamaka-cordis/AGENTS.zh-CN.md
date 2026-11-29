@@ -1,6 +1,7 @@
 ---
 name: ellamaka-cordis rules
 description: ellamaka-cordis 长期有效的 DSH 桥接、运行时闭包、profile 与验证规则
+maintenance: 仅在长期的桥接边界、DSH 闭包/profile 契约、命令或门禁发生变化时维护；不记录一次性任务、实现事实或事故历史。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules
@@ -57,6 +58,7 @@ ellamaka-cordis 是随 Ellamaka CLI 和 Desktop 分发的产品 DSH Bridge。它
 - 使用 ctx.logger 输出稳定结构化消息；脱敏用户/配置/凭证值，并限制上游诊断长度。
 - 通过真实产品闭包验证运行时解析和包宿主行为，仅源码解析测试不足以证明制品路径。
 - Bridge 保持 additive：新桥以新文件或 wrapper 引入，删除即完整回滚；不为容纳新桥而重构 upstream 文件。
+- 从异步侧桥接 Effect：长任务用 `Effect.forkIn(scope)(work)` 在 `Effect.scoped` 内持有，并经 `runtime.runFork(Fiber.interrupt(fiber))` 中断；禁止用 `runPromise` 驱动长任务。运行时不再导出顶层 `Effect.runFork`/`runPromise`/`runCallback`，一律经 `ManagedRuntime` 实例方法调用。`Effect.scope` 必须在 `Effect.scoped` 内获取，否则以空缺陷终止。异步本地实例上下文沿桥接链自然传播，但纯异步侧发起的轮次要显式捕获与恢复。清理按子先父后顺序执行，`forkIn(scope)` 的子任务级联清理。
 - Bridge 不进 closure：只随 Ellamaka 产品发布，不作为独立 registry 包、也不声明为 `$WOPAL_HOME/dsh` 的依赖。
 
 ## DSH Home Generation and Upgrade

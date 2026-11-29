@@ -10,9 +10,13 @@
 > - `../../../docs/products/wopal-space/DESIGN-distribution.md` — 产品级分发总设计
 > - `../../../docs/products/wopal-space/DESIGN-onboarding.md` — 统一配置入口与产品初始化边界
 
-本文件是 Ellamaka 产品分发与版本身份的唯一真相源。它定义 Ellamaka CLI 与 Desktop 的 release backbone、产品 SemVer、构建身份、manifest 契约、兼容规则、不可变发布与更新授权。产品级通用规则（WOPAL_HOME、R2 bucket/URL/缓存、归档格式、跨产品协调总则）见 `../../../docs/products/wopal-space/DESIGN-distribution.md`，本文只保留 ellamaka 特有语义。
+## Overview and Scope
 
----
+Ellamaka CLI 和 Desktop 是两个独立产品：各自的 SemVer、tag、workflow、R2 latest 和回滚边界，可以各自安装和更新。本文件是这套分发与版本身份的唯一真相源。
+
+最需要注意的是不可变性：已提交的 release 不可改写，撤回要走整版流程，而不是重新上传同名制品。产品安装、补齐和跨产品 inventory 仍归 Wopal CLI。
+
+本文讲 release backbone、版本身份、manifest 契约、兼容规则、不可变发布与更新授权。产品级通用规则（`WOPAL_HOME`、R2 bucket/URL/缓存、归档格式）见产品级 [DESIGN-distribution](../../../docs/products/wopal-space/DESIGN-distribution.md)，本文只保留 ellamaka 特有语义。
 
 ## Scope
 
@@ -657,7 +661,7 @@ Ellamaka monorepo 把 SDK npm release 与 CLI/Desktop product release 分开。
 - **串行发布与代际冲突失败关闭**：CLI 与 Desktop 发布共享单一 repository concurrency group；`closureVersion` 不匹配、同一正数代际出现不同指纹（`DSH_HOME_GENERATION_CONFLICT`）或 anchor 校验不一致时立即中止发布。
 - **Cleanup 保守守卫**：任何未知目录、schema 异常、hash 不一致或仍被 `latest`/updater 引用的版本一律保留并使 cleanup 失败，不以猜测删除破坏现网可用性。
 
-## Reference Documents
+## References
 
 | 文档                                                      | 说明                                             |
 | --------------------------------------------------------- | ------------------------------------------------ |

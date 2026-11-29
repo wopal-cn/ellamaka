@@ -1,6 +1,7 @@
 ---
 name: ellamaka-cordis rules
 description: Long-lived DSH bridge ownership, runtime closure, profile, and verification rules
+maintenance: Maintain only when a long-lived bridge boundary, DSH closure/profile contract, command, or gate changes; never record one-off tasks, implementation facts, or incident history. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules
@@ -57,6 +58,7 @@ Run from packages/ellamaka-cordis/.
 - Use ctx.logger with stable structured messages; redact user/config/credential values and bound upstream diagnostics.
 - Validate runtime resolution and package-host behavior through the real product closure, not only source resolution.
 - Keep bridges additive: introduce a new bridge as a new file or wrapper so deleting it is a complete rollback; do not restructure upstream files to make room.
+- Effect bridging from async code: hold long-running work with `Effect.forkIn(scope)(work)` inside `Effect.scoped` and interrupt it through `runtime.runFork(Fiber.interrupt(fiber))`; never drive long-running work with `runPromise`. Top-level `Effect.runFork` / `runPromise` / `runCallback` are not exported by the runtime — go through the `ManagedRuntime` instance. `Effect.scope` must be taken inside `Effect.scoped`, or the fiber dies with an empty defect. Async-local instance context propagates along the bridge chain but must be captured and restored for rounds started on a pure async side. Cleanup runs child-before-parent and `forkIn(scope)` children cascade.
 - The Bridge stays out of the closure: it ships only with the Ellamaka product, is never published as a standalone registry package, and is never declared as a `$WOPAL_HOME/dsh` dependency.
 
 ## DSH Home Generation and Upgrade
