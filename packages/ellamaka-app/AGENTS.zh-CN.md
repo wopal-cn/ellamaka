@@ -1,7 +1,7 @@
 ---
 name: ellamaka-app agent rules
 description: Ellamaka App 长期有效的 SolidJS 界面、状态、异步与验证规则
-maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更新 AGENTS.md。
+maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更新 AGENTS.md。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules

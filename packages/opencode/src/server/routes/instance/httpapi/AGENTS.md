@@ -1,6 +1,7 @@
 ---
 name: httpapi route rules
 description: Effect HttpApi route patterns for instance endpoints, including streaming HTTP responses
+maintenance: Maintain only when a long-lived HttpApi route pattern or streaming response contract changes; never record one-off route fixes. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # HttpApi Route Patterns

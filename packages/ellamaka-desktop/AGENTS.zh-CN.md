@@ -1,7 +1,7 @@
 ---
 name: ellamaka-desktop rules
 description: Ellamaka Desktop 长期有效的 Electron 壳层、IPC、sidecar 归属与验证规则
-maintenance: 仅保留 ellamaka-desktop 独有的长期约束；改动时同步更新 AGENTS.md。
+maintenance: 仅保留 ellamaka-desktop 独有的长期约束；改动时同步更新 AGENTS.md。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules

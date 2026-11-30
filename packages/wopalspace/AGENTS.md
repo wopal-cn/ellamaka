@@ -1,7 +1,7 @@
 ---
 name: WopalSpace module agent rules
 description: Long-lived architecture, implementation, testing, debugging, and verification rules for the WopalSpace application module
-maintenance: Maintain this file only when long-lived implementation, testing, debugging, or verification constraints change and cannot be carried by code, tests, or DESIGN alone; record only rules that affect future Agent decisions, never one-off tasks, implementation facts, incident history, or information directly evident from the code.
+maintenance: Maintain this file only when long-lived implementation, testing, debugging, or verification constraints change and cannot be carried by code, tests, or DESIGN alone; record only rules that affect future Agent decisions, never one-off tasks, implementation facts, incident history, or information directly evident from the code. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

@@ -1,6 +1,7 @@
 ---
 name: llm package rules
 description: LLM package development rules for Effect-based HTTP clients, streams, and codecs
+maintenance: Maintain only when a long-lived Effect HTTP client, stream, or codec boundary changes; never record one-off tasks or implementation facts. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # LLM Package Guide

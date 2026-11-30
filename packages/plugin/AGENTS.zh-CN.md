@@ -1,6 +1,7 @@
 ---
 name: plugin 包 AGENT RULES
 description: Plugin SDK 包，提供 server 插件（tools、hooks、auth）和 TUI 插件（slots、routes、commands、theme）的类型定义
+maintenance: 仅在长期有效的插件契约面（tools、hooks、slots、routes、theme）或其类型边界发生变化时维护；不记录一次性任务或实现事实。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules

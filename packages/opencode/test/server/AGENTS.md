@@ -1,6 +1,7 @@
 ---
 name: opencode server test rules
 description: Server and HttpApi middleware test patterns for test/server
+maintenance: Maintain only when a long-lived server/HttpApi test pattern or middleware test convention changes; never record one-off test fixes. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Server Test Guide

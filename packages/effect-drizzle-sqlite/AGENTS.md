@@ -1,6 +1,7 @@
 ---
 name: effect-drizzle-sqlite package rules
 description: Vendored Drizzle Effect SQLite adapter rules for generic Drizzle + Effect + SQLite usage
+maintenance: Maintain only when the vendored adapter's long-lived usage boundary, upstream-sync rule, or gate changes; never record one-off tasks or implementation facts. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Effect Drizzle SQLite

@@ -1,6 +1,7 @@
 ---
 name: ellamaka-release package
 description: Centralized build/release tooling for the ellamaka fork (identity, build, manifests, Gitee, cleanup, upstream lock, legacy inventory)
+maintenance: Maintain only when a long-lived release/release-identity boundary, workflow rule, or manifest contract changes; never record one-off release incidents or version bumps. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

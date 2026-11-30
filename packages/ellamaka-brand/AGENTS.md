@@ -1,6 +1,7 @@
 ---
 name: ellamaka build package
 description: Branding constants, WopalSpace detection, installation guard, and branded CLI build for the ellamaka fork
+maintenance: Maintain only when a long-lived branding constant, detection rule, install guard, or build-injection boundary changes; never record one-off tasks or implementation facts. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

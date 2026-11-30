@@ -1,6 +1,7 @@
 ---
 name: ellamaka-cordis rules
 description: ellamaka-cordis 长期有效的 DSH 桥接、运行时闭包、profile 与验证规则
+maintenance: 仅在长期的桥接边界、DSH 闭包/profile 契约、命令或门禁发生变化时维护；不记录一次性任务、实现事实或事故历史。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules

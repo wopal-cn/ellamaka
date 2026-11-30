@@ -1,7 +1,7 @@
 ---
 name: ellamaka-app agent rules
 description: Long-lived SolidJS UI, state, async, and verification rules for Ellamaka App
-maintenance: Keep only durable constraints unique to ellamaka-app; update AGENTS.zh-CN.md in the same change.
+maintenance: Keep only durable constraints unique to ellamaka-app; update AGENTS.zh-CN.md in the same change. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

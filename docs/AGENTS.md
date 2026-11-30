@@ -1,6 +1,7 @@
 ---
 name: Ellamaka Documentation AGENT RULES
 description: Long-lived rules for maintaining Ellamaka design documents and Plan review aids
+maintenance: Maintain only when the documentation standard, doc gate command, or a project-local doc convention changes; never record one-off review findings or Plan scope. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

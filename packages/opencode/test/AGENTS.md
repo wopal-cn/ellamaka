@@ -1,6 +1,7 @@
 ---
 name: opencode test rules
 description: Test fixtures and patterns for the opencode package test suite
+maintenance: Maintain only when a long-lived fixture pattern, test-layer rule, or readiness helper convention changes; never record one-off test fixes. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Test Fixtures Guide

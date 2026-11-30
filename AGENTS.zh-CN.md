@@ -1,7 +1,7 @@
 ---
 name: Ellamaka AGENT RULES
 description: Ellamaka 长期有效的架构边界、实施、日志与验证规则
-maintenance: 仅当长期有效的 Agent 工作边界、命令或门禁改变时维护；不记录一次性任务、实现事实或故障记录。本规范维护必须遵循 space-master 中 agent rules 维护规范。
+maintenance: 仅当长期有效的 Agent 工作边界、命令或门禁改变时维护；不记录一次性任务、实现事实或故障记录。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules

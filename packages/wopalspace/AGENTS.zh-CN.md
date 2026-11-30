@@ -1,7 +1,7 @@
 ---
 name: WopalSpace 模块开发规则
 description: WopalSpace 应用层模块长期适用的架构、实现、测试、调试与验证约束
-maintenance: 仅当模块出现长期有效且无法由代码、测试或 DESIGN 自身承载的开发、测试、调试或验证约束变化时维护本文件；只记录会影响未来 Agent 决策的规则，禁止写入一次性任务、实现事实、故障记录或可从代码直接得出的说明。
+maintenance: 仅当模块出现长期有效且无法由代码、测试或 DESIGN 自身承载的开发、测试、调试或验证约束变化时维护本文件；只记录会影响未来 Agent 决策的规则，禁止写入一次性任务、实现事实、故障记录或可从代码直接得出的说明。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules
@@ -87,7 +87,7 @@ maintenance: 仅当模块出现长期有效且无法由代码、测试或 DESIGN
 
 评审流程与缺陷报告边界继承 `../../AGENTS.md`；本节只补充 WopalSpace 专项检查。
 
-### WopalSpace 专项检查
+### WopalSpace-specific checkpoints
 
 - 检查职责是否越过 WopalSpace application owner 边界，或形成第二套公开 contract。
 - 检查源码是否按业务 owner 保持内聚，是否出现跨域 deep import、调用方复制、技术层横切、万能 shared 目录或没有实际价值的提前抽象。

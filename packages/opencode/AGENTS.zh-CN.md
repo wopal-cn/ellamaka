@@ -1,6 +1,7 @@
 ---
 name: opencode package AGENT RULES
 description: Main inherited OpenCode engine package for CLI, runtime, config, server, session, tools, storage, and TUI integration
+maintenance: 仅在长期有效的引擎边界、模块形态规则、命令或门禁发生变化时维护；不记录一次性任务、实现事实或事故历史。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules
@@ -10,6 +11,7 @@ description: Main inherited OpenCode engine package for CLI, runtime, config, se
 权威引用：
 
 - Project DESIGN: `../../docs/DESIGN.md`
+- Core Readiness contract: `../../docs/DESIGN.md#core-readiness-and-preparation`
 - Parent Rules: `../../AGENTS.md`
 - Test Rules: `test/AGENTS.md`
 - Server Test Rules: `test/server/AGENTS.md`
@@ -58,7 +60,7 @@ description: Main inherited OpenCode engine package for CLI, runtime, config, se
 - 单文件模块名为 `index.ts` 时，self-reexport source 使用 `"."`，不要用 `"./index"`。
 - `src/config` 新增模块时遵循现有 self-export pattern，例如 `export * as ConfigAgent from "./agent"`。
 - Drizzle schema 位于 `src/**/*.sql.ts`。
-- Drizzle table 和 column 使用 snake_case；join columns 使用 `<entity>_id`；indexes 使用 `<table>_<column>_idx`。
+- Drizzle table 和 column 使用 snake*case；join columns 使用 `<entity>_id`；indexes 使用 `<table>*<column>\_idx`。
 - migration 由 Drizzle Kit 生成到 `migration/<timestamp>_<slug>/migration.sql` 和 `snapshot.json`。
 - migration tests 读取 per-folder layout；不要依赖 `_journal.json`。
 - 使用 `Effect.gen(function* () { ... })` 组合 Effect。
@@ -69,11 +71,11 @@ description: Main inherited OpenCode engine package for CLI, runtime, config, se
 - 需要 `Date` 时优先 `DateTime.nowAsDate`，不要用 `new Date(yield* Clock.currentTimeMillis)`。
 - multi-field data 使用 `Schema.Class`；single-value types 使用 branded schemas。
 - typed errors 使用 `Schema.TaggedErrorClass`；defect-like causes 使用 `Schema.Defect`。
-- 在 `Effect.gen` / `Effect.fn` 中直接 `yield* new MyError(...)`，不要包一层 `Effect.fail(new MyError(...))`。
+- 在 `Effect.gen` / `Effect.fn` 中优先 `yield* new MyError(...)`，不要写成 `yield* Effect.fail(new MyError(...))`。
 - 所有 services 使用 `makeRuntime` (from `src/effect/run-service.ts`)。It returns `{ runPromise, runFork, runCallback }` backed by a shared memoMap that deduplicates layers.
 - per-directory state（需 per-instance cleanup）使用 `InstanceState` (`src/effect/instance-state.ts`)，基于 ScopedCache 按 directory 隔离，自动 dispose；需要目录隔离的 service 必须用它。
 - `InstanceState.make` closure 内直接完成 work，cleanup 用 `Effect.addFinalizer` / `Effect.acquireRelease`，background consumers 用 `Effect.forkScoped`；不额外加 fibers、`ensure()`、`started` flags。
-- `bootstrap.ts` 已将 `init()` 包装为 fire-and-forget，service 内部 `init()` 保持 synchronous；如需非阻塞在调用点 fork，不在 make closure 内 fork。
+- `bootstrap.ts` 已将 `init()` 包装为 fire-and-forget，service 内部 `init()` 保持 synchronous；如需非阻塞在调用点 fork，不在 `make` closure 内 fork。
 - Effect v4 beta 没有 `Effect.fork` 和 `Effect.forkDaemon`；使用 `Effect.forkIn(scope)`。
 - Effect 服务中优先 yield 既有 Effect services；避免直接使用 ad hoc platform APIs。
 - effectful file I/O 优先 `FileSystem.FileSystem`，process 优先 `ChildProcessSpawner.ChildProcessSpawner` + `ChildProcess.make(...)`，HTTP 优先 `HttpClient.HttpClient`。

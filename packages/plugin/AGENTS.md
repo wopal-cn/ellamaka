@@ -1,6 +1,7 @@
 ---
 name: plugin package AGENT RULES
 description: Plugin SDK package providing type definitions for server plugins (tools, hooks, auth) and TUI plugins (slots, routes, commands, theme)
+maintenance: Maintain only when a long-lived plugin contract surface (tools, hooks, slots, routes, theme) or its type boundary changes; never record one-off tasks or implementation facts. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

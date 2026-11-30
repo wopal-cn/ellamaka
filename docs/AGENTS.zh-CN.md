@@ -1,6 +1,7 @@
 ---
 name: Ellamaka Documentation AGENT RULES
 description: Ellamaka 设计文档与 Plan 评审辅助文件的长期维护规则
+maintenance: 仅在文档规范、文档门禁命令或项目本地文档约定发生变化时维护；不记录一次性评审发现或 Plan 范围。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules

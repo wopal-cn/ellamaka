@@ -1,6 +1,7 @@
 ---
 name: opencode package AGENT RULES
 description: Main inherited OpenCode engine package for CLI, runtime, config, server, session, tools, storage, and TUI integration
+maintenance: Maintain only when a long-lived engine boundary, module shape rule, command, or gate changes; never record one-off tasks, implementation facts, or incident history. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

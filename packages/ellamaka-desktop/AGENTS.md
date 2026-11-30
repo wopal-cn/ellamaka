@@ -1,7 +1,7 @@
 ---
 name: ellamaka-desktop rules
 description: Long-lived Electron shell, IPC, sidecar ownership, and verification rules
-maintenance: Keep only durable constraints unique to ellamaka-desktop; update AGENTS.zh-CN.md in the same change.
+maintenance: Keep only durable constraints unique to ellamaka-desktop; update AGENTS.zh-CN.md in the same change. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules

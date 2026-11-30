@@ -1,6 +1,7 @@
 ---
 name: session llm runtime boundaries
 description: Adapter boundaries behind the opencode session LLM service
+maintenance: Maintain only when a long-lived adapter boundary behind the session LLM service changes; never record one-off implementation facts. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Session LLM Runtime Boundaries

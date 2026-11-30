@@ -1,6 +1,7 @@
 ---
 name: ellamaka build package
 description: Branding constants, WopalSpace detection, installation guard, and branded CLI build for the ellamaka fork
+maintenance: 仅在长期有效的品牌常量、检测规则、安装守卫或构建注入边界发生变化时维护；不记录一次性任务或实现事实。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
 # Agent Development Rules
@@ -37,7 +38,7 @@ description: Branding constants, WopalSpace detection, installation guard, and b
 - `branding.ts` 是品牌常量唯一真相源；所有品牌值变更只改此文件。
 - `detect.ts` 通过检测 `.wopal/.git` 是否为普通文件（worktree marker）判断 WopalSpace，停止条件为 home 目录或文件系统根。
 - `isWopalInstall()` 使用 `WOPAL_HOME` 环境变量（支持 `~/` 前缀），路径判断替代 channel 名前缀判断。
-- `build.ts` 是唯一构建入口，禁止直接运行上游构建脚本；构建参数通过 `--arch` 和 `--web-ui` 控制。
+- `packages/ellamaka-release/src/cli/build.ts` 是唯一构建入口，禁止直接运行上游构建脚本；构建参数通过 `--arch` 和 `--web-ui` 控制。
 - 新增品牌常量或修改 channel 命名后，同步更新 `../../docs/DESIGN.md` 的品牌身份章节。
 
 ## Testing

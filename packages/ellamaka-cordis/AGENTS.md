@@ -1,6 +1,7 @@
 ---
 name: ellamaka-cordis rules
 description: Long-lived DSH bridge ownership, runtime closure, profile, and verification rules
+maintenance: Maintain only when a long-lived bridge boundary, DSH closure/profile contract, command, or gate changes; never record one-off tasks, implementation facts, or incident history. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # Agent Development Rules
