@@ -12,6 +12,14 @@
 > - `./DESIGN-onboarding.md` — Setup/Onboarding 如何消费统一 SDK
 > - `./DESIGN-distribution.md` — SDK npm 发布与产品分发
 
+## Overview and Scope
+
+`@wopal/ellamaka-sdk` 是 Ellamaka 产品体系唯一对外发布的 service SDK：第三方、Browser、Desktop 和 Wopal CLI 都通过它访问平台能力。它同时覆盖 Runtime（health、Session、Agent、PTY、Tool、Provider、事件）与 WopalSpace（Setup、Ontology、Space 及其查询/文件能力）。
+
+最需要注意的一条：SDK 只从 Public Platform HttpApi 生成，官方 App 专用的投影留在私有 App BFF，不进公开契约也不进 SDK 的 SemVer。私有 `@wopal/wopalspace` 本身不发布。
+
+本文讲公开契约、generated client、HTTP 与 local 两种 transport、契约发现和发布边界。App BFF 边界归 [WopalSpace Application Domain](./DESIGN-wopalspace.md)，npm 发布归 [Distribution](./DESIGN-distribution.md)。
+
 ## Purpose
 
 `@wopal/ellamaka-sdk` 是 Ellamaka 产品体系唯一公开的 service SDK。
@@ -138,6 +146,14 @@ client.wopalSpace.space.*
 HTTP client 访问 Server 的 **Public Platform surface**；它不承诺 Server 上的 app-private/internal route。本机 WopalSpace client 从同一 public generated source/type 中暴露 `wopalSpace` application subset，不复制一套 DTO 或业务方法定义。
 
 `ellamaka-app` 可以从 Official App BFF contract 生成自己的 private client。该 client 的 projection DTO 只服务官方 App，不是 Runtime/WopalSpace domain DTO 的第二份来源。
+
+### Generated Client Consistency
+
+生成客户端由两个文件共同决定一个字段的线上行为：类型层与运行时的参数映射层。
+
+**类型存在不等于运行时会发送**。接口新增字段后如果只重新生成类型，或生成中断留下半新状态，运行时的映射层缺少对应键会让客户端在编码时静默丢弃该字段，没有报错也没有日志。
+
+验收方式是对新增字段在两个文件中都能检索到，或全量重新生成后比对差异。
 
 ## Official App BFF Boundary
 

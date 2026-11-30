@@ -14,6 +14,14 @@
 > - `./DESIGN-dsh-base.md` — DSH closure、Home、profile 与运行时激活
 > - `../../../.wopal/docs/DESIGN-assembly.md` — Ontology 装配、Space 物化与能力选择规则
 
+## Overview and Scope
+
+`@wopal/wopalspace` 是 Ellamaka monorepo 内部的 private 应用层，集中实现 Setup、Ontology、Space 以及少量已正式注册的 Wopal 产品设置写入。这样 GUI、Workbench、Wopal CLI 和自动化调用看到的是同一套业务规则，而不是各自实现一遍。
+
+最需要注意的是边界：它不向 npm 消费者发布，公开调用一律经 `@wopal/ellamaka-sdk`；Product 安装与 update 不迁入这里，仍归 Wopal CLI。
+
+本文描述目标态架构、能力范围、公开契约、核心流程与状态归属，不描述迁移步骤。
+
 ## Purpose
 
 `@wopal/wopalspace` 是 Ellamaka monorepo 内部的 private WopalSpace 应用层 package。

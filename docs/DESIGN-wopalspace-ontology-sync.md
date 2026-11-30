@@ -11,6 +11,14 @@
 > - `./DESIGN-wopalspace.md` — WopalSpace application 领域、operation 与状态归属
 > - `./DESIGN-ellamaka-sdk.md` — Public Platform contract、HTTP 与 trusted-local transport
 
+## Overview and Scope
+
+Ontology 仓库同时承载共享能力内容和 Git 协作历史，所以"同步"必须同时回答两个问题：内容有没有对齐、这条 commit 有没有真正进入对方的历史。本模块就是这套同步事务与历史对账。
+
+最需要注意的是两者的独立性：文件 tree 一致只代表内容对齐，source commit 还没进入 local ancestry 时仍然需要完成 history reconciliation，否则后续的 `merge-base`、three-dot diff 和清理门禁都失去稳定基线。对账过程不得制造与 source-chain 无关的过程提交。
+
+本文讲 source-chain 状态模型、同步事务、history reconciliation、状态输出与正式 Git 历史契约。WopalSpace 应用领域与 operation 归属见 [WopalSpace Application Domain](./DESIGN-wopalspace.md)。
+
 ## Purpose
 
 Ontology repository 同时承载共享能力内容与 Git 协作历史。`local main` 可以通过贡献分支把内容送到 upstream；GitHub merge、squash 与 rebase 都可能让 upstream 得到新的 commit identity。此时文件 tree 可以已经一致，而 commit ancestry 仍然分叉。
@@ -342,7 +350,7 @@ upstream/main:  `------ U -------'
 9. 任一 stage conflict 时整个 candidate 丢弃，不得留下半完成 `local main`；`local main` 成功而 `origin/main` push 失败时分开报告 partial success，且清理失败不得触碰贡献 worktree/branch。
 10. Contribution branch/worktree lifecycle 与删除授权不属于 sync。
 
-## Reference Documents
+## References
 
 | Document                                  | Purpose                    |
 | ----------------------------------------- | -------------------------- |

@@ -1,7 +1,7 @@
 # Ellamaka — Config Consumption
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-11-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -15,13 +15,11 @@
 
 ## Overview and Scope
 
-Ellamaka 从产品内置默认值、用户全局配置、空间公共配置与空间本地配置中按固定顺序解析实例配置，向 Server 插件和 TUI 插件统一交付生效表，并通过 `config-v2` HTTP 接口暴露只读视图与受控的 `wopal.dsh.web.enabled` 全局写面。
+Ellamaka 按固定顺序把产品内置默认值、用户全局配置、空间公共配置和空间本地配置合并成一份实例配置，交给 Server 插件和 TUI 插件，并通过 `config-v2` HTTP 接口对外给出只读视图，以及一个受控的 `wopal.dsh.web.enabled` 全局写面。
 
-**Owned Here**：三层配置的合并优先级、`wopal.pluginConfig` 的整表交付与类型校验、`config-v2` 窄读写面契约，以及宿主启动前对全局 `wopal.execution.shellEnv` 的读取约束。
+最需要注意的是写入边界：`config-v2` 只接受这一个 key 的全局布尔写入，其他写入路径一律拒绝，实现细节归 [WopalSpace Application Domain](./DESIGN-wopalspace.md)。
 
-**Handled Elsewhere**：`wopal.dsh.web.enabled` 的持久化写入实现由 [DESIGN-wopalspace.md](./DESIGN-wopalspace.md) 拥有；DSH 原生 `cordis.patch.yml` 生命周期由 [DESIGN-dsh-base.md](./DESIGN-dsh-base.md) 拥有；未落地的完整多键配置写入与图形设置面板属于提案方向。
-
-**Source Carrier**：`packages/opencode/src/config/`、`packages/opencode/src/server/routes/instance/httpapi/groups/config.ts`、`packages/wopalspace/src/product-settings.ts`。
+本文讲三层合并的优先级、`wopal.pluginConfig` 的整表交付与类型校验、`config-v2` 的窄读写面，以及宿主启动前直读全局 `wopal.execution.shellEnv` 的约束。DSH 原生 `cordis.patch.yml` 的生命周期归 [DSH 基础设计](./DESIGN-dsh-base.md)；完整多键写入与图形设置面板属于提案方向。
 
 ## Reading: Product Defaults + User Global + Space Override
 
@@ -50,11 +48,53 @@ TUI 插件走同一契约的另一条装载链：TUI 配置链与 Server 使用�
 
 ## Config Surface and Bootstrap Consumption
 
-- **`config-v2` 窄契约**（完整接口定义见 [DESIGN.md](./DESIGN.md#config-surface)）：
-  - `GET /config-v2` 由引擎从实例状态直接返回 `effective.ellamaka`、`effective.wopal.dsh.web.enabled` 与 `effective.wopal.pluginConfig`；`/config` 维持原有运行时视图不变。
-  - `PATCH /config-v2` 仅接受 `target="global"` 对 `wopal.dsh.web.enabled` 的布尔写入，经 `@wopal/wopalspace` 受控 settings writer 保留 JSONC 注释与无关字段并原子落盘，固定返回 `apply: "restart-required"`。
-  - `wopal.dsh.web.enabled` 只属于用户全局 `$WOPAL_HOME/config/settings.jsonc`，默认 `true`，Space 层不覆盖它；`ellamaka-tools` 的进程级开关只认 `ELLAMAKA_DSH_TOOLS`，与本字段互不替代。
-- **宿主机启动环境直读**：`wopal.execution.shellEnv` 与 `wopal.execution.execWritableRoots` 同样只从用户全局 `$WOPAL_HOME/config/settings.jsonc` 读取。Desktop Main 在确定本次产品根后直接读取 `wopal.execution.shellEnv` 合成宿主环境，与 Server 及 `config-v2` 生命周期解耦（见 [DESIGN-desktop.md](./DESIGN-desktop.md#desktop-host-environment)）。
+Workbench 经引擎 HTTP 配置面获取生效配置，供权限选择器与产品设置消费。读面由引擎从自己的加载状态直答，不经 CLI；既有 `/config` 端点维持 Ellamaka 运行时视图，不扩展。`config-v2` 的持久写入调用 private `@wopal/wopalspace` 的受控 settings writer，HTTP handler 不直接编辑 JSONC。
+
+本机启动前必须使用的执行环境事实直接来自同一 canonical 全局文件 `$WOPAL_HOME/config/settings.jsonc`。Desktop Main 先按显式继承值、同次 shell 恢复值、产品默认目录的顺序确定本次产品根，再从该根读取 `wopal.execution.shellEnv`；普通变量按策略合成，WOPAL_HOME 作为产品启动参数固定写入。Main 的目录消费方和 sidecar 启动/重启显式复用同一结果，详细合同见 [Desktop Host Environment](./DESIGN-desktop.md#desktop-host-environment)；该 bootstrap read 不等待 Server 或 `config-v2`，也不创建 Desktop 私有配置源。`wopal.execution.execWritableRoots` 当前由需要本机 exec sandbox 的产品入口消费，Desktop Host Environment 聚合不读取它。
+
+```typescript
+// 读——引擎直接从自己的加载状态回答，不走 CLI
+HttpApiEndpoint.get("configGet", "/config-v2", {
+  query: WorkspaceRoutingQuery,
+  success: described(ConfigV2ReadResponse, "Effective configuration read surface"),
+})
+
+HttpApiEndpoint.patch("configUpdate", "/config-v2", {
+  query: WorkspaceRoutingQuery,
+  payload: {
+    target: "global",
+    updates: [{ key: "wopal.dsh.web.enabled", value: boolean }],
+  },
+  success: { changed: boolean, apply: "restart-required" },
+})
+```
+
+响应形状：
+
+```jsonc
+{
+  "effective": {
+    "ellamaka": {
+      /* 实例合并后的引擎配置，与 /config 同源同值 */
+    },
+    "wopal": {
+      "dsh": {
+        "web": { "enabled": true },
+      },
+      "pluginConfig": {
+        /* 三层合并后的插件行为配置表 */
+      },
+    },
+  },
+}
+```
+
+- 端点挂实例作用域中间件（Instance Context + Workspace Routing + Authorization），两种运行模式通用。`effective.wopal.dsh.web.enabled` 始终来自用户全局 `$WOPAL_HOME/config/settings.jsonc`，缺省为 `true`，不读取 Space override；`effective.wopal.pluginConfig` 继续按当前 Instance 的配置链求值：General 为“内置默认 + 用户全局”，Space 为“内置默认 + 用户全局 + Space public + Space local”，其它非 WopalSpace Instance 保持兼容链。
+- `effective.ellamaka` 与 `/config` 同源同值（`$VAR` 已在加载时代换）；`effective.wopal.pluginConfig` 为配置文件镜像，`$VAR` 不代换，引用解析发生在消费方插件内部。
+- `PATCH /config-v2` 当前只接受 `target="global"` 的 `wopal.dsh.web.enabled` 布尔写入。writer 保留 JSONC 注释、未知字段与其他 Wopal 配置；不支持的 key 或 Space target 明确拒绝。成功写入只改变下次 Server/sidecar 启动的 Web profile 意图，因此返回 `restart-required`。
+- DSH Web Tab 的运行时显隐只认 `/global/health.dsh.web`，不直接把磁盘修改伪装成已生效 runtime 状态。Workbench Settings 可以在写入后提示并触发现有的 Local Server 重启入口。
+- General 与 Space 使用同一套沙箱采用判据：沙箱选择器只在 `dsh.tools=ready` 且当前 Instance 的 `effective.wopal.pluginConfig["dsh-adapter"].sandbox.enabled === true` 时提供 DSH 模式；默认模式取 `sandbox.mode`。Tools profile 加载失败时使用 Native Tools，单次 DSH 工具调用失败不改变 profile 状态或触发 Native 重试。
+- 更广泛的多 key、global/space mutation、来源标签、reset-key 与 DSH native 配置投影不属于当前 `config-v2` 窄写面。
 
 ## Business Rules and Failure Boundaries
 
@@ -62,7 +102,7 @@ TUI 插件走同一契约的另一条装载链：TUI 配置链与 Server 使用�
 - **只读与作用域拒绝**：对 Space 公共层 `<space>/.wopal/config/settings.jsonc`、非 `global` target 或未注册键名发起 `PATCH /config-v2` 写入时，受控 writer 必须明确拒绝并保持原文件逐字节不变。
 - **热生效边界**：`wopal.dsh.web.enabled` 的磁盘修改不即时挂载或卸载运行中的 Web profile，必须重启 Server/sidecar 后在新生命周期生效；`wopal.pluginConfig` 仅在配置加载/重载周期向插件交付。
 
-## Reference Documents
+## References
 
 | Document                                  | Purpose                                    |
 | ----------------------------------------- | ------------------------------------------ |

@@ -10,11 +10,17 @@
 
 ---
 
-## Overview and Core Concepts
+## Overview and Scope
 
-Ellamaka Workbench 是 `packages/ellamaka-app` 的运行阶段界面；同一个前端 package 还承载配置阶段 `/onboarding`。该包从上游 `packages/app` 独立复制而来，是 Ellamaka 自有的应用副本。
+Ellamaka Workbench 是 `packages/ellamaka-app` 的运行阶段界面：用户在浏览器或桌面窗口里开会话、切模型、用终端、管理空间。同一个前端 package 还承载配置阶段的 `/onboarding`，两者属于同一个应用。
 
-**根本边界**：`packages/ellamaka-app` 独立演进，完整拥有 Workbench 与 Chat 的产品体验，可以根据目标体验重组页面、组件、状态与样式。需要参考上游 UI 实现时，从 `labs/ref-repos/opencode/packages/app` 读取。
+最需要注意的是所有权：`ellamaka-app` 从上游 `packages/app` 复制后独立演进，完整拥有 Workbench 与 Chat 的产品体验，可以按目标体验重组页面、组件、状态与样式；需要参照上游实现时只读 `labs/ref-repos/opencode/packages/app`。
+
+本文讲架构选择、状态模型与交互流程。Electron 承载与共享 PTY 生命周期归 [Desktop](./DESIGN-desktop.md)，前端开发规则（状态所有权、事务一致性、effect 竞态）归 `packages/ellamaka-app/AGENTS.md`。
+
+## Package Relationship and Core Concepts
+
+该 package 与上游的分工：
 
 | 维度     | 上游 `packages/app` | `packages/ellamaka-app`     |
 | -------- | ------------------- | --------------------------- |
