@@ -64,15 +64,16 @@ Run package-local tests from their owning package. Repository-root test commands
 
 ## Quality Gates
 
-| Gate              | Command                                                | Blocks work when                               |
-| ----------------- | ------------------------------------------------------ | ---------------------------------------------- |
-| Format / lint     | `bun run lint`, `bun run format:check`                 | new diagnostic, baseline change, or bad format |
-| Type check        | `bun run typecheck`                                    | type error                                     |
-| Unit tests        | `bun run test:unit`                                    | any failure                                    |
-| Integration tests | `bun run test:integration`                             | any failure                                    |
-| End-to-end tests  | `bun run test:e2e`                                     | any failure                                    |
-| Test isolation    | `bun run check:test-isolation`                         | new violation                                  |
-| Build / package   | `./scripts/build.sh cli`, `./scripts/build.sh desktop` | build or packaging failure                     |
+| Gate                | Command                                                                                          | Blocks work when                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| Format / lint       | `bun run lint`, `bun run format:check`                                                           | new diagnostic, baseline change, or bad format   |
+| Type check          | `bun run typecheck`                                                                              | type error                                       |
+| Unit tests          | `bun run test:unit`                                                                              | any failure                                      |
+| Integration tests   | `bun run test:integration`                                                                       | any failure                                      |
+| End-to-end tests    | `bun run test:e2e`                                                                               | any failure                                      |
+| Test isolation      | `bun run check:test-isolation`                                                                   | new violation                                    |
+| Build / package     | `./scripts/build.sh cli`, `./scripts/build.sh desktop`                                           | build or packaging failure                       |
+| Agent rules         | `python3 ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base origin/main` | an `AGENTS.md` in the diff fails the check       |
 
 Widen verification to the risk boundary instead of running the whole suite after every edit. Every change still needs the layer that can prove it; only the scope changes, and the full local replica runs once before delivery:
 

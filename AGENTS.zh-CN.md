@@ -64,15 +64,16 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 ## Quality Gates
 
-| 门禁        | 命令                                                   | 阻断条件                          |
-| ----------- | ------------------------------------------------------ | --------------------------------- |
-| 格式与 lint | `bun run lint`、`bun run format:check`                 | 新增诊断、baseline 变动或格式不符 |
-| 类型检查    | `bun run typecheck`                                    | 类型错误                          |
-| 单元测试    | `bun run test:unit`                                    | 任一失败                          |
-| 集成测试    | `bun run test:integration`                             | 任一失败                          |
-| 端到端测试  | `bun run test:e2e`                                     | 任一失败                          |
-| 测试隔离    | `bun run check:test-isolation`                         | 新增违规                          |
-| 构建与打包  | `./scripts/build.sh cli`、`./scripts/build.sh desktop` | 构建或打包失败                    |
+| 门禁          | 命令                                                                                             | 阻断条件                            |
+| ------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| 格式与 lint   | `bun run lint`、`bun run format:check`                                                           | 新增诊断、baseline 变动或格式不符   |
+| 类型检查      | `bun run typecheck`                                                                              | 类型错误                            |
+| 单元测试      | `bun run test:unit`                                                                              | 任一失败                            |
+| 集成测试      | `bun run test:integration`                                                                       | 任一失败                            |
+| 端到端测试    | `bun run test:e2e`                                                                               | 任一失败                            |
+| 测试隔离      | `bun run check:test-isolation`                                                                   | 新增违规                            |
+| 构建与打包    | `./scripts/build.sh cli`、`./scripts/build.sh desktop`                                           | 构建或打包失败                      |
+| 守则一致性    | `python3 ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base origin/main` | diff 中任一 `AGENTS.md` 校验失败    |
 
 验证范围按风险边界放大，不要每次改动都跑全量套件。每次变更仍必须跑能证明它的那一层，变的只是范围；完整本地副本在交付前跑一次：
 
