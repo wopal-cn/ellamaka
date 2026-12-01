@@ -195,6 +195,7 @@ export function startDshPluginService(options: DshPluginServiceOptions): DshPlug
       const patches = composeFullPatchStack({
         profileLayers: stack.profileLayers,
         userPatches: readUserPatchLayer(options.home, container.profile),
+        userHomePatches: stack.userHomePatches,
         extraPatches: stack.extraPatches,
         homePatches: stack.homePatches,
         hostPatches: stack.hostPatches,

@@ -5,7 +5,7 @@ import { DSH_CLOSURE_VERSION } from "./closure-version.js"
 // Runtime manifest types & pure helpers for the DSH production materialisation
 // (DESIGN-dsh-base.md).
 //
-// The manifest carries ONLY the DSH official DIRECT dependencies as exact
+// The manifest carries ONLY the DSH runtime direct dependencies as exact
 // versions (the single editing source is `packages/ellamaka-cordis/package.json`).
 // The complete transitive lock is generated at build time and binds this
 // manifest's fingerprint. Runtime materialization consumes that embedded lock
@@ -21,7 +21,7 @@ export interface DshRuntimeManifestV1 {
   fingerprint?: string
 }
 
-/** The subset of package.json that carries DSH official direct dependencies. */
+/** The subset of package.json that carries DSH runtime direct dependencies. */
 export interface DshDependencies {
   dependencies?: Record<string, string>
 }
@@ -135,7 +135,7 @@ export function parseDshRuntimeManifest(raw: string): DshRuntimeManifestV1 {
 export function buildDshRuntimeManifest(pkg: DshDependencies): DshRuntimeManifestV1 {
   const dependencies: Record<string, string> = {}
   for (const [name, version] of Object.entries(pkg.dependencies ?? {})) {
-    if (name.startsWith("@deepseek-ai/") || name === "@deepseek-ai/dsh") {
+    if (name.startsWith("@deepseek-ai/") || name === "node-addon-require-builtin") {
       dependencies[name] = version
     }
   }

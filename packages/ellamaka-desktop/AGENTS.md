@@ -60,7 +60,9 @@ Build the opencode sidecar with `bun ../opencode/script/build-node.ts` before th
 
 - Behavior changes in this package follow the parent Testing Best Practices and its TDD applicability rule. When TDD applies to unit-level lifecycle behavior, drive the failing behavior through the Electron mock.
 - Test platform-specific lifecycle and packaging on the target OS. A build on another OS does not verify target quit/install behavior.
-- Use real CDP/native runs for GUI behavior that unit tests cannot observe.
+- Read the installed package metadata to check the Electron dependency version. To confirm the versions built into the stock development binary, use `ELECTRON_RUN_AS_NODE=1` with `-p 'process.versions'`. On macOS, avoid `Electron --version` for version checks because it enters graphical application startup.
+- Verify real windows, CDP, and `utilityProcess` in a macOS graphical session that supports native app launches. Use the Ellamaka build under test with isolated app data and `WOPAL_HOME`. Use restricted command runners for command-line checks only. Record build, packaging, and native run results separately. Cover sidecar health, cleanup on quit, and restart in native runs.
+- If Electron crashes during macOS application initialization, stop launching it and inspect the existing crash report in `DiagnosticReports`. Address the launch conditions before retrying to avoid repeated system dialogs.
 
 ## User-Supplied Rules
 

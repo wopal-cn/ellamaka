@@ -27,13 +27,19 @@
  * (the registry is a transport channel, not a version truth source — DESIGN
  * §3.4.3).
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Arborist } from "@npmcli/arborist"
+import { normalizeRuntimeLockPath } from "./runtime-lock-path.ts"
 import { buildDshRuntimeManifest, parseDshRuntimeManifest } from "../src/runtime/manifest.ts"
-import { DSH_RUNTIME_LOCK_SCHEMA, parseDshRuntimeLock, type DshRuntimeLockV1 } from "../src/runtime/lockfile.ts"
+import {
+  DSH_RUNTIME_LOCK_SCHEMA,
+  parseDshRuntimeLock,
+  validateEmbeddedLock,
+  type DshRuntimeLockV1,
+} from "../src/runtime/lockfile.ts"
 
 // Locate the package root (two levels up from this script) regardless of cwd.
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -76,7 +82,8 @@ const manifest = parseDshRuntimeManifest(readFileSync(manifestPath, "utf8"))
 // in package.json — the runtime drift gate then rejected it at materialise
 // time, after minutes of resolution work had been invested.
 const expectedManifest = buildDshRuntimeManifest(readPackageJson(join(pkgRoot, "package.json")))
-if (manifest.fingerprint !== expectedManifest.fingerprint) {
+const fingerprint = manifest.fingerprint
+if (!fingerprint || fingerprint !== expectedManifest.fingerprint) {
   fatal(
     `manifest at ${manifestPath} is out of date with package.json (file binds ${manifest.fingerprint}, package.json needs ${expectedManifest.fingerprint}); run generate-dsh-runtime-manifest.ts first`,
   )
@@ -86,7 +93,9 @@ if (manifest.fingerprint !== expectedManifest.fingerprint) {
 function readExistingLock(): DshRuntimeLockV1 | null {
   if (!existsSync(lockPath)) return null
   try {
-    return parseDshRuntimeLock(readFileSync(lockPath, "utf8"))
+    const lock = parseDshRuntimeLock(readFileSync(lockPath, "utf8"))
+    validateEmbeddedLock(lock, manifest)
+    return lock
   } catch {
     return null
   }
@@ -103,7 +112,7 @@ async function resolveLock(): Promise<Record<string, { version: string; optional
       JSON.stringify({ name: "ellamaka-dsh-closure", private: true, dependencies: manifest.dependencies }),
     )
     const arborist = new Arborist({
-      path: staging,
+      path: realpathSync(staging),
       binLinks: false,
       progress: false,
       ignoreScripts: true,
@@ -128,16 +137,12 @@ async function resolveLock(): Promise<Record<string, { version: string; optional
       if (typeof entry !== "object" || entry === null || !("version" in entry) || typeof entry.version !== "string") {
         continue
       }
-      // macOS /tmp is a symlink chain (/tmp -> /private/tmp, $TMPDIR ->
-      // /private/var/folders/...), and Arborist records package paths
-      // relative to the REAL staging root while the process sees the logical
-      // one — polluted keys carry "../.." escapes before the staging
-      // "node_modules/" segment. The runtime lock contract is root-relative
-      // paths, so anchor every key at its staging "node_modules/" marker.
-      const marker = path.indexOf("/node_modules/")
-      const normalized = marker === -1 ? path : path.slice(marker + 1)
-      if (!normalized.startsWith("node_modules/")) {
-        fatal(`arborist produced a non-root-relative package path "${path}"`)
+      const normalized = normalizeRuntimeLockPath(path)
+      if (normalized === undefined) {
+        throw new Error(`arborist produced a non-root-relative package path "${path}"`)
+      }
+      if (Object.hasOwn(out, normalized)) {
+        throw new Error(`arborist produced duplicate package path "${normalized}" after normalization`)
       }
       // Preserve npm's `optional` marker: platform-specific native-binding
       // packages (e.g. @koromix/koffi-*) are optionalDependencies and may be
@@ -157,12 +162,7 @@ if (checkOnly) {
   // Drift gate: the lock must exist and bind the current manifest fingerprint.
   const existing = readExistingLock()
   if (existing === null) {
-    fatal(`--check: generated lock missing or malformed at ${lockPath}; run the generator`)
-  }
-  if (existing.manifestFingerprint !== manifest.fingerprint) {
-    fatal(
-      `--check: generated lock at ${lockPath} binds ${existing.manifestFingerprint} but the manifest is ${manifest.fingerprint}; re-run the generator`,
-    )
+    fatal(`--check: generated lock missing, malformed, or out of date at ${lockPath}; run the generator`)
   }
   if (!quiet)
     process.stdout.write(`ok: lock up to date (${Object.keys(existing.packages).length} packages, fingerprint match)\n`)
@@ -172,7 +172,7 @@ if (checkOnly) {
 // Fast path: an in-repo lock that already binds the current fingerprint is
 // reused as-is — no re-resolution, the run finishes in milliseconds.
 const existing = readExistingLock()
-if (existing && existing.manifestFingerprint === manifest.fingerprint) {
+if (existing) {
   if (!quiet)
     process.stdout.write(
       `ok: lock already binds current manifest (${Object.keys(existing.packages).length} packages)\n`,
@@ -181,15 +181,9 @@ if (existing && existing.manifestFingerprint === manifest.fingerprint) {
 }
 
 const packages = await resolveLock()
-const output = `${JSON.stringify(
-  {
-    schema: DSH_RUNTIME_LOCK_SCHEMA,
-    manifestFingerprint: manifest.fingerprint,
-    packages,
-  },
-  null,
-  2,
-)}\n`
+const lock = { schema: DSH_RUNTIME_LOCK_SCHEMA, manifestFingerprint: fingerprint, packages } as const
+validateEmbeddedLock(lock, manifest)
+const output = `${JSON.stringify(lock, null, 2)}\n`
 
 writeFileSync(lockPath, output)
 if (!quiet) process.stdout.write(`wrote lock (${Object.keys(packages).length} packages)\n`)

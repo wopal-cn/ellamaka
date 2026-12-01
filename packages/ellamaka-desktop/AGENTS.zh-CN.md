@@ -60,7 +60,9 @@ ellamaka-desktop 是共用 ellamaka-app renderer 的 Electron 宿主。Main 拥�
 
 - 本包行为变更继承父级 Testing Best Practices 及其 TDD 适用性规则。生命周期单元行为需要 TDD 时，通过 Electron mock 先驱动出失败行为。
 - 在目标操作系统验证平台生命周期和打包；其他系统构建不能替代目标系统退出/安装验证。
-- GUI/native 行为使用真实 CDP 或平台运行验证，不能由单元测试观察的结果单独报告。
+- 查询 Electron 依赖版本时读取已安装包的元数据。要确认开发用的官方 Electron 可执行文件实际内置的版本，用 `ELECTRON_RUN_AS_NODE=1` 配合 `-p 'process.versions'`；macOS 下不要用 `Electron --version` 查版本，它会进入图形应用启动流程。
+- 在支持原生应用启动的 macOS 图形会话中验证真实窗口、CDP 和 `utilityProcess`，使用本次构建的 Ellamaka，并隔离应用数据目录和 `WOPAL_HOME`。受限命令执行环境只跑命令行检查。分别记录构建、打包和真实运行结果。运行验证覆盖 sidecar 健康检查、退出清理和重启。
+- Electron 在 macOS 应用初始化阶段异常退出时，停止启动尝试，先查看 `DiagnosticReports` 中的现有崩溃报告。处理启动条件后再重试，避免反复触发系统弹窗。
 
 ## User-Supplied Rules
 

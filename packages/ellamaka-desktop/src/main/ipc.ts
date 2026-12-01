@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell } from "electron"
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, nativeImage, shell } from "electron"
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron"
 import type { DesktopMenuAction } from "@wopal/ellamaka-app/desktop-menu"
 
@@ -15,6 +15,7 @@ import type {
   TitlebarTheme,
   WindowConfig,
 } from "../preload/types"
+import { readClipboardImage } from "./clipboard-image"
 import { runDesktopMenuAction } from "./desktop-menu-actions"
 import { getStore } from "./store"
 import { setTitlebar, updateTitlebar } from "./windows"
@@ -157,13 +158,12 @@ export function registerIpcHandlers(deps: Deps) {
     return undefined
   })
 
-  ipcMain.handle("read-clipboard-image", () => {
-    const image = clipboard.readImage()
-    if (image.isEmpty()) return null
-    const buffer = image.toPNG().buffer
-    const size = image.getSize()
-    return { buffer, width: size.width, height: size.height }
-  })
+  ipcMain.handle("read-clipboard-image", () =>
+    readClipboardImage(
+      () => clipboard.read(),
+      (buffer) => nativeImage.createFromBuffer(buffer),
+    ),
+  )
 
   ipcMain.on("show-notification", (event: IpcMainEvent, title: string, body?: string, href?: string) => {
     const notification = new Notification({ title, body })

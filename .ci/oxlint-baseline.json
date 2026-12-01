@@ -671,12 +671,6 @@
       "count": 1
     },
     {
-      "file": "packages/ellamaka-cordis/test/bun-hmr.test.ts",
-      "rule": "eslint(no-unused-vars)",
-      "message": "Variable 'insertRows' is declared but never used. Unused variables should start with a '_'.",
-      "count": 1
-    },
-    {
       "file": "packages/ellamaka-cordis/test/dsh-virtual-webserver.test.ts",
       "rule": "eslint(no-unused-vars)",
       "message": "Identifier 'Duplex' is imported but never used.",

@@ -37,6 +37,7 @@ export interface DshOverlayPatches {
 
 export interface ComposeDshDumpLayersInput {
   profile: ProfileDumpInput
+  userHomePatch?: DshOverlayPatches
   /** Loader patch rows passed verbatim (the Bridge's builders emit them). */
   extraPatches: Record<string, unknown>[]
   /** Loader patch rows for the official home (the Bridge's builders emit them). */
@@ -74,6 +75,10 @@ export function composeDshDumpLayers(input: ComposeDshDumpLayersInput): ConfigDu
       label: input.profile.patchPath,
       patches: input.profile.patches,
     })
+  }
+
+  if (input.userHomePatch?.patches.length) {
+    layers.push({ label: input.userHomePatch.file, patches: input.userHomePatch.patches })
   }
 
   // 3. Bridge extra layer (when non-empty)
@@ -197,9 +202,6 @@ export interface ToolsExtraPatchesOptions {
 /**
  * Bridge extra patches for the tools profile mount.
  *
- * `hmr`: HMR needs --expose-internals (bun lacks it); the tool surface has no
- * hot-reload need, so disable it to boot under bun.
- *
  * `tool-bash`: the per-call tool adapter context has no live session, so
  * background bash (which waits on session lifecycle) must stay off.
  */
@@ -304,6 +306,15 @@ export async function composeDshDumpProfileLayers(options: DumpDshConfigOptions)
       layers: bundleLayers,
       patches: userPatches,
     },
+    userHomePatch:
+      options.defaultOnly === true
+        ? undefined
+        : {
+            file: join(homeDir, runtime.appBoot.PROFILE_PATCH_FILENAME),
+            patches:
+              runtime.appBoot.loadOptionalPatches("ellamaka", join(homeDir, runtime.appBoot.PROFILE_PATCH_FILENAME)) ??
+              [],
+          },
     extraPatches: extra,
     homePatches: options.defaultOnly === true ? [] : homePatches(homeDir),
     overlayPatches: overlays,

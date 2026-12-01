@@ -124,9 +124,6 @@ describe("buildDshRuntimeManifest", () => {
   })
 
   test("does not leak non-DSH runtime deps into the manifest", () => {
-    // The cordis package carries @npmcli/arborist as a runtime dependency for
-    // the materialiser, but the DSH production closure must contain only the
-    // official @deepseek-ai/* packages (DESIGN §3.4.1).
     const pkgWithArborist = {
       dependencies: {
         ...PKG.dependencies,
@@ -136,6 +133,20 @@ describe("buildDshRuntimeManifest", () => {
     const m = buildDshRuntimeManifest(pkgWithArborist)
     expect(m.dependencies["@npmcli/arborist"]).toBeUndefined()
     expect(m.dependencies["@deepseek-ai/dsh"]).toBe("0.1.1-rc.2")
+  })
+
+  test("includes the Electron HMR bridge and still excludes build tooling", () => {
+    const m = buildDshRuntimeManifest({
+      dependencies: {
+        ...PKG.dependencies,
+        "node-addon-require-builtin": "0.1.10",
+        "@npmcli/arborist": "9.4.0",
+      },
+    })
+    expect(m.dependencies).toEqual({
+      ...PKG.dependencies,
+      "node-addon-require-builtin": "0.1.10",
+    })
   })
 
   test("computes a fingerprint covering the exact dependency set", () => {

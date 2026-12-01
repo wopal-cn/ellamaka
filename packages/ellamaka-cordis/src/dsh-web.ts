@@ -17,6 +17,8 @@
  * @module @wopal/ellamaka-cordis/dsh-web
  */
 import type { Context } from "@deepseek-ai/cordis"
+import { AsyncLocalStorage } from "node:async_hooks"
+import { isDeepStrictEqual } from "node:util"
 import { dirname, join } from "node:path"
 import { homedir } from "node:os"
 import { existsSync, realpathSync, writeFileSync } from "node:fs"
@@ -52,16 +54,6 @@ import type { PatchOptions } from "@deepseek-ai/cordis-plugin-include"
 const require = createRequire(import.meta.url)
 
 /**
- * Select the patch-file watcher from the capability that the running loader
- * actually exposes. Electron utility processes may run Node without its
- * private ESM loader even when their fork arguments contain
- * `--expose-internals`; the official HMR plugin rejects that shape.
- */
-export function selectUserPatchHmr(input: { isBun: boolean; loaderInternal: unknown }): "adapter" | "official" {
-  return input.isBun || input.loaderInternal === undefined ? "adapter" : "official"
-}
-
-/**
  * Shipped agent-preset composition (rc.1): the preset roster is owned by the
  * official `agent-presets` row in the dsh-web-app bundle — `default: standard`,
  * the shipped set bundled inside `@deepseek-ai/dsh-agent-presets`
@@ -70,6 +62,107 @@ export function selectUserPatchHmr(input: { isBun: boolean; loaderInternal: unkn
  * hosts assembled an anchor-relative `config/agent-presets` root by hand; rc.1
  * removed that directory and the host-side assembly with it.
  */
+
+/** Electron HMR needs the internal loader plus the native realm bridge. */
+export function supportsOfficialHmr(
+  installAnchor: string,
+  electronVersion: string | undefined = process.versions.electron,
+  makeRequire: (anchor: string) => (id: string) => unknown = createRequire,
+): boolean {
+  if (!electronVersion) return false
+  try {
+    const load = makeRequire(installAnchor)
+    const addon = load("node-addon-require-builtin") as {
+      requireBuiltin(id: string): { internalBinding?: unknown } | undefined
+    }
+    if (typeof addon.requireBuiltin("internal/bootstrap/realm")?.internalBinding !== "function") return false
+    const loader = load("@deepseek-ai/cordis-plugin-loader") as typeof import("@deepseek-ai/cordis-plugin-loader")
+    return loader.ModuleLoader.fromInternal() !== undefined
+  } catch {
+    return false
+  }
+}
+
+/** Launcher-owned readiness for the official HMR service. */
+export function createAppReady() {
+  let ready = false
+  const listeners = new Set<() => void>()
+  return {
+    service: {
+      onReady(listener: () => void) {
+        if (ready) {
+          listener()
+          return () => {}
+        }
+        listeners.add(listener)
+        return () => {
+          listeners.delete(listener)
+        }
+      },
+    },
+    commit() {
+      if (ready) return
+      ready = true
+      listeners.forEach((listener) => listener())
+      listeners.clear()
+    },
+  }
+}
+
+/** Wrap the official HMR service so Ellamaka validation and rollback stay authoritative. */
+export function createValidatedHmr(
+  Base: typeof import("@deepseek-ai/dsh-hmr").default,
+  ctx: Context,
+  rootConfig: string,
+  validate: () => Promise<void>,
+): typeof Base {
+  return class extends Base {
+    private readonly transaction = new AsyncLocalStorage<{ active: boolean }>()
+
+    override runExclusive<T>(operation: () => Promise<T>): Promise<T> {
+      return super.runExclusive(async () => {
+        const scope = { active: true }
+        try {
+          return await this.transaction.run(scope, operation)
+        } finally {
+          scope.active = false
+        }
+      })
+    }
+
+    override async reconcileProfile(requiredIds: readonly string[] = []) {
+      if (!this.transaction.getStore()?.active) {
+        throw new Error("HMR profile reconciliation must run inside runExclusive")
+      }
+      const configPath = pathToFileURL(rootConfig).href
+      const include = [...ctx.loader.entries()].find(
+        (entry) => entry.options.name === "cordis:include" && entry.options.config?.path === configPath,
+      )
+      const snapshot = include?.options.config === undefined ? undefined : structuredClone(include.options.config)
+      try {
+        const result = await super.reconcileProfile(requiredIds)
+        await validate()
+        return result
+      } catch (error) {
+        if (include && snapshot !== undefined && !isDeepStrictEqual(include.options.config, snapshot)) {
+          try {
+            await include.update({ config: snapshot })
+            await ctx.loader.await()
+            await validate()
+          } catch (restorationError) {
+            const failure = new AggregateError(
+              [error, restorationError],
+              "DSH profile configuration restoration failed",
+            )
+            ctx.logger.error(failure)
+            throw failure
+          }
+        }
+        throw error
+      }
+    }
+  }
+}
 
 /** A handle to a mounted dsh engine. */
 export interface DshHost {
@@ -97,6 +190,8 @@ export interface DshHost {
    * after an install instead of creating a competing temporary loader entry.
    */
   readonly pluginActivation?: DshPluginActivation
+  /** Configuration HMR implementation that owns this container. */
+  readonly hmrMode?: "official" | "adapter"
   /** Unmount the dsh plugin tree; the host context stays alive. */
   dispose(): Promise<void>
 }
@@ -115,6 +210,8 @@ export interface DshWebHost {
   readonly stackContext: DshPluginStackContext
   /** Host-owned activation bridge used by the web profile's market. */
   readonly pluginActivation?: DshPluginActivation
+  /** Configuration HMR implementation that owns this container. */
+  readonly hmrMode: "official" | "adapter"
   /**
    * The iframe entry path under the Ellamaka origin carrying the official
    * browser-auth launch token (`/dsh/?token=...`): the first visit exchanges
@@ -511,6 +608,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   // installed closure even when the anchor path is a symlink (pnpm layout,
   // test fixtures); for a real materialised closure it is a no-op.
   const installAnchor = realpathSync(opts.installAnchor ?? require.resolve("@deepseek-ai/dsh/package.json"))
+  const officialHmr = profileName === WEB_PROFILE_NAME && supportsOfficialHmr(installAnchor)
   if (profileName === WEB_PROFILE_NAME && opts.disablePtcRuntime !== true) installBunNodeModuleCompatibility()
   installBunSubprocessCompatibility()
   const webNodeExecutable =
@@ -589,6 +687,8 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   const builtinLayers = (): { packageName: string; patches: unknown[] }[] =>
     profileName === TOOLS_PROFILE_NAME ? [{ packageName: TOOLS_BUILTIN_LAYER_NAME, patches: toolsBasePatches() }] : []
   const userPatches = readUserPatchLayer(dshRoot, profileName)
+  const homePatchPath = join(homeDir, runtime.appBoot.PROFILE_PATCH_FILENAME)
+  const userHomePatches = () => runtime.appBoot.loadOptionalPatches("ellamaka", homePatchPath) ?? []
   // Home rows target entries by id. The standalone tools composition contains
   // only the entries it declares, so host rows for dsh-base services are not
   // applied there (official patch loading warns on every absent id).
@@ -596,6 +696,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
     ...builtinLayers().flatMap((layer) => layer.patches as Record<string, unknown>[]),
     ...profile.layers.flatMap((layer) => layer.patches as Record<string, unknown>[]),
     ...(userPatches as Record<string, unknown>[]),
+    ...userHomePatches(),
     ...extraPatches,
   ])
   // The plugin layer (D-04): composed from the store — the single source of
@@ -623,6 +724,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
       ) as { packageName: string; patches: unknown[] }[]),
     ],
     userPatches,
+    userHomePatches,
     extraPatches,
     homePatches,
   }
@@ -632,6 +734,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
       runtime.appBoot.composeEntries([input as PatchOptions[]]),
       opts.disablePtcRuntime === true,
       webNodeExecutable,
+      officialHmr,
     )
   const patches = composeFullPatchStack(stackContext)
   const rootConfig = join(profile.dir, "cordis.yml")
@@ -678,6 +781,8 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   // profile's manifest directly. Ellamaka no longer injects a `packageManager`
   // worker here — the manifest is pnpm-resolvable (local sources are `file:`),
   // so there is one installer and one owner (DESIGN-dsh-web.md「插件安装」).
+  const appReady = officialHmr ? createAppReady() : undefined
+  if (appReady) ctx.provide("appReady", appReady.service)
   ctx.provide("profileContext", {
     name: profileName,
     dir: profile.dir,
@@ -692,10 +797,11 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
         ...builtinLayers().flatMap((layer) => layer.patches),
         ...current.layers.flatMap((layer) => layer.patches),
         ...readUserPatchLayer(dshRoot, profileName),
+        ...userHomePatches(),
         ...extraPatches,
         ...homePatches,
       ]
-      return [...extraPatches, ...homePatches, ...(stackContext.hostPatches?.(layers) ?? [])]
+      return extraPatches.concat(homePatches, (stackContext.hostPatches?.(layers) ?? []) as Record<string, unknown>[])
     },
     telemetryDisabledEnv: "1",
   })
@@ -705,11 +811,24 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
     createProfilePackages(runtime.appBoot.PluginPackages, { installAnchor, dir: profile.dir }),
     {},
   )
+  let validateHmr: (() => Promise<void>) | undefined
   ctx.provide("ellamakaPluginModuleAdapter", (specifier: string, module: unknown) => {
-    if (specifier !== "@deepseek-ai/dsh-plugin-manager") return module
-    const namespace = module as typeof import("@deepseek-ai/dsh-plugin-manager")
-    const Manager = createProfilePluginManager(namespace.PluginManager, { installAnchor, dir: profile.dir })
-    return { ...namespace, default: Manager, PluginManager: Manager }
+    if (specifier === "@deepseek-ai/dsh-plugin-manager") {
+      const namespace = module as typeof import("@deepseek-ai/dsh-plugin-manager")
+      const Manager = createProfilePluginManager(namespace.PluginManager, { installAnchor, dir: profile.dir })
+      return { ...namespace, default: Manager, PluginManager: Manager }
+    }
+    if (specifier === "@deepseek-ai/dsh-hmr" && officialHmr) {
+      const namespace = module as typeof import("@deepseek-ai/dsh-hmr")
+      const ValidatedHmr = createValidatedHmr(
+        namespace.default,
+        ctx,
+        rootConfig,
+        () => validateHmr?.() ?? Promise.resolve(),
+      )
+      return { ...namespace, default: ValidatedHmr }
+    }
+    return module
   })
   const loaderFiber = await ctx.registry.plugin(runtime.pluginLoader)
   const loaderModule = createRequire(installAnchor)("@deepseek-ai/cordis-plugin-loader")
@@ -810,6 +929,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
       await lease[Symbol.asyncDispose]()
     }
   }
+  validateHmr = validate
   try {
     await validate()
   } catch (error) {
@@ -832,68 +952,88 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
       stackContext,
     },
   ]
-  const bunHmr = createBunHmr({
-    containers,
-    dshRoot,
-    ctx,
-    installAnchor,
-    afterApply: validate,
-    logger: {
-      info: (message, extra) => ctx.logger.info(message, extra),
-      warn: (message, extra) => ctx.logger.warn(message, extra),
-      error: (message, extra) => ctx.logger.error(message, extra),
-    },
-  })
-  await bunHmr.mount()
-  const refresh = async () => {
+  const reconcileProfile = async (requiredIds: readonly string[] = []) => {
     const patches = composeFullPatchStack({ ...stackContext, userPatches: readUserPatchLayer(dshRoot, profileName) })
-    await runtime.appBoot.reconcileProfilePatches(
-      ctx as unknown as Parameters<typeof runtime.appBoot.reconcileProfilePatches>[0],
-      patches as Parameters<typeof runtime.appBoot.reconcileProfilePatches>[1],
+    const result = await runtime.appBoot.recomposeProfile(
+      ctx as unknown as Parameters<typeof runtime.appBoot.recomposeProfile>[0],
+      patches as Parameters<typeof runtime.appBoot.recomposeProfile>[1],
       "ellamaka",
+      { requiredIds },
     )
+    return { ...result, pending: [] }
   }
+  const bunHmr = officialHmr
+    ? undefined
+    : createBunHmr({
+        containers,
+        ctx,
+        installAnchor,
+        afterApply: validate,
+        reconcileProfile,
+        logger: {
+          info: (message, extra) => ctx.logger.info(message, extra),
+          warn: (message, extra) => ctx.logger.warn(message, extra),
+          error: (message, extra) => ctx.logger.error(message, extra),
+        },
+      })
   const watchDisposers: (() => Promise<void>)[] = []
-  for (const file of [profile.patchPath, join(profile.dir, "package.json"), join(homeDir, "cordis.patch.yml")]) {
-    watchDisposers.push(await bunHmr.watchConfig(file, refresh))
-  }
-  // The market's post-install acknowledgement must be answered by the
-  // container that owns the composition. With the web container in its own
-  // child process, nobody else can bind this bridge — leaving it unbound
-  // answers every `activate()` with "watcher is unavailable", so the market
-  // falls back to its own temporary loader tree (a second composition source).
-  pluginActivation?.bind(async () => {
-    try {
-      await bunHmr.runExclusive(refresh)
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  })
-  const watchDispose = async () => {
-    for (const dispose of watchDisposers) await dispose()
-  }
-  const hmrStop = () => bunHmr.stop()
-
   const dispose = async () => {
     try {
-      await watchDispose()
-    } catch {
-      // Already disposed.
+      for (const stop of watchDisposers) await stop()
+    } catch (error) {
+      ctx.logger.warn(error)
     }
-    await hmrStop()
-    const loader = ctx.get("loader")
-    if (loader !== undefined) loader.remove(includeEntry.id)
-    await loaderFiber.dispose()
+    try {
+      await bunHmr?.stop()
+    } finally {
+      try {
+        ctx.get("loader")?.remove(includeEntry.id)
+      } finally {
+        await loaderFiber.dispose()
+      }
+    }
   }
 
-  if (!requireWebServer) {
-    return { ctx, includeEntry, stackContext, pluginActivation, dispose }
+  const webServer = requireWebServer ? ctx.get("webServer") : undefined
+  try {
+    await bunHmr?.mount()
+    const officialHmrService = officialHmr ? ctx.get("hmr") : undefined
+    if (officialHmr && !officialHmrService) throw new Error("DSH official HMR service did not mount")
+    if (requireWebServer && !webServer) {
+      throw new Error("ellamaka-cordis: dsh boot did not provide a webServer service")
+    }
+    const hmr = officialHmrService ?? bunHmr!
+    const refresh = async () => {
+      const { warnings, restartReason, pending } = await hmr.reconcileProfile()
+      for (const warning of warnings) ctx.logger.warn(warning)
+      if (restartReason) throw new Error("DSH profile configuration requires a restart: " + restartReason)
+      if (pending.length > 0) {
+        throw new Error("DSH module changes require a restart: " + pending.map(({ url }) => url).join(", "))
+      }
+    }
+    if (bunHmr) {
+      for (const file of [profile.patchPath, join(profile.dir, "package.json"), homePatchPath]) {
+        watchDisposers.push(await bunHmr.watchConfig(file, refresh))
+      }
+    }
+    // The market receives the owning container's replay result, so it does
+    // not fall back to a second, temporary Loader tree.
+    pluginActivation?.bind(async () => {
+      try {
+        await hmr.runExclusive(refresh)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    })
+    appReady?.commit()
+  } catch (error) {
+    await dispose().catch((cleanupError: unknown) => ctx.logger.error(cleanupError))
+    throw error
   }
 
-  const webServer = ctx.get("webServer")
-  if (webServer === undefined) {
-    throw new Error("ellamaka-cordis: dsh boot did not provide a webServer service")
+  if (!webServer) {
+    return { ctx, includeEntry, stackContext, pluginActivation, hmrMode: officialHmr ? "official" : "adapter", dispose }
   }
   const boundPort = webServer.port
   return {
@@ -903,6 +1043,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
     includeEntry,
     stackContext,
     pluginActivation,
+    hmrMode: officialHmr ? "official" : "adapter",
     dispose,
   }
 }
@@ -961,6 +1102,7 @@ export async function mountDshWeb(ctx: Context, opts: DshHostOptions): Promise<D
     includeEntry: host.includeEntry!,
     stackContext: host.stackContext!,
     pluginActivation: host.pluginActivation,
+    hmrMode: host.hmrMode ?? "adapter",
     get authenticatedPath(): string {
       // The official HostConnectionService mints the process launch token and
       // carries `authenticatedUrl`; the web profile always mounts it. A
@@ -1034,6 +1176,7 @@ export async function bootDshWeb(opts: DshHostOptions): Promise<DshWebHost> {
     includeEntry: host.includeEntry!,
     stackContext: host.stackContext!,
     pluginActivation: host.pluginActivation,
+    hmrMode: host.hmrMode ?? "adapter",
     get authenticatedPath() {
       return host.authenticatedPath
     },

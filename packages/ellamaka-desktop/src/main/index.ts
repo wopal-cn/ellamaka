@@ -5,13 +5,14 @@ import { createServer } from "node:net"
 import { homedir } from "node:os"
 import { getCACertificates, setDefaultCACertificates } from "node:tls"
 import type { Event } from "electron"
-import { app, BrowserWindow, dialog } from "electron"
+import { app, BrowserWindow, clipboard, dialog } from "electron"
 
 import contextMenu from "electron-context-menu"
 
 import type { InitStep, SidecarRuntimeState, SqliteMigrationProgress } from "../preload/types"
 import { createAppDiscovery } from "./apps"
 import { CHANNEL, UPDATER_ENABLED } from "./constants"
+import { desktopContextMenuOptions } from "./context-menu"
 import { desktopCdpEnabled, resolveDesktopCdpPort } from "./desktop-cdp"
 import {
   broadcastSidecarState,
@@ -55,6 +56,7 @@ import { resolveDesktopHostEnvironment } from "./shell-env"
 import { isVmwareVirtualGpu } from "./gpu-detect"
 import { recoverMainWindow } from "./window-show-guard"
 import { resolveAppId, resolveUserDataPath } from "./user-data"
+import { configureMacChromiumTempDirectory, startOptionalNetLog } from "./startup-netlog"
 import { Deferred, Effect, Fiber } from "effect"
 
 const APP_NAMES: Record<string, string> = {
@@ -101,7 +103,7 @@ const pendingDeepLinks: string[] = []
 
 function useEnvProxy() {
   try {
-    // Electron 41.2 runs Node 24.14.1; latest @types/node@24 is 24.12.2.
+    // Electron 44.11.6 runs Node 24.22.3. The Node types may lag the runtime.
     const withProxy = http as typeof http & { setGlobalProxyFromEnv?: () => void }
     withProxy.setGlobalProxyFromEnv?.()
   } catch (error) {
@@ -223,12 +225,8 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
     registerRendererProtocol()
     setDockIcon()
     setupAutoUpdater()
-    yield* Effect.promise(() => startNetLog()).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          logger.warn("failed to start net log", error)
-        }),
-      ),
+    yield* Effect.promise(() =>
+      startOptionalNetLog(startNetLog, (error) => logger.warn("failed to start net log", error)),
     )
 
     const needsMigration = needsJsonMigration(process.env, opts.host.home)
@@ -352,7 +350,12 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
   })
 
 const main = Effect.gen(function* () {
-  contextMenu({ showSaveImageAs: true, showLookUpSelection: false, showSearchWithGoogle: false })
+  contextMenu(
+    desktopContextMenuOptions(
+      (text) => clipboard.writeText(text),
+      (error) => logger.warn("failed to copy link", error),
+    ),
+  )
 
   // on macOS apps run in `/` which can cause issues with ripgrep
   try {
@@ -368,6 +371,9 @@ const main = Effect.gen(function* () {
   // runs never touch the packaged app's settings without redirecting userData
   // into WOPAL_HOME — see #233 for the regression this avoids.
   app.setPath("userData", resolveUserDataPath(app.isPackaged, app.getPath("appData"), CHANNEL))
+  // Chromium's network service can create bounded net-log scratch files in
+  // userData, which is already permitted by its macOS sandbox.
+  configureMacChromiumTempDirectory(process.platform, app.getPath("userData"), process.env)
   logger = initLogging()
   initCrashReporter()
 

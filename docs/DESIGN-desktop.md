@@ -1,7 +1,7 @@
 # ellamaka-desktop 设计
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-12-01
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -82,6 +82,10 @@ Ellamaka node sidecar
 ```
 
 ### Electron Main Process
+
+Desktop 固定 Electron 44.11.6。开发依赖和 DSH 运行时闭包都固定 `node-addon-require-builtin` 0.1.10。官方 HMR 需要原生 realm bridge 和 Node 内部模块加载器同时可用。
+
+Main 优先从剪贴板读取 PNG，其次读取 JPEG，向 Renderer 返回 PNG 字节和图片尺寸。剪贴板不可读取或没有可解码的图片时返回空值。右键菜单的「复制链接」通过 Electron 异步剪贴板接口写入纯文本 URL。
 
 Main Process 是桌面应用与本地服务的所有者，负责：
 
@@ -596,6 +600,7 @@ Desktop 在 sidecar 前校验自身 `resources/release-identity.json` 的 produc
 
 ## Business Rules and Failure Boundaries
 
+- **网络日志降级**：macOS 上 Chromium 使用应用数据目录创建网络日志临时文件。网络日志启动失败时，Desktop 记录错误并继续启动 sidecar 和窗口。
 - **Host Environment 降级与零持久化**：POSIX login-shell 全部候选失败时，普通变量降级为 Electron 继承环境、`WOPAL_HOME` 按继承值或默认路径确定，应用正常启动且不持久化完整环境变量快照到磁盘。
 - **Sidecar 启动与连续失败止损**：`SidecarSupervisor` 对 `start()`、`restart()`、`stop()` 串行排队；连续 3 次重启失败进入 `failed` 终态停止自动重试，必须由用户显式触发 `restartSidecar()` 重置计数；设置了 `user`/`update`/`quit` 终态原因后退出不触发重启。
 - **Transport 异常不误杀 PTY**：`ptyManager.ensure()` 遇到网络超时或传输失败时保持 `unknown` 状态并保留原 PTY ID；仅收到明确 404 或观测到新 sidecar `generation` 变化后才清除旧 PTY 绑定并触发状态复位提示。

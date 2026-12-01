@@ -54,6 +54,8 @@ export interface DshPluginStackContext {
   profileLayers: { patches: unknown[] }[] | (() => { packageName: string; patches: unknown[] }[])
   /** The profile's own user patch layer (`cordis.patch.yml` rows). */
   userPatches: unknown[]
+  /** Read the shared user Home patch above the profile patch. */
+  userHomePatches?: () => unknown[]
   /** The Bridge's extraPatches for this mount. */
   extraPatches: unknown[]
   /** The home config injection rows (official home semantics). */
@@ -146,6 +148,7 @@ export function resolveUserBundleNames(
 export function composeFullPatchStack(layers: {
   profileLayers: { patches: unknown[] }[] | (() => { packageName: string; patches: unknown[] }[])
   userPatches: unknown[]
+  userHomePatches?: () => unknown[]
   extraPatches: unknown[]
   homePatches: unknown[]
   hostPatches?: (patches: readonly unknown[]) => unknown[]
@@ -156,6 +159,7 @@ export function composeFullPatchStack(layers: {
   const patches = [
     ...official.flatMap((layer) => layer.patches),
     ...layers.userPatches,
+    ...(layers.userHomePatches?.() ?? []),
     ...layers.extraPatches,
     ...layers.homePatches,
   ]

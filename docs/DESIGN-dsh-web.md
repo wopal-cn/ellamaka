@@ -1,7 +1,7 @@
 # Web profile 设计
 
 > **Status**: Active
-> **Updated**: 2026-11-29
+> **Updated**: 2026-12-01
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -88,7 +88,9 @@ plugin 的 profile 选项归子命令；根级选项出现在 plugin 之前时�
 - **核心内置 bundle 门禁**：`@deepseek-ai/dsh-base` 与 `@deepseek-ai/dsh-web-app` 是 `web` 容器成立的必需内置 bundle，缺失或跳过时挂载直接失败。
 - **外部扩展与第三方插件兼容**：声明兼容版本范围（如 `^0.2.2-rc.3`）的外部插件在 DSH 升级后自动在新闭包下继续运行；因锁死旧版本且未配置豁免而进入 `skippedBundles`（或补丁行进入 `skippedIncompatible`）的第三方插件保留磁盘实体和声明，宿主输出包名、版本要求与当前 runtime 版本的告警诊断并跳过该插件，保持 `web` 容器与其余兼容插件正常启动。
 
-新 bundle、配置修改和启停可以重放。同名包重装或版本替换返回 `restart-required`；配置重放不清除原生模块缓存。文件监听与原生管理操作共用宿主 ProfileRuntime 的 mutation queue 和失败恢复。
+新 bundle、配置修改和启停可以重放。Desktop Web 的官方 HMR 可替换能安全驱逐的 profile 模块。包路径变动、宿主模块或待重启的模块变更会向插件市场报告需要重启。Bridge 适配器只重放配置，使用已有模块缓存。文件监听与原生管理操作共用所属 profile 的串行事务和失败恢复。
+
+Web 在启动和热更新时读取 profile 补丁和共享 Home 补丁，再应用宿主注入层。插件管理器应用配置时，用同一套合并规则验证本次操作要求激活的条目。
 
 ### Failure and Cancellation
 

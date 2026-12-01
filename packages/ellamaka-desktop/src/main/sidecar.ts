@@ -7,6 +7,7 @@ import { homedir } from "node:os"
 import { listenThenClearCredentials } from "./sidecar-credentials"
 import { currentSidecarLogLevel, setSidecarLogLevel } from "./sidecar-log-level"
 import { resolveDshLaunchPaths } from "./dsh-launch"
+import { startDshProfileWatcher } from "./dsh-plugin-watcher"
 import { dshPluginLogger, type WarningLogger } from "./dsh-plugin-logger"
 
 register(new URL("./source-ts-loader.js", import.meta.url), import.meta.url)
@@ -68,6 +69,7 @@ let dshHost:
       includeEntry?: { id: string; update(options: unknown): Promise<void> }
       stackContext?: unknown
       pluginActivation?: { bind(replay: () => Promise<{ ok: true } | { ok: false; error: string }>): void }
+      hmrMode?: "official" | "adapter"
     }
   | undefined
 let dshToolsHost:
@@ -354,6 +356,7 @@ async function mountDshIfPresent(command: StartCommand, legacyAdoptionConfirmed 
       includeEntry: host.includeEntry,
       stackContext: host.stackContext,
       pluginActivation: host.pluginActivation,
+      hmrMode: host.hmrMode,
       dispose: async () => {
         setDshUrlGetter(() => undefined)
         unmount?.()
@@ -602,31 +605,14 @@ async function startDshPluginWatcher(command: StartCommand): Promise<void> {
   try {
     const { startDshPluginService, Log } = await import("virtual:opencode-server")
     const sidecarLog = Log.create({ service: "dsh-desktop" })
-    const containers = [
-      ...(dshHost?.includeEntry
-        ? [{ profile: "web", ctx: dshHost.ctx, includeEntry: dshHost.includeEntry, stackContext: dshHost.stackContext }]
-        : []),
-      ...(dshToolsHost?.includeEntry
-        ? [
-            {
-              profile: "ellamaka-tools",
-              ctx: dshToolsHost.ctx,
-              includeEntry: dshToolsHost.includeEntry,
-              stackContext: dshToolsHost.stackContext,
-            },
-          ]
-        : []),
-    ]
-    dshPluginService = startDshPluginService({
-      home,
-      containers,
-      // The mounted web context owns the dsh-plugins exporter. Routing the
-      // watcher through it avoids the service's console fallback, which the
-      // Desktop main process would otherwise relay as a WARN for every event.
-      logger: dshPluginLogger(dshHost?.ctx ?? dshToolsHost?.ctx, sidecarLog),
-    })
-    dshHost?.pluginActivation?.bind(() => dshPluginService!.replay())
-    sidecarLog.info("dsh.desktop.watcher.started")
+    dshPluginService = startDshProfileWatcher(dshHost, dshToolsHost, (containers) =>
+      startDshPluginService({
+        home,
+        containers,
+        logger: dshPluginLogger(dshHost?.ctx ?? dshToolsHost?.ctx, sidecarLog),
+      }),
+    )
+    if (dshPluginService) sidecarLog.info("dsh.desktop.watcher.started")
   } catch (error) {
     // A failed watcher must never exit the sidecar (B-06); installs simply
     // apply at next launch.

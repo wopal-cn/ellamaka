@@ -3,7 +3,7 @@ import { createBunHmr } from "../src/plugins/bun-hmr"
 
 describe("profile configuration transactions", () => {
   test("serializes different configuration consumers and rejects reentry", async () => {
-    const hmr = createBunHmr({ containers: [], dshRoot: "/unused" })
+    const hmr = createBunHmr({ containers: [] })
     await hmr.mount()
     let active = 0
     let maximum = 0
@@ -27,7 +27,7 @@ describe("profile configuration transactions", () => {
   })
 
   test("stop waits for the active transaction and refuses self-deadlock", async () => {
-    const hmr = createBunHmr({ containers: [], dshRoot: "/unused" })
+    const hmr = createBunHmr({ containers: [] })
     await hmr.mount()
     await expect(hmr.runExclusive(() => hmr.stop())).rejects.toThrow(/transaction/)
     let release!: () => void
@@ -66,7 +66,6 @@ describe("profile configuration transactions", () => {
     }
     let validations = 0
     const hmr = createBunHmr({
-      dshRoot: "/unused",
       containers: [{ profile: "fixture", includeEntry: entry }],
       afterApply: async () => {
         validations++

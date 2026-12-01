@@ -1,11 +1,11 @@
 # Ellamaka Desktop
 
-Ellamaka desktop application powered by Electron 41.2.1. Hosts the `ellamaka-app` Workbench and manages a local Ellamaka sidecar process.
+Ellamaka desktop application powered by Electron 44.11.6. Hosts the `ellamaka-app` Workbench and manages a local Ellamaka sidecar process.
 
 ## Upstream Baseline
 
 - **Source**: OpenCode `packages/desktop` at commit [`385cb694419f98103af0e8fc6187ddcbcbb6eecb`](https://github.com/anomalyco/opencode/commit/385cb694419f98103af0e8fc6187ddcbcbb6eecb) (v1.15.13)
-- **Electron**: 41.2.1
+- **Electron**: 44.11.6
 - **Sync strategy**: Selective backport of security and lifecycle fixes only. No cross-version wholesale upgrade. All changes tracked via `git diff` against the baseline.
 
 ## Runtime Architecture

@@ -1,6 +1,6 @@
 /**
  * Generate `generated/dsh-runtime-manifest.json` from the source-owned
- * closureVersion and DSH official direct dependencies declared in this
+ * closureVersion and DSH runtime direct dependencies declared in this
  * package's package.json.
  *
  *   bun packages/ellamaka-cordis/script/generate-dsh-runtime-manifest.ts

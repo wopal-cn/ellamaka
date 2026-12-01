@@ -1,7 +1,7 @@
 # DSH 集成基础设计
 
 > **Status**: Active
-> **Updated**: 2026-11-29
+> **Updated**: 2026-12-01
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -53,9 +53,9 @@ Bridge 就是 `@wopal/ellamaka-cordis` 包。它负责加载本产品固定的 D
 
 ### Release Boundary
 
-`packages/ellamaka-cordis/package.json` 只声明 `@deepseek-ai/dsh` 一个包作为 DSH 依赖的唯一版本入口。`@deepseek-ai/cordis`、`@deepseek-ai/schemastery`、`@deepseek-ai/dsh-app-boot`、`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`、`@deepseek-ai/dsh-plugin-manager` 及全部子包版本均由 `@deepseek-ai/dsh` 自身的依赖树唯一锁定；`package.json` 与 `bunfig.toml` 不重复维护 `@deepseek-ai/dsh-*` 子包列表。
+`packages/ellamaka-cordis/package.json` 以 `@deepseek-ai/dsh` 作为官方 DSH 包的唯一版本入口。官方子包通过该入口的依赖树解析。此外，`package.json` 单独固定运行时桥接包 `node-addon-require-builtin`，供 Electron 官方 HMR 加载原生 realm bridge。
 
-构建脚本从唯一的 `@deepseek-ai/dsh` 入口与工作区 `bun.lock` 派生 `dsh-runtime.manifest.json` 和完整的 `dsh-runtime.lock.json`（由 `Arborist` 展开全部传递依赖闭包），并通过漂移检查保证签入的 manifest、lock 与 `package.json` 一致。
+构建脚本从这两个直接依赖生成 `dsh-runtime-manifest.json`。Arborist 根据清单解析完整依赖树，生成 `dsh-runtime-lock.json`，记录顶层和嵌套依赖的确切版本。生成检查核对 `package.json`、清单指纹和锁中的直接依赖版本。
 
 升级 DSH 由一条命令完成：`bun run dsh:upgrade <version>` 更新版本入口、重新生成 `bun.lock` 与两个运行时清单、提升 `closureVersion`，并运行工具容器的固定行为回归。命令可以重复执行：中途在某一步失败后重跑，得到同一个目标代数。目标版本低于当前钉住的版本时命令拒绝执行；`--dry-run` 只报告将要发生的改动。
 
@@ -106,7 +106,7 @@ profile 的 `package.json` 声明有序 `dsh.profile.bundles` 与外部插件 `d
 
 两个 profile 分别拥有自己的装配。`web` 跟随官方 Web 模板与 bundle；`ellamaka-tools` 从空根以官方 YAML 声明所需插件和服务，其初始 bundle 列表不包含 `dsh-base`。tools 的配置与行为契约归工具容器设计，Web 的官方配置不成为 tools 的隐含依赖。
 
-`cordis.patch.yml` 是用户补丁层；`cordis.yml` 是运行期合成根锚点（非用户配置文件）。完整配置按下列顺序求值：bundle 层 → profile 用户层 → home 注入与 home 用户层 → 命令行覆盖 → 宿主能力约束与显式环境硬禁用。一般用户配置保留覆盖能力；运行时不可执行的后端、无会话容器边界和禁用的 telemetry 由宿主约束保护。
+`cordis.patch.yml` 是用户补丁层；`cordis.yml` 是运行期合成根锚点（非用户配置文件）。完整配置按下列顺序求值：内置基础层 → bundle 层 → profile 补丁 → Home 补丁 → 宿主注入层。宿主注入层包括运行参数、Home 路径和宿主能力约束。一般用户配置保留覆盖能力；运行时不可执行的后端、无会话容器边界和禁用的 telemetry 由宿主约束保护。
 
 ProfileRuntime 拥有 profile facts、完整补丁生成、包解析、root Include、mutation queue、验收与释放。启动、配置转储和重放共用同一生成过程，后续重放重新读取实际声明文件。
 
@@ -164,19 +164,21 @@ DSH subprocess 负责 fd7 控制通道、`createProcessRpc`、沙箱、超时、
 
 ### Serialized Mutations
 
-每个 profile 的 HMR 服务提供 `watchConfig(filename, refresh)` 与 `runExclusive(operation)`。registerConfig 为同一注册和队列的兼容别名。宿主配置监听、configEditor、settings 与 pluginManager 的修改使用同一队列。
+每个 profile 的 HMR 服务提供 `watchConfig(filename, refresh)` 与 `runExclusive(operation)`。`registerConfig` 使用同一套监听注册。宿主配置监听、configEditor、settings 和 pluginManager 共用一个队列。pluginManager 在事务里调用 `reconcileProfile(requiredIds)` 应用最新配置，并把指定条目能否激活纳入结果。
 
-监听等待 ready，规范化路径并拒绝重复注册。已有操作完成后释放资源，关闭后的队列拒绝新操作；嵌套事务明确拒绝。
+Electron Web 在 Node 内部加载器与原生 realm bridge 同时可用时挂载官方 HMR，覆盖模块替换和配置重放。启动验收通过且必需服务就绪后才提交 `appReady`。tools profile 与 Bun Web 使用 Bridge 适配器。
 
-监听范围包括 profile manifest、profile 补丁与 home 补丁。内容签名决定是否重放，各 profile 根据实际输入变化触发。lastObservedInputs 与 lastAppliedGeneration 分别保存观察和成功状态，相同坏输入不会形成重复激活风暴。
+监听等待 ready，规范化路径并拒绝重复注册。Bun 使用 DSH 的精确路径监听。macOS 上，Bun 同时定期读取目标文件，从注册时的内容开始比较，连续两次读到同一份变化后才回放。文件事件与定期读取共用内容去重和事务队列，注销会关闭两者并等待已开始的回放。关闭后的队列拒绝新操作，也拒绝嵌套事务。
+
+监听范围包括 profile manifest、profile 补丁与 Home 补丁。启动与回放按内置基础层、bundle 层、profile 补丁、Home 补丁、宿主注入层的顺序合并。各 profile 按文件内容变化触发重放。lastObservedInputs 与 lastAppliedGeneration 分别保存观察和成功状态，相同坏输入不会形成重复激活风暴。
 
 ### Activation and Recovery
 
-配置激活保存上一份成功补丁，执行完整求值、兼容预检、reconcile、Loader settlement 与服务验收。失败时恢复原补丁并校验原状态，再返回失败；恢复失败使该挂载失效。
+配置激活在串行事务里保存上一份成功补丁，执行完整求值、兼容预检、重放和服务验收。官方 HMR 的前置校验若在修改 Include 前失败，直接返回错误。已修改的 Include 会恢复到原补丁，并在 Loader 稳定后复验。恢复或复验失败时记录并返回两个错误，当前挂载无法确认已恢复。
 
 原生 reconcile 的失败诊断与宿主回滚是两个责任。配置队列对原生管理操作抛出的错误也执行恢复，确保 CLI 和 UI 使用一致的失败语义。
 
-新增 bundle、启停与配置修改可以重放。包版本或代码替换产生 restart-required，运行中的模块保留当前实例，后续新进程使用新实体。闭包版本变更由产品启动边界承接；冷重载的单元协议见父设计。
+两种模式都能重放新增 bundle、启停和配置修改。官方 HMR 还可替换它能驱逐的 profile 模块。包路径变动（`package-moved`）、宿主模块或无法安全驱逐的模块需要重启。Bridge 适配器只重放配置，代码替换要靠新进程加载。闭包版本变更由产品启动边界承接。
 
 Electron 使用产品内置 Node。宿主以官方 LocalSubprocessRuntime 的子类提供同一个公共 subprocess 服务，仅在控制通道、当前 Electron 可执行文件与官方 PTC bootstrap 三者同时匹配时恢复 `ELECTRON_RUN_AS_NODE=1`。控制协议、沙箱包装、进程所有权、取消及回收仍由 DSH 管理；用户不需要安装独立 Node。程序求值前清空环境变量。
 
@@ -325,7 +327,7 @@ Stable Desktop、Beta Desktop、external CLI 可以来自不同 release；真正
 - **Hot replay**：只重放配置/patch，不更换进程模块图。
 - **Cold reload**：代码或包版本变化时，按 `drain → dispose → build → verify → publish → notify` 重建对应单元。这里的单元 revision 只用于重载事件，不是 DSH `closureVersion`。
 
-**隔离边界**：进程内重挂载复用同 URL 的已求值模块（原生 `import()` 与内部 loader 均按 URL 缓存），插件版本升级不生效；冷重载依赖新进程边界来重置模块图，与内部 loader 无关。`dsh:web` 的 build 在独立可重启子进程中完成，宿主以 loopback HTTP 承接并稳定转发 `/dsh` 前缀。Desktop 复用 `utilityProcess`（现有 sidecar 已是同款）；bun standalone serve 以全新 bun 子进程承载 web 容器，宿主经 loopback 代理转发 `/dsh`：HTTP 走 `node:http` 请求代理；WebSocket upgrade 在宿主以 `ws` noServer 终结（Bun 对 `ws` 握手走原生通道），再以 Bun 原生 WebSocket 客户端拨子进程桥接帧——禁止在宿主 upgrade socket 上直接 `socket.write`（Bun 吞掉全部字节，oven-sh/bun#9882/#35325），也不得改用 `ws` 包客户端拨号（其握手依赖 `node:http` 的 upgrade 事件，Bun 不投递）。桥接必须保持两条不变量：拨号携带浏览器原始 Host/Cookie/Origin（子进程 DSH 见证 Host 派生 cookie 名并校验 cookie，改写为子进程 loopback authority 必然 401）；逐帧保持文本/二进制类型（RPC 在同一 socket 混发 JSON 文本与二进制，文本降级为二进制会被解码拒绝并断开）。子进程拒绝 upgrade 时不得先回浏览器 101——握手完成必须晚于上游接受，否则认证或后端失败会表现为永久重连。`dsh:tools` 是无会话的 per-call 执行，默认 in-process，必要时升级为同款隔离。`--expose-internals` 服务于官方 node-hmr，在 Electron 中当前不可用，是本设计的非依赖项；普通 Node 22 与 bun 子进程均可分载 web 容器并返回认证首页、宿主代理转发 200（已 spike）。
+**隔离边界**：Bridge 适配器进程内重挂载时复用同 URL 的已求值模块。冷重载通过新进程重置整个模块图。`dsh:web` 的 build 在独立可重启子进程中完成，宿主以 loopback HTTP 承接并稳定转发 `/dsh` 前缀。Desktop 复用 `utilityProcess`（现有 sidecar 已是同款）；bun standalone serve 以全新 bun 子进程承载 web 容器，宿主经 loopback 代理转发 `/dsh`：HTTP 走 `node:http` 请求代理；WebSocket upgrade 在宿主以 `ws` noServer 终结（Bun 对 `ws` 握手走原生通道），再以 Bun 原生 WebSocket 客户端拨子进程桥接帧——禁止在宿主 upgrade socket 上直接 `socket.write`（Bun 吞掉全部字节，oven-sh/bun#9882/#35325），也不得改用 `ws` 包客户端拨号（其握手依赖 `node:http` 的 upgrade 事件，Bun 不投递）。桥接必须保持两条不变量：拨号携带浏览器原始 Host/Cookie/Origin（子进程 DSH 见证 Host 派生 cookie 名并校验 cookie，改写为子进程 loopback authority 必然 401）；逐帧保持文本/二进制类型（RPC 在同一 socket 混发 JSON 文本与二进制，文本降级为二进制会被解码拒绝并断开）。子进程拒绝 upgrade 时不得先回浏览器 101——握手完成必须晚于上游接受，否则认证或后端失败会表现为永久重连。`dsh:tools` 是无会话的 per-call 执行，默认 in-process，必要时升级为同款隔离。Desktop Web 在满足内部加载器和原生桥条件时由官方 HMR 接管配置重放和可安全替换的 profile 模块。tools profile 使用 Bridge 适配器。
 
 **触发定域**：按状态源变化定单元，不做固定组合——web profile 变 → `dsh:web`；tools profile 变 → `dsh:tools`。Web 使用官方 Web 配置；tools 从空根按标准声明装配自身插件，`dsh-base` 的配置变化只影响采用该 bundle 的 Web。共同输入只在确实被两个 profile 消费时影响两者。产品闭包变更由产品重启与 Home 协议接管；全局 provider/config 变 → `global` 与各 `instance:*`，不牵动 dsh。单元用 `invalidatedBy` 声明实际依赖边。
 
@@ -347,7 +349,7 @@ Active Home 与 closure-change backup 按原敏感级别保存；失败信息只
 
 - **Home 代际门禁与备份前提**：切换到更高 `closureVersion` 必须取得排他 Home 锁并先完成备份；备份或状态写入失败时拒绝启动 DSH。记录版本新于当前产品版本时严格拒绝打开，无版本历史 Home 必须经交互入口人工确认一次后才可接管。
 - **元数据异常失败关闭**：`managed` marker 与 `state/current.json` 状态冲突、损坏或不可读时必须报告未知状态并拒绝写入 Home，禁止猜测或自动恢复 DSH 私有数据。
-- **配置激活回滚与故障隔离**：Profile 配置重放失败时恢复上一份成功补丁并校验原状态，恢复失败则使该挂载进入 `degraded`；DSH 准备或激活失败只降级对应 profile，不阻断原生 Ellamaka 会话；`ellamaka run` 永久跳过 DSH。
+- **配置激活回滚与故障隔离**：Profile 配置重放在修改 Include 后失败时恢复上一份成功补丁并校验原状态，恢复失败时返回原错误和恢复错误。DSH 准备或激活失败只降级对应 profile，不阻断原生 Ellamaka 会话；`ellamaka run` 永久跳过 DSH。
 
 ## References
 

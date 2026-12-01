@@ -166,6 +166,7 @@ declare module "virtual:opencode-server" {
     pluginActivation?: {
       bind(replay: () => Promise<{ ok: true } | { ok: false; error: string }>): void
     }
+    hmrMode?: "official" | "adapter"
     dispose(): Promise<void>
   }
 
@@ -173,6 +174,7 @@ declare module "virtual:opencode-server" {
     ctx: unknown
     includeEntry: DshPluginIncludeEntry
     stackContext: unknown
+    hmrMode?: "official" | "adapter"
     dispose(): Promise<void>
   }
 

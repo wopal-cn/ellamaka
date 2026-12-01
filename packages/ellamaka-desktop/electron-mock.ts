@@ -5,7 +5,7 @@ import { mock } from "bun:test"
 void mock.module("electron", () => ({
   app: {
     getPath: () => "/tmp",
-    getVersion: () => "41.2.1",
+    getVersion: () => "44.11.6",
     isPackaged: true,
     getName: () => "Ellamaka",
     on: () => {},
@@ -66,7 +66,7 @@ void mock.module("electron", () => ({
   default: {
     app: {
       getPath: () => "/tmp",
-      getVersion: () => "41.2.1",
+      getVersion: () => "44.11.6",
       isPackaged: true,
       getName: () => "Ellamaka",
       on: () => {},

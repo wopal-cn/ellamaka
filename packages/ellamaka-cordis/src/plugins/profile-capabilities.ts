@@ -10,7 +10,6 @@ type Row = {
 }
 
 const hardDisabledIds = new Set([
-  "hmr",
   "deepseek-account",
   "otel",
   "session-telemetry-otel",
@@ -28,10 +27,12 @@ export function profileCapabilityPatches(
   rows: readonly Row[],
   disablePtc: boolean,
   webNodeExecutable?: string,
+  enableHmr = false,
 ): PatchOptions[] {
   const patches: PatchOptions[] = []
   for (const row of rows) {
     if (!row.id) continue
+    if (row.id === "hmr" && !enableHmr) patches.push({ id: row.id, disabled: true })
     if (hardDisabledIds.has(row.id)) patches.push({ id: row.id, disabled: true })
     if (process.versions.electron && row.id === "subprocess") patches.push({ id: row.id, disabled: true })
     if (disablePtc && row.id === "ptc-runtime") patches.push({ id: row.id, disabled: true })

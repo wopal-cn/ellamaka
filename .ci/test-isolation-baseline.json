@@ -935,18 +935,6 @@
     {
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/test/bun-hmr.test.ts",
-      "detail": "setTimeout(r, 700)",
-      "count": 2
-    },
-    {
-      "rule": "TISO003",
-      "file": "packages/ellamaka-cordis/test/bun-hmr.test.ts",
-      "detail": "setTimeout(r, 900)",
-      "count": 1
-    },
-    {
-      "rule": "TISO003",
-      "file": "packages/ellamaka-cordis/test/bun-hmr.test.ts",
       "detail": "setTimeout(resolve, 50)",
       "count": 1
     },

@@ -251,7 +251,7 @@ describe("B-01: production mount sites inject the closure-resolved runtime", () 
     expect(objectArgumentProperties(resolveCalls[0]!).has("allowEngineFallback")).toBe(true)
   })
 
-  test("serve and desktop bind dshmarket activation to the one host watcher", () => {
+  test("serve and desktop wire the plugin replay service through their host entry points", () => {
     const serve = parseSource("packages/opencode/src/cli/cmd/dsh-mount.ts")
     const desktop = parseSource("packages/ellamaka-desktop/src/main/sidecar.ts")
 
@@ -259,23 +259,14 @@ describe("B-01: production mount sites inject the closure-resolved runtime", () 
     const startService = callsNamed(serve, "startDshPluginService")
     expect(startService.length).toBeGreaterThan(0)
 
-    // The desktop host exposes pluginActivation, and the watcher binds its
-    // replay to that same service so a market install has exactly one loader.
-    const binds = callsNamed(desktop, "dshHost.pluginActivation.bind")
-    expect(binds).toHaveLength(1)
-    // The bind argument is a callback returning `dshPluginService.replay()`.
-    const bindArg = unwrap(binds[0]?.arguments[0])
-    expect(bindArg && (ts.isArrowFunction(bindArg) || ts.isFunctionExpression(bindArg))).toBe(true)
-    const replayed = callsNamed(
-      ts.createSourceFile(
-        "inline",
-        (bindArg as ts.FunctionLikeDeclaration).getText(desktop),
-        ts.ScriptTarget.Latest,
-        true,
-      ),
-      "dshPluginService.replay",
-    )
-    expect(replayed.length, "the bound replay must reach the plugin runtime service").toBeGreaterThan(0)
+    // Desktop delegates replay ownership by HMR mode. Its watcher tests
+    // exercise which profile is registered and which activation is bound.
+    const starts = callsNamed(desktop, "startDshProfileWatcher")
+    expect(starts).toHaveLength(1)
+    expect(starts[0]?.arguments.slice(0, 2).map(dottedName)).toEqual(["dshHost", "dshToolsHost"])
+    const factory = unwrap(starts[0]?.arguments[2])
+    const start = factory && ts.isArrowFunction(factory) ? unwrap(factory.body) : undefined
+    expect(start && ts.isCallExpression(start) && dottedName(start.expression)).toBe("startDshPluginService")
 
     let projectActivations = 0
     walk(desktop, (node) => {
