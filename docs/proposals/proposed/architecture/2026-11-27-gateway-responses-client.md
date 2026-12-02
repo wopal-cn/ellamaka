@@ -6,7 +6,7 @@ Status: approved
 - **Created**: 2026-11-27
 - **Approved**: 2026-12-02 — Sam
 - **Authorized scope**: 在 Ellamaka 内交付本提案的 Workbench、TUI、DSH Web 及 CLI／Desktop 产品闭包，使用 Mock Gateway 和协议样本开发验证，真实 Gateway 联调在上游交付后完成，Wopal Gateway 项目及其上游能力实现不在交付范围内。
-- **Delivery**: plan
+- **Delivery**: direct
 
 ## Problem
 
