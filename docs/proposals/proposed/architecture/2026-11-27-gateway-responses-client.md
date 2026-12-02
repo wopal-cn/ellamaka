@@ -9,7 +9,7 @@ Status: proposed
 
 WopalSpace 的模型接入方向已经确定：所有上游渠道、协议转换和能力门禁都放在 Wopal Gateway，Gateway 对外提供标准 OpenAI Responses 接口，并持续跟进最新规范。Ellamaka 的两个引擎（原生 Runtime 与 DSH）只需要连 Gateway。现状离这个目标有两处差距。
 
-**协议实现落后，而且不在自己手里。** 原生 Runtime 的生产路径是 AI SDK `streamText()`（[llm.ts](../../../../packages/opencode/src/session/llm.ts)），Responses 协议由 `@ai-sdk/openai` 3.0.53 实现（[package.json](../../../../packages/opencode/package.json)）。这个版本缺少一批新的请求字段和 Item 类型，例如 `context_management`、`prompt_cache_retention`、`safety_identifier`、`input_file`、`custom_tool_call`、`compaction`、`additional_tools`。v3 尾线 3.0.147 只补了一部分；`additional_tools` 等新类型只在 4.x 里有，而 4.x 要求 `ai` v7，等于整个 Runtime 跟着迁移。DSH 一侧用 pi-ai 的 `openai-responses`，同样要等第三方跟进。Gateway 每支持一个新能力，两个引擎都要等别人的库更新才能用上。
+**协议实现落后，而且不在自己手里。** 原生 Runtime 的生产路径是 AI SDK `streamText()`（[llm.ts](../../../../packages/opencode/src/session/llm.ts)），Responses 协议由 `@ai-sdk/openai` 3.0.53 实现（[package.json](../../../../packages/opencode/package.json)）。这个版本缺少一批新的请求字段和 Item 类型，例如 `context_management`、`prompt_cache_retention`、`safety_identifier`、`input_file`、`custom_tool_call`、`compaction`、`additional_tools`。v3 尾线 3.0.147 只补了一部分；`additional_tools` 等新类型只在 4.x 里有，而 4.x 要求 `ai` v7，等于整个 Runtime 跟着迁移。此外，`@ai-sdk/openai` 内置了按 OpenAI 官方模型名前缀硬编码的推理模型白名单（仅认 `o1*`、`o3*`、`o4-mini*` 及非 chat 的 `gpt-5*`）：对经由 Gateway 接入的非 OpenAI 命名推理模型（如 `hy4-flash-free`、`swe-v2.1-free`），若未显式传入 `forceReasoning: true`，`@ai-sdk/openai` 会在构造 `POST /v1/responses` 请求体时静默丢弃整个 `reasoning` 字段（含 `effort` 与 `summary`），仅产生一条未被消费的内部 warning，且其参数 schema 会剥离嵌套 `reasoning` 或 `enable_thinking` 等非白名单字段；这导致 Workbench 切换思考等级实际不生效，而 DSH 一侧用 pi-ai 的 `openai-responses`（按模型元数据 `model.reasoning` 直接发送 `reasoning.effort`）却能正常工作，两个引擎的行为出现割裂。DSH 一侧同样要等第三方跟进。Gateway 每支持一个新能力，两个引擎都要等别人的库更新才能用上。
 
 **配置要写两份，而且两份已经不一致。** 原生 Runtime 在 `$WOPAL_HOME/config/settings.jsonc` 手写了 `wopal-gateway` provider 和 15 个模型条目，包括上下文窗口、输入模态、推理档位，还有 `enable_thinking` 这类渠道私有字段。DSH Web profile 在 `cordis.patch.yml` 手写了另一份 `llm-pi-ai` 配置，35 个模型，地址还指着测试端口。Gateway 每加一个模型，两边都要手工跟着改。
 
@@ -39,7 +39,7 @@ $WOPAL_HOME/config/settings.jsonc
 - **输出统一的内部事件流**：文本、推理、工具调用参数流、usage、结束原因、错误，每个事件带 Responses 的 item ID 和 output index，供两个适配层各自转换。
 - **原样保留不认识的内容。** 请求侧允许调用方附带额外的 Responses 字段，原样合并进请求体；响应侧遇到适配层不认识的 Item 或事件时原样保留，不丢弃。Gateway 支持了某个新能力而引擎还没用上时，这部分数据仍能完整往返。
 - **模型目录**：读取 Gateway `/v1/models` 的 `wopal` 扩展（由 [Gateway 客户端模型目录提案](../../../../../wopal-gateway/docs/proposals/proposed/feature/2026-11-27-client-model-catalog.md)定义），转换成上下文窗口、最大输出、输入模态和推理档位。
-- **推理档位只发标准 `reasoning.effort`**，不再发送 `enable_thinking` 等渠道私有字段；映射由 Gateway 负责。
+- **推理档位只发标准 `reasoning.effort`**，按模型目录声明的推理能力发送，不按 OpenAI 官方模型名前缀做白名单拦截（避免重蹈 `@ai-sdk/openai` 静默丢弃非 `o1`/`o3`/`o4-mini`/`gpt-5` 命名模型推理参数的覆辙），也不再发送 `enable_thinking` 等渠道私有字段；映射由 Gateway 负责。
 - **测试用 Gateway 发布的协议样本。** 请求样本检查组装结果，响应样本回放检查事件解析；客户端声明自己对应的样本版本号。
 
 ### 2. 原生 Runtime 接入
@@ -102,7 +102,7 @@ $WOPAL_HOME/config/settings.jsonc
 ## Acceptance criteria
 
 1. 只配置 `wopal.gateway.baseURL`（回环、无凭据）且没有任何手写模型条目时，原生 Runtime 能列出 Gateway 的全部模型，上下文窗口、输入模态和推理档位与 `/v1/models` 一致。
-2. 经 `wopal` provider 的对话完成以下回归：纯文本、多轮回放、并行工具调用、读写文件工具、子 agent、图片输入、切换推理档位、跨轮加密 reasoning 回放、中途取消；发给 Gateway 的请求里没有渠道私有字段。
+2. 经 `wopal` provider 的对话完成以下回归：纯文本、多轮回放、并行工具调用、读写文件工具、子 agent、图片输入、切换推理档位（含非 OpenAI 命名的 Gateway 推理模型，验证发往 Gateway `POST /v1/responses` 的请求体实际携带对应 `reasoning.effort` 并在 Gateway 请求日志中可见，不被客户端白名单静默丢弃）、跨轮加密 reasoning 回放、中途取消；发给 Gateway 的请求里没有渠道私有字段。
 3. `@wopal/gateway-client` 通过 Gateway 当前版本的全部请求样本和响应样本测试；Gateway 样本版本号变化而客户端未更新时，测试明确失败。
 4. 请求附带一个适配层不认识的 Responses 字段时，该字段原样出现在发给 Gateway 的请求体里；响应包含不认识的 Item 时，Item 被保留、不报错。
 5. DSH Web profile 在没有手写 provider 配置时能看到并使用 Gateway 模型；用户的 `cordis.patch.yml` 没有被改写；DSH 的任何配置文件和 `cordis.yml` 里都没有凭据。
