@@ -13,6 +13,12 @@ Status: proposed
 2. 需要尝试历史闭包版本或第三方实验性 DSH profile 时，若放进主进程或共享 `$WOPAL_HOME/dsh/home`，会引发单进程双版本官方包冲突、故障扩散以及 Home 代际污染；
 3. DSH 前端插件与基于 SolidJS 的 Workbench 属于两套前端框架，当前没有跨框架的受控界面互通机制。
 
+## Design Basis
+
+- [DSH 基础设计](../../../DESIGN-dsh-base.md) 与 [DSH Web](../../../DESIGN-dsh-web.md)：正式双 profile、唯一 Active Home、单进程唯一 DSH 依赖版本和官方插件装配规则保持不变；实验 profile 只能在独立隔离的进程与 Home 内扩展。
+- [Workbench](../../../DESIGN-workbench.md)：保留 Workbench 主控、Space/General 作用域及独立 DSH 产品表面；扩展皮肤、标签和插槽不取得宿主所有权。
+- [Desktop Security Boundaries](../../../DESIGN-desktop.md#security-boundaries)：保留 Renderer 隔离、受控 IPC 和凭据归属。跨框架组件不绕过宿主权限约束。
+
 ## Proposal
 
 在不改变正式产品核心 `web` / `ellamaka-tools` 容器与固定 Active Home 契约的前提下，规划三条可独立选型的扩展能力：
@@ -52,9 +58,3 @@ Status: proposed
 - **保活 iframe 池的内存与连接开销**：多个实验 profile 标签长期保活会占用较高内存与 WebSocket 连接数，需要定义明确的 LRU 上限或显式休眠策略。
 - **跨包版本兼容性漂移**：实验 profile 允许加载历史闭包时，Bridge 接口可能与历史闭包存在隐性差异，需建立明确的 compatibility matrix 或拒绝清单。
 - **上游多进程并发限制**：多个正式 DSH 实例共享同一 `$WOPAL_HOME/dsh/home` 仍受限于 DSH 自身并发保证，本提案不掩盖或替上游消除该已知限制。
-
-## Reference Documents
-
-- [DSH Web Profile DESIGN](../../../DESIGN-dsh-web.md)
-- [DSH Base Integration DESIGN](../../../DESIGN-dsh-base.md)
-- [Ellamaka Workbench DESIGN](../../../DESIGN-workbench.md)

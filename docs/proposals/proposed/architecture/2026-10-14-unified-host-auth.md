@@ -13,6 +13,13 @@ Status: proposed
 2. Ellamaka 主入口与内嵌 DSH 缺乏统一的“单次登录、一次信任配置”桥接；
 3. 主 Server 监听地址从 loopback 扩展到非回环网络地址时，缺少“未配密码默认拒绝访问”的强安全默认策略，且 `trustedHosts` 等网络信任配置尚未在 Host 与 DSH 之间统一收口。
 
+## Design Basis
+
+- [Ellamaka DESIGN](../../../DESIGN.md) 与 [SDK Authentication](../../../DESIGN-ellamaka-sdk.md#authentication)：沿用单 Host 认证和受信管理者语义，trusted-local transport 不另建身份体系。本提案改变浏览器 Host 登录凭据与非回环访问默认策略，不扩展 Space/Ontology IAM。
+- [Onboarding](../../../DESIGN-onboarding.md#authentication)、[WopalSpace Application Domain](../../../DESIGN-wopalspace.md)：Onboarding、Workbench、Runtime 与 WopalSpace API 共用 Server 认证，不另建认证入口。
+- [DSH Web](../../../DESIGN-dsh-web.md) 与 [Workbench](../../../DESIGN-workbench.md)：保留 DSH 官方 browser-auth 独立凭据域及已认证的 `GET /workbench/dsh-url` 分发边界；统一 Host 登录和网络信任，不共享签名密钥。
+- [Desktop Security Boundaries](../../../DESIGN-desktop.md#security-boundaries)：保留 Main 持有启动凭据、sidecar 回环监听与 Renderer 隔离。
+
 ## Proposal
 
 在保持当前已生效认证安全基线（参见 [DESIGN.md](../../../DESIGN.md)）的基础上，在 Phase 3 将 Ellamaka 主浏览器认证统一为“一个 Ellamaka Server，一个登录入口；内部保留 Ellamaka Host Session 与 DSH Session 各自独立的凭证域”：
@@ -43,10 +50,3 @@ Status: proposed
 
 - **自动化工具与既有脚本兼容成本**：引入强制 cookie + Host/Origin 校验以及收紧非回环默认策略后，依赖旧无密码局域网监听或裸 HTTP 调用的脚本需要切换为显式认证头或 opt-in 开关。
 - **前端与开发环境代理配置复杂度**：开发态跨域端口下 `SameSite=Strict` cookie 与 Origin/Host 对齐要求严格，若 Vite 代理配置与生产路径不一致容易引发间歇性 401/403。
-
-## Reference Documents
-
-- [Ellamaka Architecture DESIGN](../../../DESIGN.md)
-- [Ellamaka SDK DESIGN](../../../DESIGN-ellamaka-sdk.md)
-- [Onboarding and Setup DESIGN](../../../DESIGN-onboarding.md)
-- [WopalSpace Application Domain DESIGN](../../../DESIGN-wopalspace.md)

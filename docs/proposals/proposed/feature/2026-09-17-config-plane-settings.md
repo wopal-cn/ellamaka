@@ -14,6 +14,14 @@ Status: proposed
 1. Workbench 或 CLI 各自修改 JSONC 或 `cordis.patch.yml`，破坏唯一真相源并在双核心间引发覆写冲突；
 2. 缺少按字段能力分类的生效语义（`live | reload | restart-required`），使用户无法得知配置变更后是否生效或是否需要重启。
 
+## Design Basis
+
+- [Config Consumption](../../../DESIGN-config-engine.md) 与 [Product Settings](../../../DESIGN-wopalspace.md#product-settings)：沿用 canonical settings 分层、Space 公共只读层和受控全局写面；本提案扩展可写键、来源解释和恢复继承，不授权任意 JSONC 写入。
+- [SDK 契约](../../../DESIGN-ellamaka-sdk.md)：Workbench 和 CLI 经同一业务服务消费公开合同，遵守 HTTP/local transport 与生成契约。
+- [WopalSpace 产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md) 提供全局与空间配置、DSH 投影和生效分类的产品方向；其中 Phase 3 草案仍需在实施批准前确定。
+- [DSH 基础设计](../../../DESIGN-dsh-base.md) 与 [DSH Web](../../../DESIGN-dsh-web.md)：保留 profile 原生装配、配置队列和失败恢复机制，不另建 DSH 生命周期。
+- [Wopal Gateway 接入提案](../architecture/2026-11-27-gateway-responses-client.md) 将 Gateway URL 定为全局独占键，凭据归现有 auth service，DSH 不另存连接或模型清单；此特定连接的单一来源不依赖通用 Config Plane 完整落地。
+
 ## Proposal
 
 在保留现有 `wopal.dsh.web.enabled` 窄写面与 `wopal.execution.*` 启动读取契约的前提下，将 Phase 3 的统一 Config Plane、双核心配置投影、完整 `/config-v2` 读写接口及 Workbench 设置面板拆分为可独立决策与分阶段验收的功能提案。本提案不改变已上线的 [DESIGN-config-engine.md](../../../DESIGN-config-engine.md) 现行三层读取与窄写面契约。
@@ -29,6 +37,8 @@ Status: proposed
 4. **Workbench 图形化设置面板与统一 Apply Lifecycle**：顶部提供“用户全局设置 | 空间设置”作用域切换；每个可继承字段（含 `wopal.pluginConfig.*`）渲染“继承自全局 / 空间默认 / 本地覆写”标签与“恢复继承”操作；变更按字段能力返回 `live | reload | restart-required | failed`（未证明可 `live` 的字段默认走安全 `reload` 或 `restart-required`）。
 
 ## Dual-Engine Config Plane and Apply Semantics
+
+现有机制的背景分析见 [Ellamaka Config Mechanism Reference](../../../references/ellamaka-config-mechanism.md)。
 
 ```text
 Workbench (@wopal/ellamaka-sdk/http) ─┐
@@ -59,10 +69,3 @@ Wopal CLI (@wopal/ellamaka-sdk/local) ─┘       │
 
 - **Single Authored Truth 策略未定稿导致用户习惯冲突**：若直接禁用原生 `cordis.patch.yml` 直改会影响熟悉高级手动编辑的用户；若完全放开则需处理外部修改与 canonical settings 的覆盖优先级。
 - **字段 `live` 生效误判风险**：若将实际需要重挂载或重启才能生效的字段标记为 `live`，会造成界面提示已生效但运行态未更新，因此未充分验证的字段必须保守归类为 `reload` 或 `restart-required`。
-
-## Reference Documents
-
-- [Ellamaka Config Engine Present-State DESIGN](../../../DESIGN-config-engine.md)
-- [Ellamaka SDK DESIGN](../../../DESIGN-ellamaka-sdk.md)
-- [WopalSpace Config Settings Product DESIGN](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md)
-- [Ellamaka Config Mechanism Reference](../../../references/ellamaka-config-mechanism.md)

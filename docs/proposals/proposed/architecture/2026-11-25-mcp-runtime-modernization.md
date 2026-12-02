@@ -17,6 +17,13 @@ Status: proposed
 
 因此需要按“路线 B”：保持 `ellamaka` 原生 Effect + `packages/opencode` 控制面架构不变，将 `@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-mcp-resources` 验证过的成熟机制，基于官方 MCP v2 SDK 原生复刻并整合进 `ellamaka`。
 
+## Design Basis
+
+- [Ellamaka DESIGN](../../../DESIGN.md) 与 [工具容器设计](../../../DESIGN-ellamaka-tools.md)：原生 Runtime 拥有 Session、Tool、权限及 MCP 控制面；DSH 工具容器是 session-free 投影，不接管原生 MCP。
+- [Config Consumption](../../../DESIGN-config-engine.md)、[产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md#space-mcp-configuration)：沿用现有配置来源、空间作用域和 MCP 配置消费边界；新增 MCP 选项需遵循现有合并规则。
+- [SDK 契约](../../../DESIGN-ellamaka-sdk.md)：保留现有 HTTP/SDK 调用语义；公开 schema 变化按其生成和版本规则交付。
+- [Prompt Cache Stability](./2026-11-25-prompt-cache-stability.md) 是并行提案，负责前缀稳定与工具增量投影；本提案负责 MCP 工具发现、激活及快照，不另建会话缓存策略。
+
 ## Proposal
 
 在 `packages/opencode` 中以 Effect 原生架构升级 MCP 子系统，直接依赖官方 `@modelcontextprotocol/client` 与 `@modelcontextprotocol/core`（v2 系列），不引入 `dsh-adapter` 桥接，也不直接依赖绑定 Cordis `Context` 的 DSH 上层包。
