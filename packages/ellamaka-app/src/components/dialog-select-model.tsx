@@ -1,10 +1,13 @@
 import { Popover as Kobalte } from "@kobalte/core/popover"
-import { Component, ComponentProps, createMemo, JSX, Show, ValidComponent } from "solid-js"
+import { Component, ComponentProps, createMemo, createSignal, JSX, onMount, Show, ValidComponent } from "solid-js"
 import { createStore } from "solid-js/store"
+import { useServerSync } from "@/context/server-sync"
 import { useLocal } from "@/context/local"
 import { useDialog } from "@wopal/ui/context/dialog"
 import { popularProviders } from "@/hooks/use-providers"
 import { Button } from "@wopal/ui/button"
+import { IconButtonV2 } from "@wopal/ui/v2/components/icon-button-v2.jsx"
+import { reportWorkbenchError } from "@/utils/workbench-error"
 import { IconButton } from "@wopal/ui/icon-button"
 import { Tag } from "@wopal/ui/tag"
 import { Dialog } from "@wopal/ui/dialog"
@@ -25,8 +28,25 @@ const ModelList: Component<{
   action?: JSX.Element
   model?: ModelState
 }> = (props) => {
-  const model = props.model ?? useLocal().model
+  const sync = useServerSync()
   const language = useLanguage()
+  const [refreshing, setRefreshing] = createSignal(false)
+  const refresh = async () => {
+    if (refreshing()) return
+    setRefreshing(true)
+    try {
+      const state = await sync.refreshWopalModels()
+      if (state.status !== "success" && state.status !== "unconfigured") {
+        reportWorkbenchError("Gateway", state.diagnostic?.message ?? language.t("settings.gateway.catalogFailed"))
+      }
+    } catch {
+      reportWorkbenchError("Gateway", language.t("settings.gateway.catalogFailed"))
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  onMount(() => void refresh())
+  const model = props.model ?? useLocal().model
 
   const models = createMemo(() =>
     model
@@ -38,11 +58,46 @@ const ModelList: Component<{
   return (
     <List
       class={`flex-1 min-h-0 [&_[data-slot=list-scroll]]:flex-1 [&_[data-slot=list-scroll]]:min-h-0 ${props.class ?? ""}`}
-      search={{ placeholder: language.t("dialog.model.search.placeholder"), autofocus: true, action: props.action }}
+      search={{
+        placeholder: language.t("dialog.model.search.placeholder"),
+        autofocus: true,
+        action: (
+          <div class="flex items-center gap-1">
+            <Tooltip value={language.t("settings.gateway.refresh")} placement="top">
+              <IconButtonV2
+                variant="ghost-muted"
+                size="small"
+                class="size-6 flex items-center justify-center p-0 shrink-0"
+                icon={
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class={refreshing() ? "workbench-spinner" : ""}
+                    style={{ "transform-origin": "center" }}
+                  >
+                    <path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89L13.5 5.5M13.5 5.5V2m0 3.5H10" />
+                  </svg>
+                }
+                aria-label={language.t("settings.gateway.refresh")}
+                disabled={refreshing()}
+                onClick={() => void refresh()}
+              />
+            </Tooltip>
+            {props.action}
+          </div>
+        ),
+      }}
       emptyMessage={language.t("dialog.model.empty")}
       key={(x) => `${x.provider.id}:${x.id}`}
       items={models}
       current={model.current()}
+      preferCurrentOnReset
       filterKeys={["provider.name", "name", "id"]}
       sortBy={(a, b) => a.name.localeCompare(b.name)}
       groupBy={(x) => x.provider.name}

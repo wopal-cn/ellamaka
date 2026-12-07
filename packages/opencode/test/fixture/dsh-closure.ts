@@ -43,6 +43,15 @@ export function seedDshClosure(wopalHome: string): string {
   const nodeModules = join(closureDir, "node_modules")
   mkdirSync(nodeModules, { recursive: true })
   symlinkSync(CORDIS_DEEPSEEK_AI_DIR, join(nodeModules, "@deepseek-ai"), "dir")
+  // The manager checks every direct dependency before taking the no-install
+  // fast path. Preserve the official scope above, and link any other pinned
+  // dependency from the installed test workspace as well.
+  for (const name of Object.keys(manifest.dependencies)) {
+    if (name.startsWith("@deepseek-ai/")) continue
+    const target = join(nodeModules, name)
+    mkdirSync(dirname(target), { recursive: true })
+    symlinkSync(dirname(require.resolve(`${name}/package.json`)), target, "dir")
+  }
   writeFileSync(
     join(closureDir, "package.json"),
     JSON.stringify({ name: "ellamaka-dsh-closure", dependencies: manifest.dependencies }),

@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo, createSignal, onMount } from "solid-js"
 import { useLocal } from "@tui/context/local"
 import { useSync } from "@tui/context/sync"
 import { map, pipe, flatMap, entries, filter, sortBy, take } from "remeda"
@@ -14,6 +14,16 @@ export function DialogModel(props: { providerID?: string }) {
   const sync = useSync()
   const dialog = useDialog()
   const [query, setQuery] = createSignal("")
+  const [gatewayStatus, setGatewayStatus] = createSignal<string>()
+  async function refresh() {
+    try {
+      const status = await sync.refreshWopalModels()
+      setGatewayStatus(status.diagnostic?.message)
+    } catch {
+      setGatewayStatus("Could not refresh Wopal Gateway")
+    }
+  }
+  onMount(() => void refresh())
 
   const connected = useConnected()
   const providers = createDialogProviderOptions()
@@ -155,6 +165,11 @@ export function DialogModel(props: { providerID?: string }) {
           },
         },
         {
+          command: "model.dialog.refresh-gateway",
+          title: "Refresh Gateway",
+          onTrigger: () => void refresh(),
+        },
+        {
           command: "model.dialog.favorite",
           title: "Favorite",
           disabled: !connected(),
@@ -166,7 +181,7 @@ export function DialogModel(props: { providerID?: string }) {
       onFilter={setQuery}
       flat={true}
       skipFilter={true}
-      title={title()}
+      title={gatewayStatus() ?? title()}
       current={local.model.current()}
     />
   )

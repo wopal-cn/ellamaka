@@ -45,6 +45,7 @@ function isPromptMessage(message: UserMessage, getParts: (messageID: string) => 
 export function PromptNavigator(props: PromptNavigatorProps) {
   const [open, setOpen] = createSignal(false)
   let popoverRef: HTMLDivElement | undefined
+  let listRef: HTMLDivElement | undefined
   let directoryTriggerRef: HTMLButtonElement | undefined
 
   const getParts = (id: string) => props.getParts?.(id) ?? []
@@ -77,7 +78,12 @@ export function PromptNavigator(props: PromptNavigatorProps) {
       }),
   )
 
-  const openDirectory = () => {
+  const toggleDirectory = () => {
+    if (open()) {
+      setOpen(false)
+      return
+    }
+    setPreview(undefined)
     setOpen(true)
     // `loadOlder` is `useSessionHistoryLoader.loadAndReveal`, which already
     // serially hydrates pages until historyMore is false or no growth occurs.
@@ -137,6 +143,27 @@ export function PromptNavigator(props: PromptNavigatorProps) {
     popoverRef.setAttribute("data-open", String(open()))
   })
 
+  createEffect(() => {
+    if (!open()) return
+    const active = activeUserMessageID()
+    // Also follow the active item when older pages are prepended.
+    entries()
+    if (!active) return
+    const frame = requestAnimationFrame(() => {
+      const list = listRef
+      if (!list) return
+      const item = Array.from(list.querySelectorAll<HTMLElement>('[data-slot="chat-prompt-item"]')).find(
+        (node) => node.dataset.messageId === active,
+      )
+      if (!item) return
+      const bounds = list.getBoundingClientRect()
+      const rect = item.getBoundingClientRect()
+      if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top
+      else if (rect.bottom > bounds.bottom) list.scrollTop += rect.bottom - bounds.bottom
+    })
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
+
   return (
     <div data-component="chat-prompt-navigator">
       <div data-component="chat-prompt-rail" data-open={open()}>
@@ -163,8 +190,9 @@ export function PromptNavigator(props: PromptNavigatorProps) {
           directoryTriggerRef = el
         }}
         data-open={open()}
-        on:click={openDirectory}
-        aria-label="打开提示词导航"
+        on:click={toggleDirectory}
+        aria-expanded={open()}
+        aria-label="提示词导航"
       />
       <div
         data-component="chat-prompt-popover"
@@ -181,7 +209,7 @@ export function PromptNavigator(props: PromptNavigatorProps) {
         <div data-slot="chat-prompt-loading" data-loading={props.historyLoading}>
           {props.historyLoading ? "正在加载更早消息…" : ""}
         </div>
-        <div data-slot="chat-prompt-list">
+        <div data-slot="chat-prompt-list" ref={listRef}>
           <For each={entries()}>
             {(entry) => (
               <button

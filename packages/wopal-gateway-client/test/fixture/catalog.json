@@ -1,0 +1,19 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "fixture-model",
+      "object": "model",
+      "owned_by": "wopal",
+      "wopal": {
+        "name": "Fixture Model",
+        "context_window": 32000,
+        "max_output_tokens": 4000,
+        "input_modalities": ["text", "image"],
+        "reasoning": { "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
+        "capabilities": { "compact": false }
+      }
+    },
+    { "id": "fixture-unknown", "object": "model", "owned_by": "wopal" }
+  ]
+}

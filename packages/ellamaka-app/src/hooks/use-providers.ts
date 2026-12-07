@@ -60,17 +60,25 @@ export function useProviders(
       catalogDirectory,
       routeDirectory,
     })
-  const providers = () => {
+  const projectStore = () => {
     const directory = dir()
-    if (directory) {
-      const [projectStore] = serverSync.child(directory, {
-        bootstrap: shouldBootstrapProviderDirectory({ directory, sdkRuntime: sdkRuntime?.() }),
-      })
-      if (projectStore.provider_ready) return projectStore.provider
-    }
-    return serverSync.data.provider
+    if (!directory) return
+    return serverSync.child(directory, {
+      bootstrap: shouldBootstrapProviderDirectory({ directory, sdkRuntime: sdkRuntime?.() }),
+    })[0]
+  }
+  const providers = () => {
+    const store = projectStore()
+    return store?.provider_ready ? store.provider : serverSync.data.provider
   }
   return {
+    catalogReady: () => {
+      const directory = dir()
+      if (directory && shouldBootstrapProviderDirectory({ directory, sdkRuntime: sdkRuntime?.() })) {
+        return projectStore()?.provider_ready === true
+      }
+      return projectStore()?.provider_ready === true || serverSync.providerCatalogReady()
+    },
     all: () => providers().all,
     default: () => providers().default,
     popular: () =>

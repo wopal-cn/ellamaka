@@ -1,0 +1,9 @@
+{
+  "model": "sample-model",
+  "store": false,
+  "stream": false,
+  "temperature": 0.4,
+  "top_p": 0.9,
+  "prompt_cache_key": "workspace-session-sample",
+  "input": "Hello with optional parameters."
+}

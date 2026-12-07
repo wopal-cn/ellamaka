@@ -4,9 +4,7 @@ import * as Log from "@wopal/ellamaka-core/util/log"
 import { Context, Effect, Layer } from "effect"
 import * as Stream from "effect/Stream"
 import { streamText, wrapLanguageModel, type ModelMessage, type Tool } from "ai"
-import type { LLMEvent } from "@wopal/llm"
-import { LLMClient, RequestExecutor, WebSocketExecutor } from "@wopal/llm/route"
-import type { LLMClientService } from "@wopal/llm/route"
+import type { GatewayInput, LLMEvent } from "@wopal/ellamaka-llm"
 import { GitLabWorkflowLanguageModel } from "gitlab-ai-provider"
 import { ProviderTransform } from "@/provider/transform"
 import { Config } from "@/config/config"
@@ -25,8 +23,9 @@ import { RuntimeFlags } from "@/effect/runtime-flags"
 import * as Option from "effect/Option"
 import * as OtelTracer from "@effect/opentelemetry/Tracer"
 import { LLMAISDK } from "./llm/ai-sdk"
-import { LLMNativeRuntime } from "./llm/native-runtime"
 import { LLMRequestPrep } from "./llm/request"
+import { wopalStream } from "./llm/wopal-runtime"
+import { wopalGatewayID } from "@/provider/wopal-gateway"
 
 const log = Log.create({ service: "llm" })
 export const OUTPUT_TOKEN_MAX = ProviderTransform.OUTPUT_TOKEN_MAX
@@ -41,6 +40,9 @@ export type StreamInput = {
   system: string[]
   systemMetadata?: SystemPromptMetadata
   messages: ModelMessage[]
+  gatewayHistory?: readonly MessageV2.WithParts[]
+  gatewayHistoryOptions?: { stripMedia?: boolean; toolOutputMaxChars?: number }
+  gatewaySuffix?: GatewayInput
   small?: boolean
   tools: Record<string, Tool>
   retries?: number
@@ -67,7 +69,6 @@ const live: Layer.Layer<
   | Provider.Service
   | Plugin.Service
   | Permission.Service
-  | LLMClientService
   | RuntimeFlags.Service
 > = Layer.effect(
   Service,
@@ -77,7 +78,6 @@ const live: Layer.Layer<
     const provider = yield* Provider.Service
     const plugin = yield* Plugin.Service
     const perm = yield* Permission.Service
-    const llmClient = yield* LLMClient.Service
     const flags = yield* RuntimeFlags.Service
 
     const run = Effect.fn("LLM.run")(function* (input: StreamRequest) {
@@ -93,6 +93,10 @@ const live: Layer.Layer<
         modelID: input.model.id,
         providerID: input.model.providerID,
       })
+
+      if (input.model.providerID === wopalGatewayID) {
+        return { type: "wopal" as const, stream: yield* wopalStream(input, plugin) }
+      }
 
       const [language, cfg, item, info] = yield* Effect.all(
         [
@@ -217,45 +221,6 @@ const live: Layer.Layer<
           })
         : undefined
 
-      // Runtime seam: native is an opt-in adapter over @wopal/llm. It
-      // either returns a ready LLMEvent stream or a concrete fallback reason.
-      if (flags.experimentalNativeLlm) {
-        const native = LLMNativeRuntime.stream({
-          model: input.model,
-          provider: item,
-          auth: info,
-          llmClient,
-          messages: prepared.messages,
-          tools: prepared.tools,
-          toolChoice: input.toolChoice,
-          temperature: prepared.params.temperature,
-          topP: prepared.params.topP,
-          topK: prepared.params.topK,
-          maxOutputTokens: prepared.params.maxOutputTokens,
-          providerOptions: prepared.params.options,
-          headers: prepared.headers,
-          abort: input.abort,
-        })
-        if (native.type === "supported") {
-          l.trace("llm", "runtime selected", {
-            runtime: "native",
-            provider: input.model.providerID,
-            model: input.model.id,
-          })
-          return {
-            type: "native" as const,
-            stream: native.stream,
-          }
-        }
-        l.trace("llm", "runtime selected", {
-          runtime: "ai-sdk",
-          provider: input.model.providerID,
-          model: input.model.id,
-          nativeUnsupportedReason: native.reason,
-        })
-        l.debug("native runtime unavailable; falling back to ai-sdk", { reason: native.reason })
-      }
-
       l.trace("llm", "runtime selected", {
         runtime: "ai-sdk",
         provider: input.model.providerID,
@@ -347,10 +312,9 @@ const live: Layer.Layer<
 
             const result = yield* run({ ...input, abort: ctrl.signal })
 
-            if (result.type === "native") return result.stream
+            if (result.type !== "ai-sdk") return result.stream
 
-            // Adapter seam: both runtimes expose the same LLMEvent stream. Native
-            // already returns one; AI SDK streams are converted here.
+            // The AI SDK stream uses the same events as the Gateway execution path.
             const state = LLMAISDK.adapterState()
             return Stream.fromAsyncIterable(result.result.fullStream, (e) =>
               e instanceof Error ? e : new Error(String(e)),
@@ -374,9 +338,6 @@ export const defaultLayer = Layer.suspend(() =>
     Layer.provide(Config.defaultLayer),
     Layer.provide(Provider.defaultLayer),
     Layer.provide(Plugin.defaultLayer),
-    Layer.provide(
-      LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer))),
-    ),
     Layer.provide(RuntimeFlags.defaultLayer),
   ),
 )

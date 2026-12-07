@@ -1,3 +1,5 @@
+import { wopalGatewayID } from "@/provider/wopal-gateway"
+import { gatewayHistory } from "./llm/wopal-history"
 import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import * as Session from "./session"
@@ -238,7 +240,9 @@ export const layer = Layer.effect(
       messages: MessageV2.WithParts[]
       model: Provider.Model
     }) {
-      const msgs = yield* MessageV2.toModelMessagesEffect(input.messages, input.model)
+      const msgs = input.model.providerID === wopalGatewayID
+        ? gatewayHistory(input.messages, input.model.id, undefined, { stripMedia: true })
+        : yield* MessageV2.toModelMessagesEffect(input.messages, input.model)
       return Token.estimate(JSON.stringify(msgs))
     })
 
@@ -403,7 +407,7 @@ export const layer = Layer.effect(
       const nextPrompt = compacting.prompt ?? buildPrompt({ previousSummary, context: compacting.context })
       const msgs = structuredClone(selected.head)
       yield* plugin.trigger("experimental.chat.messages.transform", {}, { messages: msgs })
-      const modelMessages = yield* MessageV2.toModelMessagesEffect(msgs, model, {
+      const modelMessages = model.providerID === wopalGatewayID ? [] : yield* MessageV2.toModelMessagesEffect(msgs, model, {
         stripMedia: true,
         toolOutputMaxChars: TOOL_OUTPUT_MAX_CHARS,
       })
@@ -446,6 +450,9 @@ export const layer = Layer.effect(
         sessionID: input.sessionID,
         tools: {},
         system: [],
+        gatewayHistory: msgs,
+        gatewaySuffix: [{ role: "user", content: nextPrompt }],
+        gatewayHistoryOptions: { stripMedia: true, toolOutputMaxChars: TOOL_OUTPUT_MAX_CHARS },
         messages: [
           ...modelMessages,
           {

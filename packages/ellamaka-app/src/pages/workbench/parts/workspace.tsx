@@ -129,6 +129,13 @@ export function Workspace() {
             const tabSpace = () => wb.spaceState(tab.path)
             const tabPanels = () => tabSpace()?.panels ?? []
             const tabActivePanelID = () => tabSpace()?.activePanelID ?? tabPanels()[0]?.id ?? ""
+            // Focus callbacks also read this prop outside Solid reactive owners.
+            const isPanelActive = (id: string) => isTabActive() && id === tabActivePanelID()
+            const isPanelRuntime = (panel: WorkbenchPanel) =>
+              isTabActive() &&
+              panel.slotState === "bound" &&
+              !!panel.boundSessionId &&
+              sessions.getSession(panel.boundSessionId)?.projectPath === panel.directory
 
             return (
               <div
@@ -147,12 +154,7 @@ export function Workspace() {
                           <WorkbenchPanelDirectoryProvider
                             panelID={panel.id}
                             directory={panel.directory}
-                            runtime={
-                              isTabActive() &&
-                              panel.slotState === "bound" &&
-                              !!panel.boundSessionId &&
-                              sessions.getSession(panel.boundSessionId)?.projectPath === panel.directory
-                            }
+                            runtime={isPanelRuntime(panel)}
                           >
                             {() => (
                               <ErrorBoundary
@@ -162,7 +164,7 @@ export function Workspace() {
                                   panel={panel}
                                   spaceName={tab.name}
                                   spacePath={tab.path}
-                                  isActive={isTabActive() && panel.id === tabActivePanelID()}
+                                  isActive={isPanelActive(panel.id)}
                                   isSpaceActive={isTabActive()}
                                   panelCount={tabPanels().length}
                                   panelIndex={index()}

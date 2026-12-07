@@ -126,8 +126,31 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
         .then((x) => (x.data ?? []).toSorted((a, b) => a.id.localeCompare(b.id)))
     }
 
+    async function reloadProviders() {
+      const workspace = project.workspace.current()
+      const [providers, providerList] = await Promise.all([
+        sdk.client.config.providers({ workspace }, { throwOnError: true }),
+        sdk.client.provider.list({ workspace }, { throwOnError: true }),
+      ])
+      batch(() => {
+        setStore("provider", reconcile(providers.data.providers))
+        setStore("provider_default", reconcile(providers.data.default))
+        setStore("provider_next", reconcile(providerList.data))
+      })
+    }
+
+    async function refreshWopalModels() {
+      const workspace = project.workspace.current()
+      const response = await sdk.client.provider.refreshWopal({ workspace }, { throwOnError: true })
+      await reloadProviders()
+      return response.data
+    }
+
     event.subscribe((event, { workspace }) => {
       switch (event.type) {
+        case "provider.wopal.models-updated":
+          void reloadProviders().catch(() => undefined)
+          break
         case "server.instance.disposed":
           void bootstrap()
           break
@@ -491,6 +514,7 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
       get path() {
         return project.instance.path()
       },
+      refreshWopalModels,
       session: {
         get(sessionID: string) {
           const match = Binary.search(store.session, sessionID, (s) => s.id)

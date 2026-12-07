@@ -1,7 +1,7 @@
 # DESIGN — Quality Gates
 
 > **Status**: Active
-> **Updated**: 2026-11-29
+> **Updated**: 2026-12-07
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -56,13 +56,13 @@ lint（`oxlint`）、格式化（`prettier`）与 CSS（`stylelint`）由不同�
 
 ### Lint 范围与规则取舍
 
-检查范围按代码归属划分，不按“好不好修”划分。排除意味着整个路径不进入检查，而不是关掉报错留着当噪音。
+全量检查范围按现有门禁配置划分。继承代码尚未整体纳入静态检查，以避免将存量诊断混入增量门禁；排除路径不代表代码只读或无需质量验证。
 
 | 范围                                                                                                         | 是否检查                       | 理由                                                                         |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------ | ---------------------------------------------------------------------------- |
 | 自有 package（`ellamaka-*`、`llm`、`sdk`、`wopalspace`、`plugin`、`http-recorder`、`effect-drizzle-sqlite`） | 检查                           | 本仓拥有并维护                                                               |
-| `packages/opencode`、`packages/ui` 中的上游继承代码                                                          | 不检查                         | 上游文件只做最小定制，缺陷由上游维护                                         |
-| `packages/opencode/src/wopal/`、`packages/opencode/src/workbench/`                                           | 检查                           | 位于上游包内但由本仓自研；lint 只读不改文件，纳入安全                        |
+| `packages/opencode`、`packages/ui` 的继承代码 | 不检查 | 保留既有全量 lint 排除范围；产品维护的 UI 缺陷与通用扩展仍须针对变更验证 |
+| `packages/opencode/src/wopal/`、`packages/opencode/src/workbench/`                                           | 检查                           | 位于继承代码包内但由本仓自研；lint 只读不改文件                        |
 | 生成代码（`**/gen/`、`**/*.gen.ts`）                                                                         | 不检查                         | 下次生成会覆盖，应在生成器或源头修正                                         |
 | `poc/`                                                                                                       | 不检查                         | 实验目录，生命周期单独决定                                                   |
 | 测试代码                                                                                                     | 检查，关闭 9 条纯风格类型规则  | `no-floating-promises` 等在测试里同样指向真漏 await；仅豁免零运行时影响规则 |
@@ -84,7 +84,7 @@ lint（`oxlint`）、格式化（`prettier`）与 CSS（`stylelint`）由不同�
 | 范围                                                                                 | 是否检查 | 理由                                                                           |
 | ------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------ |
 | 自有 package 与仓库根的自有配置、脚本                                                | 检查     | 本仓拥有并维护                                                                 |
-| `packages/opencode`、`packages/ui` 整个 package（含 `src/wopal/`、`src/workbench/`） | 不检查   | 整文件重排会与上游制造大量合并冲突（`src/wopal/` 与 `src/workbench/` 仅跑 lint）|
+| `packages/opencode`、`packages/ui` 整个 package（含 `src/wopal/`、`src/workbench/`） | 不检查 | 保留现有全量格式化范围，避免无关存量文件重排；`src/wopal/` 与 `src/workbench/` 仅跑 lint |
 | 生成代码、构建产物（`out/`、`dist/`、`release/` 下的生成清单）                       | 不检查   | 非手写文件，重排无意义                                                         |
 | 测试代码                                                                             | 检查     | 测试同样由本仓维护                                                             |
 | Markdown 文档（`*.md`）                                                              | 不检查   | 保留作者编排格式，提交钩子与 CI 共用该排除规则；密钥扫描仍覆盖暂存文档         |
@@ -195,7 +195,7 @@ lint（`.ci/oxlint-baseline.json`）与测试隔离（`.ci/test-isolation-baseli
 | lint 债务基线      | `.ci/oxlint-baseline.json`                                                                       | `packages/opencode/script/lint-gate/`             | 随代码提交；只经 `lint:fix` 收缩，不接受手工放大                           |
 | 测试隔离债务基线   | `.ci/test-isolation-baseline.json`                                                               | `packages/opencode/script/test-isolation/`        | 随代码提交；日常仅 `--fix` 收缩，新规则首次建账仅经受限 `--seed-rule`      |
 | lint 配置          | `.oxlintrc.json`                                                                                 | 仓库根                                            | 检查范围、停检规则与测试路径 override 的唯一来源                           |
-| 格式化配置         | 根 `package.json` 的 `prettier` 字段、`.prettierignore`                                          | 仓库根                                            | 固定 `semi: false`、`printWidth: 120`，排除上游包与 `*.md`                 |
+| 格式化配置         | 根 `package.json` 的 `prettier` 字段、`.prettierignore`                                          | 仓库根                                            | 固定 `semi: false`、`printWidth: 120`，按现有配置排除继承代码包与 `*.md`                 |
 | CSS 规则           | `packages/ellamaka-app/.stylelintrc.json`                                                        | `packages/ellamaka-app`                           | 全部规则为 error 级，违规即失败                                            |
 | 隔离分层与白名单   | `packages/opencode/script/test-isolation/rules.ts`                                               | `packages/opencode/script/test-isolation/`        | 与 `run-tests.ts` 及包 `package.json` 同步；由 `policy.test.ts` 强制对账   |
 | 进程独占测试 Home  | `<repo外 tempRoot>/<pkg-prefix>-<pid>-*/`                                                        | `packages/ellamaka-core/test/lib/home-preload.ts` | 三包共享创建并写归属标记；正常由 `afterAll`/`exit` 删除，残留由后续按 PID 回收 |
@@ -204,7 +204,7 @@ lint（`.ci/oxlint-baseline.json`）与测试隔离（`.ci/test-isolation-baseli
 
 ## Business Rules and Failure Boundaries
 
-- **保护范围实话实说**：上游包 `packages/opencode` 与 `packages/ui` 中除 `src/wopal/`、`src/workbench/` 外的文件不在 lint 与格式化保护内；`home-preload` 仅保障 `WOPAL_HOME`、`TMPDIR` 与 Git worktree 隔离，无法证明未接入接缝的第三方库不会写其他宿主目录，评审时仍需留意。
+- **保护范围实话实说**：`packages/opencode` 与 `packages/ui` 目前不在全量格式化范围内，lint 仅覆盖其中 `packages/opencode/src/wopal/` 与 `packages/opencode/src/workbench/`；通用 UI 变更仍须经过针对性代码检查、类型检查和行为回归，不将路径排除视为只读或质量豁免；`home-preload` 仅保障 `WOPAL_HOME`、`TMPDIR` 与 Git worktree 隔离，无法证明未接入接缝的第三方库不会写其他宿主目录，评审时仍需留意。
 - **部分暂存的已知限制**：`.husky/pre-commit` 读取工作区文件而非 Git index，同一个文件既有已暂存改动又有未暂存改动时可能漏检或误判。接受此限制，不让钩子自动改写暂存区；遇到问题时显式运行 `bun run format`、`bun run lint:fix` 或 `bun run check:test-isolation`。
 - **删弱断言靠人工评审**：`.only` 与新增 `.skip`/`.todo` 由 `TISO005` 自动阻断；删除断言、放宽超时掩盖竞态等行为由代码评审人工把关，不启用高误报的 `expect` 计数规则。
 - **失败输出与恢复**：

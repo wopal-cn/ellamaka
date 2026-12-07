@@ -29,7 +29,7 @@ import { TestConfig } from "../fixture/config"
 import { SyncEvent } from "@/sync"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { EventV2Bridge } from "@/event-v2-bridge"
-import { LLMEvent, Usage } from "@wopal/llm"
+import { LLMEvent, Usage } from "@wopal/ellamaka-llm"
 
 void Log.init({ print: false })
 

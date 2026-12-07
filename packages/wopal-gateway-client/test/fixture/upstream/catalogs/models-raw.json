@@ -1,0 +1,73 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "openai-chan/gpt-5",
+      "object": "model",
+      "owned_by": "openai-chan",
+      "protocol": "openai-responses",
+      "wopal": {
+        "context_window": 400000,
+        "max_output_tokens": 128000,
+        "input_modalities": ["text", "image"],
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": true,
+          "temperature": false,
+          "prompt_cache_key": true
+        }
+      }
+    },
+    {
+      "id": "chat-chan/deepseek-chat",
+      "object": "model",
+      "owned_by": "chat-chan",
+      "protocol": "openai-chat",
+      "wopal": {
+        "input_modalities": ["text"],
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": false
+        }
+      }
+    },
+    {
+      "id": "claude-chan/claude-sonnet-4-6",
+      "object": "model",
+      "owned_by": "claude-chan",
+      "protocol": "anthropic-messages",
+      "wopal": {
+        "context_window": 200000,
+        "max_output_tokens": 64000,
+        "input_modalities": ["text", "image"],
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": false
+        }
+      }
+    },
+    {
+      "id": "gemini-chan/gemini-2.5-pro",
+      "object": "model",
+      "owned_by": "gemini-chan",
+      "protocol": "gemini",
+      "wopal": {
+        "context_window": 1048576,
+        "max_output_tokens": 65536,
+        "input_modalities": ["text", "image"],
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": false
+        }
+      }
+    }
+  ]
+}

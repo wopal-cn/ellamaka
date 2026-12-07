@@ -1,7 +1,7 @@
 # Ellamaka — Distribution
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-12-02
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -405,6 +405,10 @@ Stable/Beta 是不同 appId/路径，可以跨 minor 共存。Actual ReleaseIden
 ### Managed Product State
 
 `$WOPAL_HOME/ellamaka/state/ellamaka-install.json` 可以作为 Wopal CLI Product/安装器的 provenance/cache，但不是 Runtime readiness 或 machine inventory 的真相源。实际 binary/App identity 始终优先。
+
+### Gateway Client Packaging
+
+CLI 与 Desktop 从 Ellamaka workspace 构建共享 Gateway 客户端和原生 LLM 适配。DSH Web 的 Host 插件通过 Bridge 随产品提供，运行时从产品管理的 DSH 闭包解析官方接口。CLI Web child 和 Desktop sidecar 从自身的 Home 读取连接状态。产品依赖的三个 Gateway 工作区包随构建闭包交付。
 
 ### DSH Closure Release Discipline
 

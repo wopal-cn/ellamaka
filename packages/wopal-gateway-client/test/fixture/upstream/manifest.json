@@ -1,0 +1,190 @@
+{
+  "schema_info": "Executable protocol sample index for Wopal Gateway public /v1 API (development & conformance only; not a runtime version lock)",
+  "support_matrix": "support-matrix.md",
+  "samples": [
+    {
+      "id": "catalog-aggregated",
+      "category": "catalog",
+      "file": "catalogs/models-aggregated.json",
+      "required": true,
+      "description": "GET /v1/models aggregated pool catalog showing fixed 7-level reasoning.efforts, tri-state modalities & capabilities, conservative pool capacities, omitted unknowns, and absence of wopal.contract or reasoning.default.",
+      "contract_points": ["models.aggregated", "wopal.reasoning.efforts.7level", "wopal.capabilities.tristate", "wopal.pool.conservative", "no-contract-lock"]
+    },
+    {
+      "id": "catalog-raw",
+      "category": "catalog",
+      "file": "catalogs/models-raw.json",
+      "required": true,
+      "description": "GET /v1/models/raw physical model catalog preserving opaque <provider>/<model> IDs, owned_by, protocol, and identical wopal entry schema.",
+      "contract_points": ["models.raw", "raw.protocol", "wopal.reasoning.efforts.7level"]
+    },
+    {
+      "id": "req-text-basic",
+      "category": "request",
+      "file": "requests/text-basic.json",
+      "required": true,
+      "description": "Baseline stateless text request with store:false, string input, instructions, and max_output_tokens.",
+      "contract_points": ["store.false", "input.string", "instructions"]
+    },
+    {
+      "id": "req-multi-turn-replay",
+      "category": "request",
+      "file": "requests/multi-turn-replay.json",
+      "required": true,
+      "description": "Multi-turn stateless conversation replay using standard message items.",
+      "contract_points": ["store.false", "input.items", "multi-turn"]
+    },
+    {
+      "id": "req-reasoning-effort",
+      "category": "request",
+      "file": "requests/reasoning-effort-and-optional-summary.json",
+      "required": true,
+      "description": "Standard 7-level reasoning.effort request with optional reasoning.summary and include reasoning.encrypted_content.",
+      "contract_points": ["reasoning.effort.7level", "reasoning.summary", "include.encrypted_content", "store.false"]
+    },
+    {
+      "id": "req-reasoning-summary-only",
+      "category": "request",
+      "file": "requests/reasoning-summary-only.json",
+      "required": true,
+      "description": "Request carrying reasoning.summary and include without reasoning.effort; verifies optional return fields do not force thinking.",
+      "contract_points": ["reasoning.summary.no-force-thinking", "store.false"]
+    },
+    {
+      "id": "req-function-call-replay",
+      "category": "request",
+      "file": "requests/function-call-replay.json",
+      "required": true,
+      "description": "Function tool definition with function_call and function_call_output call_id pairing replay.",
+      "contract_points": ["tools.function", "function_call.pairing", "store.false"]
+    },
+    {
+      "id": "req-parallel-tools-replay",
+      "category": "request",
+      "file": "requests/parallel-tools-replay.json",
+      "required": true,
+      "description": "Parallel tool call replay pairing multiple function_call items with matching function_call_output items.",
+      "contract_points": ["tools.parallel", "function_call.pairing", "store.false"]
+    },
+    {
+      "id": "req-reasoning-replay",
+      "category": "request",
+      "file": "requests/reasoning-replay.json",
+      "required": true,
+      "description": "Stateless replay carrying a real reasoning item (summary + encrypted_content) alongside tool call and tool result.",
+      "contract_points": ["reasoning.replay", "store.false"]
+    },
+    {
+      "id": "req-image-input",
+      "category": "request",
+      "file": "requests/image-input.json",
+      "required": true,
+      "description": "Multimodal input request combining input_text and input_image data URL.",
+      "contract_points": ["input.image", "capability.vision"]
+    },
+    {
+      "id": "req-structured-output",
+      "category": "request",
+      "file": "requests/structured-output.json",
+      "required": true,
+      "description": "Structured output request using text.format json_schema.",
+      "contract_points": ["structured_output.json_schema", "capability.structuredOutput"]
+    },
+    {
+      "id": "req-optional-capabilities",
+      "category": "request",
+      "file": "requests/optional-capabilities-unknown.json",
+      "required": true,
+      "description": "Request supplying temperature, top_p, and prompt_cache_key for tri-state capability gate verification.",
+      "contract_points": ["capability.temperature", "capability.top_p", "capability.prompt_cache_key"]
+    },
+    {
+      "id": "resp-text-completed",
+      "category": "response",
+      "file": "responses/text-completed.json",
+      "required": true,
+      "description": "Completed non-stream response with assistant text and usage, proving no fabricated reasoning item is emitted when upstream produces none.",
+      "contract_points": ["response.completed", "no-fabricated-reasoning", "usage"]
+    },
+    {
+      "id": "resp-reasoning-and-tools",
+      "category": "response",
+      "file": "responses/reasoning-and-tool-calls.json",
+      "required": true,
+      "description": "Completed non-stream response with real replayable reasoning item (summary + encrypted_content), function_call, and usage.",
+      "contract_points": ["reasoning.output", "function_call.output", "usage"]
+    },
+    {
+      "id": "resp-parallel-tools",
+      "category": "response",
+      "file": "responses/parallel-tool-calls.json",
+      "required": true,
+      "description": "Completed non-stream response containing two parallel function_call items with distinct call_id values.",
+      "contract_points": ["tools.parallel.output", "usage"]
+    },
+    {
+      "id": "resp-incomplete",
+      "category": "response",
+      "file": "responses/incomplete-max-output.json",
+      "required": true,
+      "description": "Incomplete non-stream response truncated by max_output_tokens with incomplete_details and usage.",
+      "contract_points": ["response.incomplete", "max_output_tokens", "usage"]
+    },
+    {
+      "id": "stream-text-deltas",
+      "category": "stream",
+      "file": "streams/text-deltas.sse",
+      "required": true,
+      "description": "Raw SSE transcript for streaming text deltas with contiguous sequence_number, paired item/content events, and usage in response.completed.",
+      "contract_points": ["sse.lifecycle", "sse.text_delta", "sse.sequence_number", "usage"]
+    },
+    {
+      "id": "stream-reasoning-and-tool",
+      "category": "stream",
+      "file": "streams/reasoning-and-tool-stream.sse",
+      "required": true,
+      "description": "Raw SSE transcript covering reasoning summary deltas, encrypted_content completion, function_call argument deltas, and usage.",
+      "contract_points": ["sse.reasoning_delta", "sse.function_call_arguments_delta", "usage"]
+    },
+    {
+      "id": "stream-incomplete",
+      "category": "stream",
+      "file": "streams/incomplete-max-output.sse",
+      "required": true,
+      "description": "Raw SSE transcript ending in response.incomplete with incomplete_details.reason=max_output_tokens.",
+      "contract_points": ["sse.incomplete", "max_output_tokens"]
+    },
+    {
+      "id": "stream-mid-error",
+      "category": "stream",
+      "file": "streams/mid-stream-error.sse",
+      "required": true,
+      "description": "Raw SSE transcript emitting partial output followed by a mid-stream error event without silent replay.",
+      "contract_points": ["sse.mid_stream_error", "sse.truncation"]
+    },
+    {
+      "id": "err-unsupported-reasoning-effort",
+      "category": "error",
+      "file": "errors/400-unsupported-reasoning-effort.json",
+      "required": true,
+      "description": "HTTP 400 error envelope returned when reasoning.effort is outside the 7 canonical standard levels.",
+      "contract_points": ["error.400.unsupported_reasoning_effort"]
+    },
+    {
+      "id": "err-unsupported-capability",
+      "category": "error",
+      "file": "errors/400-unsupported-capability.json",
+      "required": true,
+      "description": "HTTP 400 error envelope returned when a request uses a capability explicitly unsupported by the selected route.",
+      "contract_points": ["error.400.unsupported_capability"]
+    },
+    {
+      "id": "err-model-route-unavailable",
+      "category": "error",
+      "file": "errors/404-model-route-unavailable.json",
+      "required": true,
+      "description": "HTTP 404 error envelope returned when the requested model route does not exist or has been removed.",
+      "contract_points": ["error.404.model_route_unavailable"]
+    }
+  ]
+}

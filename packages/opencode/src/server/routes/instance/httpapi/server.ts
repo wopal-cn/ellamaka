@@ -72,6 +72,7 @@ import { configHandlers } from "./handlers/config"
 import { controlHandlers } from "./handlers/control"
 import { experimentalHandlers } from "./handlers/experimental"
 import { fileHandlers } from "./handlers/file"
+import { gatewayManagementHandlers } from "./handlers/gateway-management"
 import { globalHandlers } from "./handlers/global"
 import { instanceHandlers } from "./handlers/instance"
 import { mcpHandlers } from "./handlers/mcp"
@@ -139,7 +140,7 @@ const rootApiRoutes = HttpApiBuilder.layer(RootHttpApi).pipe(
   Layer.provide(httpApiAuthLayer),
 )
 const appBffRootApiRoutes = HttpApiBuilder.layer(AppBffRootApi).pipe(
-  Layer.provide(workbenchHandlers),
+  Layer.provide([workbenchHandlers, gatewayManagementHandlers]),
   Layer.provide(SessionProvisioner.defaultLayer),
   Layer.provide(SessionProjection.defaultLayer),
   Layer.provide(SessionDirectoryHealth.defaultLayer),

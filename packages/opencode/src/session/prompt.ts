@@ -1,3 +1,4 @@
+import { wopalGatewayID } from "@/provider/wopal-gateway"
 import path from "path"
 import os from "os"
 import { SessionID, MessageID, PartID } from "./schema"
@@ -63,7 +64,7 @@ import { referencePromptMetadata, referenceTextPart } from "./prompt/reference"
 import { SessionReminders } from "./reminders"
 import { SessionTools } from "./tools"
 import { InternalHook } from "@/hook/internal-hook"
-import { LLMEvent } from "@wopal/llm"
+import { LLMEvent } from "@wopal/ellamaka-llm"
 
 // @ts-ignore
 globalThis.AI_SDK_LOG_WARNINGS = false
@@ -302,7 +303,8 @@ export const layer = Layer.effect(
         ? yield* provider.getModel(ag.model.providerID, ag.model.modelID)
         : ((yield* provider.getSmallModel(input.providerID)) ??
           (yield* provider.getModel(input.providerID, input.modelID)))
-      const msgs = onlySubtasks
+      const isWopal = mdl.providerID === wopalGatewayID
+      const msgs = isWopal ? [] : onlySubtasks
         ? [{ role: "user" as const, content: subtasks.map((p) => p.prompt).join("\n") }]
         : yield* MessageV2.toModelMessagesEffect(context, mdl)
       const text = yield* llm
@@ -315,6 +317,10 @@ export const layer = Layer.effect(
           model: mdl,
           sessionID: input.session.id,
           retries: 2,
+          gatewayHistory: isWopal && !onlySubtasks ? context : undefined,
+          gatewaySuffix: isWopal && onlySubtasks
+            ? [{ role: "user", content: subtasks.map((part) => part.prompt).join("\n") }]
+            : undefined,
           messages: [{ role: "user", content: "Generate a title for this conversation:\n" }, ...msgs],
         })
         .pipe(
@@ -1604,7 +1610,7 @@ export const layer = Layer.effect(
               sys.skills(agent, session.permission),
               sys.environment(model),
               instruction.systemResult().pipe(Effect.orDie),
-              MessageV2.toModelMessagesEffect(msgs, model),
+              model.providerID === wopalGatewayID ? Effect.succeed([]) : MessageV2.toModelMessagesEffect(msgs, model),
             ])
             const instructions = systemInstructions.text
             visibleForBatch = Instruction.snapshot(msgs, { baseline: systemInstructions.baseline })
@@ -1661,6 +1667,8 @@ export const layer = Layer.effect(
               parentSessionID: session.parentID,
               system,
               systemMetadata,
+              gatewayHistory: msgs,
+              gatewaySuffix: isLastStep ? [{ role: "assistant", content: MAX_STEPS }] : undefined,
               messages: [...modelMsgs, ...(isLastStep ? [{ role: "assistant" as const, content: MAX_STEPS }] : [])],
               tools,
               model,

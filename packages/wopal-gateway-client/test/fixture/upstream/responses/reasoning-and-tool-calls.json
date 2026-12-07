@@ -1,0 +1,34 @@
+{
+  "id": "resp_sample_reason_tool_1",
+  "object": "response",
+  "status": "completed",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_sample_1",
+      "encrypted_content": "opaque-sample-signature",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "Need to read config.json before answering."
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_sample_2",
+      "call_id": "call_sample_2",
+      "name": "read_file",
+      "arguments": "{\"path\":\"config.json\"}",
+      "status": "completed"
+    }
+  ],
+  "usage": {
+    "input_tokens": 24,
+    "output_tokens": 19,
+    "total_tokens": 43,
+    "output_tokens_details": {
+      "reasoning_tokens": 11
+    }
+  }
+}

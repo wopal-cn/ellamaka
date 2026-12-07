@@ -8,6 +8,7 @@ export type PackageName =
   | "ellamaka-cordis"
   | "ellamaka-core"
   | "wopalspace"
+  | "wopal-gateway-client"
   | "all"
 export type ConcretePackage = Exclude<PackageName, "all">
 
@@ -27,6 +28,7 @@ const LAYER_SCRIPTS: Record<Layer, Partial<Record<ConcretePackage, string>>> = {
     opencode: "test:integration",
     "ellamaka-cordis": "test:integration",
     wopalspace: "test:integration",
+    "wopal-gateway-client": "test:integration",
   },
   e2e: {
     opencode: "test:e2e",
@@ -41,6 +43,7 @@ const PACKAGES: ConcretePackage[] = [
   "ellamaka-cordis",
   "ellamaka-core",
   "wopalspace",
+  "wopal-gateway-client",
 ]
 
 export interface PlannedCommand {
@@ -63,7 +66,7 @@ export function planLayer(layer: string, pkg: string): PlannedCommand[] {
     const target = concretePackage(pkg)
     if (!target) {
       throw new Error(
-        `Unknown package: ${pkg}. Expected one of opencode, ellamaka-app, ellamaka-desktop, ellamaka-cordis, ellamaka-core, wopalspace.`,
+        `Unknown package: ${pkg}. Expected one of opencode, ellamaka-app, ellamaka-desktop, ellamaka-cordis, ellamaka-core, wopalspace, wopal-gateway-client.`,
       )
     }
     targets = [target]
@@ -79,7 +82,7 @@ export function planLayer(layer: string, pkg: string): PlannedCommand[] {
   return commands
 }
 
-function concretePackage(value: string): ConcretePackage | undefined {
+function concretePackage(value: string | undefined): ConcretePackage | undefined {
   switch (value) {
     case "opencode":
     case "ellamaka-app":
@@ -87,6 +90,7 @@ function concretePackage(value: string): ConcretePackage | undefined {
     case "ellamaka-cordis":
     case "ellamaka-core":
     case "wopalspace":
+    case "wopal-gateway-client":
       return value
     default:
       return undefined
@@ -116,22 +120,12 @@ async function main() {
       }
     } else if (arg === "--package") {
       const value = args[++index]
-      if (
-        value === "opencode" ||
-        value === "ellamaka-app" ||
-        value === "ellamaka-desktop" ||
-        value === "ellamaka-cordis" ||
-        value === "ellamaka-core" ||
-        value === "wopalspace" ||
-        value === "all"
-      ) {
-        pkg = value
-      } else {
-        console.error(
-          `Unknown package: ${value}. Expected one of opencode, ellamaka-app, ellamaka-desktop, ellamaka-cordis, ellamaka-core, wopalspace, all.`,
-        )
+      const target = value === "all" ? "all" : concretePackage(value)
+      if (target === undefined) {
+        console.error(`Unknown package: ${value}. Expected one of ${PACKAGES.join(", ")}, all.`)
         process.exit(1)
       }
+      pkg = target
     } else {
       console.error(`Unknown argument: ${arg}`)
       process.exit(1)

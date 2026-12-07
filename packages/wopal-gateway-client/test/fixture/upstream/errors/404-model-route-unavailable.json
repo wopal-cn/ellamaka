@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "model \"removed-or-unknown\" is not configured or has no available route",
+    "type": "invalid_request_error",
+    "code": "model_route_unavailable"
+  }
+}

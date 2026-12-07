@@ -2,7 +2,7 @@ import { ProviderAuth } from "@/provider/auth"
 import { Provider } from "@/provider/provider"
 import { ProviderID } from "@/provider/schema"
 import { Schema } from "effect"
-import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/unstable/httpapi"
+import { HttpApi, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/unstable/httpapi"
 import { Authorization } from "../middleware/authorization"
 import { InstanceContextMiddleware } from "../middleware/instance-context"
 import { WorkspaceRoutingMiddleware, WorkspaceRoutingQuery } from "../middleware/workspace-routing"
@@ -30,6 +30,15 @@ export class ProviderAuthApiError extends Schema.ErrorClass<ProviderAuthApiError
   { httpApiStatus: 400 },
 ) {}
 
+export const GatewayRefreshResponse = Schema.Struct({
+  status: Schema.Literals(["success", "stale", "failed", "unconfigured"]),
+  refreshedAt: Schema.optional(Schema.Number),
+  diagnostic: Schema.optional(Schema.Struct({
+    code: Schema.String,
+    message: Schema.String,
+  })),
+})
+
 export const ProviderApi = HttpApi.make("provider")
   .add(
     HttpApiGroup.make("provider")
@@ -44,6 +53,15 @@ export const ProviderApi = HttpApi.make("provider")
             description: "Get a list of all available AI providers, including both available and connected ones.",
           }),
         ),
+        HttpApiEndpoint.post("refreshWopal", `${root}/wopal/refresh`, {
+          query: WorkspaceRoutingQuery,
+          error: HttpApiError.BadRequest,
+          success: GatewayRefreshResponse,
+        }).annotateMerge(OpenApi.annotations({
+          identifier: "provider.refreshWopal",
+          summary: "Refresh the saved Wopal Gateway model catalog",
+          description: "Refresh the catalog using the saved Wopal Gateway connection without changing configuration or credentials.",
+        })),
         HttpApiEndpoint.get("auth", `${root}/auth`, {
           query: WorkspaceRoutingQuery,
           success: described(ProviderAuth.Methods, "Provider auth methods"),

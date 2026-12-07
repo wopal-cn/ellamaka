@@ -1,0 +1,27 @@
+{
+  "id": "resp_sample_incomplete_1",
+  "object": "response",
+  "status": "incomplete",
+  "incomplete_details": {
+    "reason": "max_output_tokens"
+  },
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_incomplete_1",
+      "status": "incomplete",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Partial answer truncated at max output"
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 15,
+    "output_tokens": 16,
+    "total_tokens": 31
+  }
+}

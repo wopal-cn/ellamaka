@@ -75,12 +75,13 @@ describe("pty env", () => {
         const pty = yield* Pty.Service
         const p = yield* createPty({
           command: "sh",
-          args: ["-c", 'printf \'COLORTERM=%s TERM=%s\' "$COLORTERM" "$TERM"'],
+          args: ["-c", 'read -r _; printf \'COLORTERM=%s TERM=%s\\nDONE\\n\' "$COLORTERM" "$TERM"'],
           title: "env",
         })
         const out = yield* makeSocket({ events: { connection: "env" } })
         yield* pty.connect(p.id, out.socket)
-        const received = yield* waitForOutput(out.output, "TERM=")
+        yield* pty.write(p.id, "\n")
+        const received = yield* waitForOutput(out.output, "DONE")
         expect(received).toContain("COLORTERM=truecolor")
         expect(received).toContain("TERM=xterm-256color")
       }),
@@ -98,12 +99,13 @@ describe("pty env", () => {
               const pty = yield* Pty.Service
               const p = yield* createPty({
                 command: "sh",
-                args: ["-c", "printf 'COLORTERM=%s' \"$COLORTERM\""],
+                args: ["-c", "read -r _; printf 'COLORTERM=%s\\nDONE\\n' \"$COLORTERM\""],
                 title: "env-override",
               })
               const out = yield* makeSocket({ events: { connection: "env-override" } })
               yield* pty.connect(p.id, out.socket)
-              const received = yield* waitForOutput(out.output, "COLORTERM=")
+              yield* pty.write(p.id, "\n")
+              const received = yield* waitForOutput(out.output, "DONE")
               expect(received).toContain("COLORTERM=truecolor")
             }),
           (scope) => Effect.sync(() => scope[Symbol.dispose]()),
@@ -130,6 +132,7 @@ describe("pty env", () => {
       })
 
       const script = [
+        "read -r _",
         "printf 'PATH=%s\\n' \"$PATH\"",
         `printf 'RESOLVED=%s\\n' "$(command -v ${SENTINEL_NAME} || printf MISSING)"`,
         "printf 'MARKER=%s\\n' \"$" + HOST_MARKER + '"',
@@ -145,6 +148,7 @@ describe("pty env", () => {
             const p = yield* createPty({ command: "sh", args: ["-c", script], title: "host-env" })
             const out = yield* makeSocket({ events: { connection: "host-env" } })
             yield* pty.connect(p.id, out.socket)
+            yield* pty.write(p.id, "\n")
             return yield* waitForOutput(out.output, "DONE")
           }),
         (scope) => Effect.sync(() => scope[Symbol.dispose]()),

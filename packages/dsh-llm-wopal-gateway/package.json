@@ -1,0 +1,22 @@
+{
+  "name": "@wopal/dsh-llm-wopal-gateway",
+  "version": "2.0.10",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsgo --noEmit"
+  },
+  "dependencies": {
+    "@wopal/wopal-gateway-client": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.3",
+    "@tsconfig/node22": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native-preview": "catalog:"
+  }
+}

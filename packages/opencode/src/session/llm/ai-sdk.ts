@@ -1,4 +1,4 @@
-import { FinishReason, LLMEvent, ProviderMetadata, ToolResultValue } from "@wopal/llm"
+import { FinishReason, LLMEvent, ProviderMetadata, ToolResultValue } from "@wopal/ellamaka-llm"
 import { Effect, Schema } from "effect"
 import { type streamText } from "ai"
 import { errorMessage } from "@/util/error"

@@ -1,7 +1,7 @@
 # DSH 集成基础设计
 
 > **Status**: Active
-> **Updated**: 2026-12-01
+> **Updated**: 2026-12-02
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -97,6 +97,8 @@ Runtime health 分别暴露 `dsh.web` 与 `dsh.tools`，并携带稳定失败原
 ### Compiled Runtime
 
 打包后的运行时必须通过 install anchor 从产品固定的闭包解析 DSH。要在真实 CLI 二进制与 Desktop sidecar 上验证该路径；仅源码层的包解析不足以证明。
+
+Gateway 的 Host 插件跟随 Web profile 生命周期。CLI child 和 Desktop sidecar 各自读取 Ellamaka 全局连接，并从当前闭包解析 DSH LLM 接口。Gateway Web 装配变更随 Home generation 校验。
 
 ## Profile Runtime
 

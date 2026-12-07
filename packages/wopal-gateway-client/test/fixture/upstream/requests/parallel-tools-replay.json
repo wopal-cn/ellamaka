@@ -1,0 +1,51 @@
+{
+  "model": "sample-model",
+  "store": false,
+  "stream": false,
+  "parallel_tool_calls": true,
+  "tools": [
+    {
+      "type": "function",
+      "name": "get_weather",
+      "description": "Get weather for a city.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": { "type": "string" }
+        },
+        "required": ["city"]
+      }
+    }
+  ],
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [{ "type": "input_text", "text": "Compare weather in Tokyo and Paris." }]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_par_1",
+      "call_id": "call_tokyo",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Tokyo\"}"
+    },
+    {
+      "type": "function_call",
+      "id": "fc_par_2",
+      "call_id": "call_paris",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_tokyo",
+      "output": "21C sunny"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_paris",
+      "output": "16C cloudy"
+    }
+  ]
+}

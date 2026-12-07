@@ -22,6 +22,7 @@ import { WopalSpaceHostService } from "../../src/wopal/wopal-space-host"
 import { GlobalPaths } from "../../src/server/routes/instance/httpapi/groups/global"
 import { controlHandlers } from "../../src/server/routes/instance/httpapi/handlers/control"
 import { globalHandlers } from "../../src/server/routes/instance/httpapi/handlers/global"
+import { gatewayManagementHandlers } from "../../src/server/routes/instance/httpapi/handlers/gateway-management"
 import { wopalSpaceHandlers } from "../../src/server/routes/instance/httpapi/handlers/wopal-space"
 import { workbenchHandlers } from "../../src/server/routes/instance/httpapi/handlers/workbench"
 import { authorizationLayer } from "../../src/server/routes/instance/httpapi/middleware/authorization"
@@ -37,7 +38,7 @@ const routes = HttpRouter.serve(
       Layer.provide(SetupHostService.layer.pipe(Layer.provide(WopalSpaceHostService.layer))),
     ),
     // The Official App BFF is a private composition served on the same router.
-    HttpApiBuilder.layer(AppBffRootApi).pipe(Layer.provide(workbenchHandlers)),
+    HttpApiBuilder.layer(AppBffRootApi).pipe(Layer.provide([workbenchHandlers, gatewayManagementHandlers])),
   ).pipe(Layer.provide(workbenchDshUrlLayer), Layer.provide([authorizationLayer, schemaErrorLayer])),
   { disableListenLog: true, disableLogger: true },
 ).pipe(

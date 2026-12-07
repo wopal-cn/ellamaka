@@ -1,7 +1,7 @@
 # Ellamaka — Config Consumption
 
 > **Status**: Active
-> **Updated**: 2026-11-29
+> **Updated**: 2026-12-02
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -95,6 +95,12 @@ HttpApiEndpoint.patch("configUpdate", "/config-v2", {
 - DSH Web Tab 的运行时显隐只认 `/global/health.dsh.web`，不直接把磁盘修改伪装成已生效 runtime 状态。Workbench Settings 可以在写入后提示并触发现有的 Local Server 重启入口。
 - General 与 Space 使用同一套沙箱采用判据：沙箱选择器只在 `dsh.tools=ready` 且当前 Instance 的 `effective.wopal.pluginConfig["dsh-adapter"].sandbox.enabled === true` 时提供 DSH 模式；默认模式取 `sandbox.mode`。Tools profile 加载失败时使用 Native Tools，单次 DSH 工具调用失败不改变 profile 状态或触发 Native 重试。
 - 更广泛的多 key、global/space mutation、来源标签、reset-key 与 DSH native 配置投影不属于当前 `config-v2` 窄写面。
+
+## Global Gateway Connection
+
+Workbench 的应用管理面读写 `$WOPAL_HOME/config/settings.jsonc` 的 `wopal.gateway`。这个对象保存 API 基础地址 `baseURL` 与认证方式 `auth`。设置缺失时没有 Gateway 连接。地址限定 HTTPS 或回环 HTTP。API key 存于 Auth 服务，`metadata.baseURL` 必须匹配规范化后的设置地址。全局以外的配置覆盖和 `OPENCODE_AUTH_CONTENT` 不参与连接解析。
+
+保存操作先验证组合并读取模型目录，再协调凭据和 JSONC writer。writer 保留注释及其他字段。设置写入失败时尝试恢复先前凭据，恢复失败时返回未完成诊断。连接解析拒绝缺失或绑定地址不匹配的凭据。清除时移除设置与凭据。解析和目录刷新在进程内按需运行，无需重启 Server。
 
 ## Business Rules and Failure Boundaries
 

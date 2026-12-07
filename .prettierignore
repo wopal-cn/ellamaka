@@ -49,3 +49,6 @@ test-results
 
 # SST-generated environment declarations.
 sst-env.d.ts
+
+# Byte-for-byte upstream Gateway protocol samples; checked by conformance tests.
+/packages/wopal-gateway-client/test/fixture/upstream/

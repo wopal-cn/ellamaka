@@ -5,6 +5,7 @@ export type ClientOptions = {
 }
 
 export type Event =
+  | EventProviderWopalModelsUpdated
   | EventInstallationUpdated
   | EventInstallationUpdateAvailable
   | EventServerInstanceDisposed
@@ -868,6 +869,7 @@ export type GlobalEvent = {
   project?: string
   workspace?: string
   payload:
+    | EventProviderWopalModelsUpdated
     | EventInstallationUpdated
     | EventInstallationUpdateAvailable
     | EventServerInstanceDisposed
@@ -2592,6 +2594,14 @@ export type SyncEventSessionNextCompactionEnded = {
     sessionID: string
     text: string
     include?: string
+  }
+}
+
+export type EventProviderWopalModelsUpdated = {
+  id: string
+  type: "provider.wopal.models-updated"
+  properties: {
+    [key: string]: unknown
   }
 }
 
@@ -7808,6 +7818,41 @@ export type ProviderListResponses = {
 }
 
 export type ProviderListResponse = ProviderListResponses[keyof ProviderListResponses]
+
+export type ProviderRefreshWopalData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/provider/wopal/refresh"
+}
+
+export type ProviderRefreshWopalErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+}
+
+export type ProviderRefreshWopalError = ProviderRefreshWopalErrors[keyof ProviderRefreshWopalErrors]
+
+export type ProviderRefreshWopalResponses = {
+  /**
+   * Success
+   */
+  200: {
+    status: "success" | "stale" | "failed" | "unconfigured"
+    refreshedAt?: number | "NaN" | "Infinity" | "-Infinity"
+    diagnostic?: {
+      code: string
+      message: string
+    }
+  }
+}
+
+export type ProviderRefreshWopalResponse = ProviderRefreshWopalResponses[keyof ProviderRefreshWopalResponses]
 
 export type ProviderAuthData = {
   body?: never

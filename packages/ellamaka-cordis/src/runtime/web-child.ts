@@ -1,3 +1,4 @@
+import type { GatewayClient } from "@wopal/wopal-gateway-client"
 /**
  * The `dsh:web` child-process boundary (DESIGN.md#unified-reload--lifecycle,
  * 隔离边界).
@@ -90,10 +91,10 @@ export function parseWebChildArgs(argv: readonly string[]): WebChildOptions | un
  * Enter the child role when argv carries the marker; returns `false` for a
  * normal CLI invocation so the host entry can continue normally.
  */
-export async function runWebChildIfRequested(argv: readonly string[]): Promise<boolean> {
+export async function runWebChildIfRequested(argv: readonly string[], gateway?: GatewayClient): Promise<boolean> {
   const options = parseWebChildArgs(argv)
   if (options === undefined) return false
-  await serveWebChild(options)
+  await serveWebChild(options, gateway)
   return true
 }
 
@@ -102,7 +103,7 @@ export async function runWebChildIfRequested(argv: readonly string[]): Promise<b
  * socket, write the ready line, then wait for the shutdown command on stdin.
  * Resolves (exit 0) after a graceful dispose; the caller's process exits.
  */
-export async function serveWebChild(options: WebChildOptions): Promise<void> {
+export async function serveWebChild(options: WebChildOptions, gateway?: GatewayClient): Promise<void> {
   // Diagnostics: env-gated stderr trace plus an always-on bounded file trace.
   // A silent early exit inside the nested DSH boot would otherwise be
   // indistinguishable from a clean boot that never happened.
@@ -149,6 +150,7 @@ export async function serveWebChild(options: WebChildOptions): Promise<void> {
       // 「Bun 安装器流水线」). The host passes its own resolved launcher.
       ellamakaCommand: options.ellamakaCommand,
       disablePtcRuntime: options.disablePtcRuntime,
+      gateway,
     })
     trace("booted")
     // The VirtualWebServer answers (req, res) directly — the child binds it to

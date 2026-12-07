@@ -1,3 +1,4 @@
+import "@/gateway/event"
 import { BusEvent } from "@/bus/bus-event"
 import { Event as InstallationEvent } from "@/installation"
 import { Pty } from "@/pty"

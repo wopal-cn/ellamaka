@@ -275,6 +275,7 @@ export function createServerSyncContext(
     },
     translate: language.t,
     queryOptions: queryOptionsApi,
+
     global: {
       provider: globalStore.provider,
     },
@@ -401,6 +402,28 @@ export function createServerSyncContext(
     return promise
   }
 
+  function updateProviderQueries() {
+    void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[1] === "providers" })
+    for (const directory of Object.keys(children.children)) {
+      const key = directoryKey(directory)
+      if (!key || !children.isRuntime(key)) continue
+      const [, setStore] = children.children[key]
+      void queryClient
+        .fetchQuery(queryOptionsApi.providers(key))
+        .then((provider) => {
+          setStore("provider", provider)
+          setStore("provider_ready", true)
+        })
+        .catch(() => undefined)
+    }
+  }
+
+  async function refreshWopalModels() {
+    const reply = await serverSDK.client.provider.refreshWopal(undefined, { throwOnError: true })
+    updateProviderQueries()
+    return reply.data
+  }
+
   const unsub = serverSDK.event.listen((e) => {
     const directory = e.name
     const key = directoryKey(directory)
@@ -408,6 +431,10 @@ export function createServerSyncContext(
     const recent = bootingRoot || Date.now() - bootedAt < 1500
 
     if (directory === "global") {
+      if (event.type === "provider.wopal.models-updated") {
+        updateProviderQueries()
+        return
+      }
       applyGlobalEvent({
         event,
         project: globalStore.project,
@@ -496,6 +523,9 @@ export function createServerSyncContext(
     children: children.children,
     disableMcp: children.disableMcp,
     queryOptions: queryOptionsApi,
+    providerCatalogReady: () => instanceBootstrap() && providerQuery.isSuccess,
+    refreshWopalModels,
+    updateProviderQueries,
     // bootstrap,
     updateConfig: updateConfigMutation.mutateAsync,
     project: projectApi,

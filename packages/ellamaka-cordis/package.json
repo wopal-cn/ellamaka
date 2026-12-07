@@ -43,7 +43,9 @@
   "dependencies": {
     "@deepseek-ai/dsh": "0.2.2-rc.3",
     "@npmcli/arborist": "9.4.0",
+    "@wopal/dsh-llm-wopal-gateway": "workspace:*",
     "@wopal/ellamaka-core": "workspace:*",
+    "@wopal/wopal-gateway-client": "workspace:*",
     "@wopal/ellamaka-plugin": "workspace:*",
     "amaro": "1.1.8",
     "chokidar": "4.0.3",

@@ -11,6 +11,12 @@ export type InvalidRequestError = {
   field?: string | null
 }
 
+export type GatewayManagementError = {
+  _tag: "GatewayManagementError"
+  code: string
+  message: string
+}
+
 export type WorkbenchSpaceNotFound = {
   _tag: "WorkbenchSpaceNotFound"
   message: string
@@ -72,6 +78,149 @@ export type WorkbenchDshUrlResponses = {
 }
 
 export type WorkbenchDshUrlResponse = WorkbenchDshUrlResponses[keyof WorkbenchDshUrlResponses]
+
+export type GatewayClearData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/workbench/settings/gateway"
+}
+
+export type GatewayClearErrors = {
+  /**
+   * GatewayManagementError | InvalidRequestError
+   */
+  400: GatewayManagementError | InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type GatewayClearError = GatewayClearErrors[keyof GatewayClearErrors]
+
+export type GatewayClearResponses = {
+  /**
+   * Success
+   */
+  200: {
+    configured: boolean
+    baseURL?: string | null
+    auth?: "none" | "api-key" | null
+    hasKey: boolean
+  }
+}
+
+export type GatewayClearResponse = GatewayClearResponses[keyof GatewayClearResponses]
+
+export type GatewayGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/workbench/settings/gateway"
+}
+
+export type GatewayGetErrors = {
+  /**
+   * GatewayManagementError | InvalidRequestError
+   */
+  400: GatewayManagementError | InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type GatewayGetError = GatewayGetErrors[keyof GatewayGetErrors]
+
+export type GatewayGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    configured: boolean
+    baseURL?: string | null
+    auth?: "none" | "api-key" | null
+    hasKey: boolean
+  }
+}
+
+export type GatewayGetResponse = GatewayGetResponses[keyof GatewayGetResponses]
+
+export type GatewaySaveData = {
+  body: {
+    baseURL: string
+    auth: "none" | "api-key"
+    key?: string | null
+    useSavedKey?: boolean | null
+  }
+  path?: never
+  query?: never
+  url: "/workbench/settings/gateway"
+}
+
+export type GatewaySaveErrors = {
+  /**
+   * GatewayManagementError | InvalidRequestError
+   */
+  400: GatewayManagementError | InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type GatewaySaveError = GatewaySaveErrors[keyof GatewaySaveErrors]
+
+export type GatewaySaveResponses = {
+  /**
+   * Success
+   */
+  200: {
+    configured: boolean
+    baseURL?: string | null
+    auth?: "none" | "api-key" | null
+    hasKey: boolean
+  }
+}
+
+export type GatewaySaveResponse = GatewaySaveResponses[keyof GatewaySaveResponses]
+
+export type GatewayTestData = {
+  body: {
+    baseURL: string
+    auth: "none" | "api-key"
+    key?: string | null
+    useSavedKey?: boolean | null
+  }
+  path?: never
+  query?: never
+  url: "/workbench/settings/gateway/test"
+}
+
+export type GatewayTestErrors = {
+  /**
+   * GatewayManagementError | InvalidRequestError
+   */
+  400: GatewayManagementError | InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type GatewayTestError = GatewayTestErrors[keyof GatewayTestErrors]
+
+export type GatewayTestResponses = {
+  /**
+   * Success
+   */
+  200: {
+    modelCount: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  }
+}
+
+export type GatewayTestResponse = GatewayTestResponses[keyof GatewayTestResponses]
 
 export type WorkbenchCreateSessionData = {
   body: {

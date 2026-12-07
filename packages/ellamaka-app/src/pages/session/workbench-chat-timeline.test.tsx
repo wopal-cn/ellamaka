@@ -1446,6 +1446,29 @@ describe("WorkbenchChatTimeline", () => {
     host.remove()
   })
 
+  test("highlights the latest turn instead of the first when opening navigation at the bottom", () => {
+    const u1 = userMessage("u1")
+    const a1 = assistantMessage("a1", "u1")
+    const u2 = userMessage("u2")
+    const a2 = assistantMessage("a2", "u2")
+    withSync([u1, a1, u2, a2], [], { type: "idle" })
+    const host = mount(() => (
+      <WorkbenchChatTimeline
+        {...baseProps({
+          userMessages: [u1, u2],
+          virtualize: false,
+          scroll: { overflow: true, bottom: true, jump: false },
+        })}
+      />
+    ))
+    const trigger = host.querySelector("[data-component='chat-prompt-directory-trigger']") as HTMLButtonElement
+    trigger.click()
+    expect(
+      host.querySelector("[data-slot='chat-prompt-item'][data-active='true']")?.getAttribute("data-message-id"),
+    ).toBe("u2")
+    host.remove()
+  })
+
   test("updates rail and transcript highlight after scrolling to a new viewport anchor", () => {
     const u1 = userMessage("u1")
     const a1 = assistantMessage("a1", "u1")

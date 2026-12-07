@@ -1851,12 +1851,6 @@
       "count": 1
     },
     {
-      "rule": "TISO005",
-      "file": "packages/opencode/test/session/llm-native-recorded.test.ts",
-      "detail": "test.skip(`${scenario.name}: drives a tool loop to a final t",
-      "count": 1
-    },
-    {
       "rule": "TISO006",
       "file": "packages/opencode/test/cli/tui/app-lifecycle.test.ts",
       "detail": "Global.Path.state",

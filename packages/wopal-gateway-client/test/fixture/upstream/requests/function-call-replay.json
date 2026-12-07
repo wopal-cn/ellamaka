@@ -1,0 +1,38 @@
+{
+  "model": "sample-model",
+  "store": false,
+  "stream": false,
+  "tools": [
+    {
+      "type": "function",
+      "name": "read_file",
+      "description": "Read a workspace file by relative path.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        },
+        "required": ["path"]
+      }
+    }
+  ],
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [{ "type": "input_text", "text": "Read README.md" }]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_sample_1",
+      "call_id": "call_sample_1",
+      "name": "read_file",
+      "arguments": "{\"path\":\"README.md\"}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_sample_1",
+      "output": "# Sample Project"
+    }
+  ]
+}

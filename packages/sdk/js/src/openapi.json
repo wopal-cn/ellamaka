@@ -12897,6 +12897,126 @@
         "x-ellamaka-example-note": "Examples are illustrative; replace resource identifiers and supply credentials as needed."
       }
     },
+    "/provider/wopal/refresh": {
+      "post": {
+        "tags": ["provider"],
+        "operationId": "provider.refreshWopal",
+        "parameters": [
+          {
+            "name": "directory",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "example": "example"
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "example": "example"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["success", "stale", "failed", "unconfigured"]
+                    },
+                    "refreshedAt": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["NaN"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["Infinity"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["-Infinity"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["Infinity", "-Infinity", "NaN"]
+                        }
+                      ]
+                    },
+                    "diagnostic": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["status"],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "status": "success"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequest | InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/effect_HttpApiError_BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidRequestError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Refresh the catalog using the saved Wopal Gateway connection without changing configuration or credentials.",
+        "summary": "Refresh the saved Wopal Gateway model catalog",
+        "x-ellamaka-audience": "public-platform",
+        "x-ellamaka-compatibility": "public-sdk-semver",
+        "x-ellamaka-authentication": "When server authentication is configured, supply HTTP Basic credentials. PTY connections may also use a connection ticket.",
+        "security": [
+          {},
+          {
+            "ServerBasicAuth": []
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "shell",
+            "source": "curl --request POST --url 'http://127.0.0.1:4096/provider/wopal/refresh'"
+          }
+        ],
+        "x-ellamaka-example-note": "Examples are illustrative; replace resource identifiers and supply credentials as needed."
+      }
+    },
     "/provider/auth": {
       "get": {
         "tags": ["provider"],
@@ -19699,6 +19819,9 @@
       "Event": {
         "anyOf": [
           {
+            "$ref": "#/components/schemas/EventProviderWopalModelsUpdated"
+          },
+          {
             "$ref": "#/components/schemas/EventInstallationUpdated"
           },
           {
@@ -22402,6 +22525,9 @@
           },
           "payload": {
             "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventProviderWopalModelsUpdated"
+              },
               {
                 "$ref": "#/components/schemas/EventInstallationUpdated"
               },
@@ -27821,6 +27947,24 @@
           }
         },
         "required": ["type", "name", "id", "seq", "aggregateID", "data"],
+        "additionalProperties": false
+      },
+      "EventProviderWopalModelsUpdated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["provider.wopal.models-updated"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "required": ["id", "type", "properties"],
         "additionalProperties": false
       },
       "EventInstallationUpdated": {

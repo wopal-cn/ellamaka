@@ -1,0 +1,51 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "gpt-5",
+      "object": "model",
+      "owned_by": "wopal",
+      "wopal": {
+        "context_window": 400000,
+        "max_output_tokens": 128000,
+        "input_modalities": ["text", "image"],
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": true,
+          "temperature": false,
+          "prompt_cache_key": true
+        }
+      }
+    },
+    {
+      "id": "mixed-pool",
+      "object": "model",
+      "owned_by": "wopal",
+      "wopal": {
+        "context_window": 128000,
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": false
+        }
+      }
+    },
+    {
+      "id": "text-only-plain",
+      "object": "model",
+      "owned_by": "wopal",
+      "wopal": {
+        "input_modalities": ["text"],
+        "reasoning": {
+          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        },
+        "capabilities": {
+          "compact": false
+        }
+      }
+    }
+  ]
+}

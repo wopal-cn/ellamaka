@@ -1,7 +1,7 @@
 # Ellamaka SDK — Unified Public API and Client Transport
 
 > **Status**: Active
-> **Updated**: 2026-11-29
+> **Updated**: 2026-12-02
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -357,6 +357,8 @@ Ellamaka source
 - 联调 artifact 的目录结构和 exports 与 npm tarball 一致；
 - 临时 overlay 不成为 package.json/lockfile 中永久的 `file:`/`link:` 依赖；
 - 正常 install 后回到固定的已发布 SDK version。
+
+`provider.refreshWopal()` 调用公开的 `POST /provider/wopal/refresh`，会返回保存连接的目录刷新状态和脱敏诊断。已投影模型继续由 `provider.list()` 返回。候选连接测试及凭据写入由 Workbench 私有客户端承担。
 
 ## Business Rules and Failure Boundaries
 

@@ -1,0 +1,10 @@
+{
+  "model": "sample-model",
+  "store": false,
+  "stream": false,
+  "reasoning": {
+    "summary": "auto"
+  },
+  "include": ["reasoning.encrypted_content"],
+  "input": "Reply with OK."
+}

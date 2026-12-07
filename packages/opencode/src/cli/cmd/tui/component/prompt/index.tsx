@@ -1450,6 +1450,8 @@ export function Prompt(props: PromptProps) {
   })
 
   const variantLabel = createMemo(() => {
+    const unavailable = local.model.variant.unavailable()
+    if (unavailable) return `Unavailable effort: ${unavailable} (/variants)`
     const variant = local.model.variant.current()
     if (!variant) return
     if (variant === "default") return "Default"
@@ -1457,7 +1459,7 @@ export function Prompt(props: PromptProps) {
   })
 
   const showVariant = createMemo(() => {
-    if (local.model.variant.list().length === 0) return false
+    if (local.model.variant.list().length === 0 && !local.model.variant.unavailable()) return false
     return !!variantLabel()
   })
   const narrow = createMemo(() => dimensions().width < 72)

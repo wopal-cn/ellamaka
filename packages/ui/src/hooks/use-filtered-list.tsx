@@ -14,6 +14,7 @@ export interface FilteredListProps<T> {
   sortGroupsBy?: (a: { category: string; items: T[] }, b: { category: string; items: T[] }) => number
   onSelect?: (value: T | undefined, index: number) => void
   noInitialSelection?: boolean
+  preferCurrentOnReset?: boolean
 }
 
 export function useFilteredList<T>(props: FilteredListProps<T>) {
@@ -78,6 +79,11 @@ export function useFilteredList<T>(props: FilteredListProps<T>) {
       return
     }
     const all = flat()
+    if (props.preferCurrentOnReset && !store.filter && props.current) {
+      const key = props.key(props.current)
+      list.setActive(all.some((item) => props.key(item) === key) ? key : "")
+      return
+    }
     if (all.length === 0) return
     list.setActive(props.key(all[0]))
   }

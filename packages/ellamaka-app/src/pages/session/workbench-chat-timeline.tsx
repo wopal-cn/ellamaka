@@ -772,13 +772,35 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
       }
     }
 
+    const root = scroller()
+    const measured = root && root.clientHeight > 0
+    const atBottom = measured
+      ? root.scrollHeight > root.clientHeight && root.scrollHeight - root.clientHeight - root.scrollTop <= 2
+      : props.scroll.overflow && props.scroll.bottom
+    // At the end of a completed conversation, the latest turn owns the
+    // navigation anchor, even before the virtualizer has measured its rows.
+    if (atBottom) {
+      for (let i = allRows.length - 1; i >= 0; i--) {
+        if (allRows[i]?.type === "user") return allRows[i].turnID
+      }
+    }
+
+    // Prefer the mounted viewport anchor over estimated virtual row heights.
+    // During initial measurement there may be no trustworthy row at all.
+    if (measured) {
+      const nearestUser = nearestUserTurnID(allRows, viewportRowKey())
+      if (nearestUser) return nearestUser
+    }
+
     const rows = virtualRows()
-    if (rows.length === 0) return visibleUserMessages()[0]?.id
-    let candidateIndex = 0
+    if (rows.length === 0) return undefined
+    let candidateIndex: number
     if (virtualizer && typeof virtualizer.findItemIndex === "function") {
-      candidateIndex = virtualizer.findItemIndex(viewportOffset)
-    } else {
+      candidateIndex = virtualizer.findItemIndex(measured ? root.scrollTop : viewportOffset)
+    } else if (props.virtualize === false) {
       candidateIndex = Math.floor(viewportOffset / 60)
+    } else {
+      return undefined
     }
     // A revert can shrink `rows` before Virtua refreshes its internal item
     // count. Clamp the transient stale index to the current projection so the
@@ -788,11 +810,12 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
     for (let i = anchorIndex; i >= 0; i--) {
       if (rows[i].type === "user") return rows[i].turnID
     }
-    return visibleUserMessages()[0]?.id
+    return undefined
   })
 
   const bindScroller = (el: HTMLDivElement | undefined) => {
     setScroller(el)
+    setScrollTop(el?.scrollTop ?? 0)
     props.setScrollRef?.(el)
   }
 

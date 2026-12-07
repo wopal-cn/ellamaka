@@ -1,3 +1,4 @@
+import { GatewayError } from "@wopal/wopal-gateway-client"
 import { BusEvent } from "@/bus/bus-event"
 import { SessionID, MessageID, PartID } from "./schema"
 import { NamedError } from "@wopal/ellamaka-core/util/error"
@@ -1157,6 +1158,22 @@ export function fromError(
   e: unknown,
   ctx: { providerID: ProviderID; aborted?: boolean },
 ): NonNullable<Assistant["error"]> {
+  if (e instanceof GatewayError) {
+    if (e.code === "aborted" || ctx.aborted) return new AbortedError({ message: e.message }).toObject()
+    if (e.status === 401 || e.code === "missing_credentials") {
+      return new AuthError({ providerID: ctx.providerID, message: e.message }).toObject()
+    }
+    if (e.status === 413 || e.code === "context_length_exceeded") {
+      return new ContextOverflowError({ message: e.message }).toObject()
+    }
+    return new APIError({
+      message: e.message,
+      statusCode: e.status,
+      isRetryable: e.retryable,
+      responseHeaders: e.headers,
+      metadata: { code: e.code },
+    }).toObject()
+  }
   switch (true) {
     case e instanceof DOMException && e.name === "AbortError":
       return new AbortedError(

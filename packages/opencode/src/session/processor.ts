@@ -26,7 +26,7 @@ import { ModelV2 } from "@wopal/ellamaka-core/model-ref"
 import { ProviderV2 } from "@wopal/ellamaka-core/provider-id"
 import * as DateTime from "effect/DateTime"
 import { RuntimeFlags } from "@/effect/runtime-flags"
-import { Usage, type LLMEvent } from "@wopal/llm"
+import { Usage, type LLMEvent } from "@wopal/ellamaka-llm"
 
 const DOOM_LOOP_THRESHOLD = 3
 const log = Log.create({ service: "session.processor" })

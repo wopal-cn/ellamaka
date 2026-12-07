@@ -22,6 +22,7 @@ import { Worktree as WorktreeState } from "@/utils/worktree"
 import { buildRequestParts } from "./build-request-parts"
 import { setCursorPosition } from "./editor-dom"
 import { formatServerError } from "@/utils/server-errors"
+import { reportWorkbenchError } from "@/utils/workbench-error"
 
 type PendingPrompt = {
   abort: AbortController
@@ -329,6 +330,18 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     const variant = local.model.variant.current()
     const sandboxMode = input.sandboxMode?.()
     const sessionSettings = input.sessionSettings?.()
+    const unavailableModel = local.model.gatewayUnavailable()
+    const unavailableEffort = local.model.variant.unavailable()
+    if (unavailableModel || unavailableEffort) {
+      reportWorkbenchError(
+        "Gateway",
+        unavailableModel
+          ? language.t("settings.gateway.modelUnavailable", { model: unavailableModel })
+          : language.t("settings.gateway.effortUnavailable", { effort: unavailableEffort! }),
+      )
+      return
+    }
+    if (!currentModel && local.model.gatewaySelection()) return
     if (!currentModel || !currentAgent) {
       showToast({
         title: language.t("prompt.toast.modelAgentRequired.title"),

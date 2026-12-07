@@ -205,6 +205,8 @@ describe("tui dsh mount", () => {
     mkdirSync(aiDir, { recursive: true })
     const manifest = DEFAULT_DSH_RUNTIME_MANIFEST
     for (const [name, version] of Object.entries(manifest.dependencies)) {
+      // Keep the other direct dependencies seeded by the fixture intact.
+      if (!name.startsWith("@deepseek-ai/")) continue
       // aiDir IS the @deepseek-ai scope; the scoped name "…/dsh" reduces to "dsh".
       const dir = join(aiDir, name.slice("@deepseek-ai/".length))
       mkdirSync(dir, { recursive: true })

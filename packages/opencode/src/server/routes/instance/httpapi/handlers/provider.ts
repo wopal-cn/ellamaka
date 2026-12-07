@@ -1,3 +1,4 @@
+import { gatewayClient } from "@/gateway/connection"
 import { ProviderAuth } from "@/provider/auth"
 import { Config } from "@/config/config"
 import { ModelsDev } from "@wopal/ellamaka-core/models-dev"
@@ -6,9 +7,9 @@ import { ProviderID } from "@/provider/schema"
 import { mapValues } from "remeda"
 import { Effect, Schema } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
-import { HttpApiBuilder } from "effect/unstable/httpapi"
+import { HttpApiBuilder, HttpApiError } from "effect/unstable/httpapi"
 import { InstanceHttpApi } from "../api"
-import { ProviderAuthApiError } from "../groups/provider"
+import { GatewayRefreshResponse, ProviderAuthApiError } from "../groups/provider"
 
 function mapProviderAuthError<A, R>(self: Effect.Effect<A, ProviderAuth.Error, R>) {
   return self.pipe(
@@ -43,7 +44,7 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
       const enabled = config.enabled_providers ? new Set(config.enabled_providers) : undefined
       const filtered: Record<string, (typeof all)[string]> = {}
       for (const [key, value] of Object.entries(all)) {
-        if ((enabled ? enabled.has(key) : true) && !disabled.has(key)) filtered[key] = value
+        if (key !== "wopal" && (enabled ? enabled.has(key) : true) && !disabled.has(key)) filtered[key] = value
       }
       const connected = yield* provider.list()
       const providers = Object.assign(
@@ -55,6 +56,19 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
         default: Provider.defaultModelIDs(providers),
         connected: Object.keys(connected),
       }
+    })
+
+    const refreshWopal = Effect.fn("ProviderHttpApi.refreshWopal")(function* (ctx: { request: HttpServerRequest.HttpServerRequest }) {
+      const body = yield* ctx.request.text.pipe(Effect.mapError(() => new HttpApiError.BadRequest()))
+      if (body.trim() && !/^\{\s*\}$/.test(body.trim())) return yield* new HttpApiError.BadRequest()
+      const result = yield* Effect.promise(() => gatewayClient().refresh())
+      const diagnostic = result.error && { code: result.error.code, message: result.error.message }
+      const response: typeof GatewayRefreshResponse.Type = {
+        status: result.status === "pending" ? "failed" : result.status,
+        refreshedAt: result.refreshedAt,
+        diagnostic,
+      }
+      return HttpServerResponse.jsonUnsafe(response)
     })
 
     const auth = Effect.fn("ProviderHttpApi.auth")(function* () {
@@ -105,6 +119,7 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
 
     return handlers
       .handle("list", list)
+      .handleRaw("refreshWopal", refreshWopal)
       .handle("auth", auth)
       .handleRaw("authorize", authorizeRaw)
       .handle("callback", callback)

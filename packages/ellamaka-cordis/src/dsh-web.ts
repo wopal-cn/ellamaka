@@ -1,3 +1,5 @@
+import { createGatewayHostPlugin } from "@wopal/dsh-llm-wopal-gateway"
+import type { GatewayClient } from "@wopal/wopal-gateway-client"
 /**
  * Mount a dsh profile onto an existing cordis context (single container).
  *
@@ -248,6 +250,7 @@ function createPluginActivation(): DshPluginActivation {
 }
 
 export interface DshHostOptions {
+  gateway?: GatewayClient
   /**
    * The Ellamaka territory root (`$WOPAL_HOME/dsh`), NOT the DSH home; the
    * official-layout DSH home (`<root>/home`) is derived internally.
@@ -875,6 +878,10 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   await ctx.get("loader")?.await()
   if (ctx.get("loader") === undefined || includeEntry === undefined) {
     throw new Error("ellamaka-cordis: dsh boot did not provide a loader service")
+  }
+  if (profileName === WEB_PROFILE_NAME && opts.gateway) {
+    const gatewayLlm = createRequire(installAnchor)("@deepseek-ai/dsh-llm") as typeof import("@deepseek-ai/dsh-llm")
+    await ctx.registry.plugin(createGatewayHostPlugin(gatewayLlm, opts.gateway))
   }
   // Activation audit: in fail-closed mode the official optional-entry warnings
   // are captured instead of falling through to stderr, and ANY inactive entry

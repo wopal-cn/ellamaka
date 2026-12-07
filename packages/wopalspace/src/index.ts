@@ -17,6 +17,7 @@ export {
   parseDshWebEnabled,
   readDshWebEnabled,
   updateDshWebEnabled,
+  updateGatewaySettings,
 } from "./product-settings"
 
 export {

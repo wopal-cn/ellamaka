@@ -1,3 +1,4 @@
+import { gatewayClient, disposeGatewayClient } from "@/gateway/connection"
 import { Effect } from "effect"
 import { runWebChildIfRequested } from "@wopal/ellamaka-cordis/runtime/web-child"
 import { CliError, effectCmd } from "../effect-cmd"
@@ -35,7 +36,7 @@ export const DshWebChildCommand = effectCmd({
         ...(args["log-dir"] ? ["--log-dir", args["log-dir"]] : []),
         ...args["trusted-host"].flatMap((host: string) => ["--trusted-host", host]),
         ...args["ellamaka-command"].flatMap((part: string) => ["--ellamaka-command", part]),
-      ]),
+      ], gatewayClient()).finally(disposeGatewayClient),
     )
     if (!entered) {
       return yield* new CliError({ message: "dsh web-child invoked without the child marker argv" })

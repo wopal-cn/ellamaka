@@ -1,3 +1,5 @@
+import { gatewayClient } from "@/gateway/connection"
+import { bootDshWeb as bootWeb, type DshHostOptions } from "@wopal/ellamaka-cordis/dsh-web"
 export { Config } from "@/config/config"
 export { Server } from "./server/server"
 export { bootstrap } from "./cli/bootstrap"
@@ -23,7 +25,8 @@ export type { DshHomeRuntimeAccessResult, DshHomeRuntimeLease, DshLogLevel } fro
 export type { InstallAnchor } from "@wopal/ellamaka-cordis/runtime"
 export { createDshRuntimeApi } from "@wopal/ellamaka-cordis/runtime/loader"
 export type { DshRuntimeApi } from "@wopal/ellamaka-cordis/runtime/loader"
-export { bootDshWeb, bootDshTools } from "@wopal/ellamaka-cordis/dsh-web"
+export { bootDshTools } from "@wopal/ellamaka-cordis/dsh-web"
+export const bootDshWeb = (options: DshHostOptions) => bootWeb({ ...options, gateway: gatewayClient() })
 export { trackDshToolsInitialization } from "@wopal/ellamaka-cordis/dsh-adapter/host"
 export { readDshWebEnabled, resolveDshProfileIntent } from "@/config/wopal-product-settings"
 export type { DshWebHost, DshToolsHost } from "@wopal/ellamaka-cordis/dsh-web"

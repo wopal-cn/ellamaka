@@ -1,0 +1,11 @@
+{
+  "model": "sample-model",
+  "store": false,
+  "stream": false,
+  "reasoning": {
+    "effort": "high",
+    "summary": "auto"
+  },
+  "include": ["reasoning.encrypted_content"],
+  "input": "Compare merge sort and quicksort stability."
+}

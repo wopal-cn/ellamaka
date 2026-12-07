@@ -289,8 +289,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       },
     }
 
+    const gatewaySelection = () => {
+      const selected = settings()?.model ?? lastSessionModel()
+      return selected?.providerID === "wopal" ? selected : undefined
+    }
+
     const current = () => {
       const selected = settings()?.model
+      const gateway = gatewaySelection()
+      if (gateway) return models.find(gateway)
       const item = resolveSessionModel({
         state: selected ? { model: selected, modelSource: "selected" } : undefined,
         lastMessage: lastSessionModel(),
@@ -315,7 +322,20 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const currentModelKey = () => {
       const model = current()
       if (model) return { providerID: model.provider.id, modelID: model.id }
+      return gatewaySelection()
     }
+
+    // Presentation keeps the selection independent of the executable catalog.
+    // Remember a display name only for the current selection, never a stale model definition.
+    const display = createMemo<(ModelKey & { name: string }) | undefined>((previous) => {
+      const key = currentModelKey()
+      if (!key) return
+      const model = current()
+      const name =
+        model?.name ??
+        (previous?.providerID === key.providerID && previous.modelID === key.modelID ? previous.name : key.modelID)
+      return { providerID: key.providerID, modelID: key.modelID, name }
+    })
 
     const write = (next: Partial<State>) => {
       const state = {
@@ -336,6 +356,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const model = {
       ready: models.ready,
       current,
+      display,
+      gatewaySelection,
       recent,
       list: models.list,
       cycle(direction: 1 | -1) {
@@ -371,6 +393,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       setVisibility(item: ModelKey, visible: boolean) {
         models.setVisibility(item, visible)
       },
+      gatewayUnavailable() {
+        if (!models.catalogReady()) return
+        const selection = gatewaySelection()
+        return selection && !models.find(selection) ? selection.modelID : undefined
+      },
       variant: {
         current() {
           const model = currentModelKey()
@@ -378,12 +405,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
 
           const key = sessionModelKey(model)
           const history = lastSessionModel()
+          if (model.providerID === "wopal") {
+            const explicit =
+              settings()?.variants?.[key] ?? (history && sessionModelKey(history) === key ? history.variant : undefined)
+            if (explicit !== undefined) return explicit
+          }
           return resolveModelVariant({
             variants: this.list(),
             selected: settings()?.variants?.[key],
             history: history && sessionModelKey(history) === key ? history.variant : undefined,
             configured: configured(),
           })
+        },
+        unavailable() {
+          if (!models.catalogReady() || current()?.provider.id !== "wopal") return
+          const variant = this.current()
+          return variant && variant !== "default" && !this.list().includes(variant) ? variant : undefined
         },
         list() {
           const item = current()

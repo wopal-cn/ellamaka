@@ -292,6 +292,43 @@ describe("PromptNavigator", () => {
     host.remove()
   })
 
+  test("toggles the directory with the right trigger without reloading history on close", async () => {
+    let loads = 0
+    const host = mount(() => (
+      <PromptNavigator
+        {...baseProps({
+          userMessages: [userMessage("u1", "hello")],
+          historyMore: true,
+          loadOlder: async () => {
+            loads++
+          },
+        })}
+      />
+    ))
+    const trigger = host.querySelector("[data-component='chat-prompt-directory-trigger']") as HTMLButtonElement
+    const popover = host.querySelector("[data-component='chat-prompt-popover']") as HTMLElement
+    trigger.click()
+    await tick()
+    expect(popover.getAttribute("data-open")).toBe("true")
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    trigger.click()
+    await tick()
+    expect(popover.getAttribute("data-open")).toBe("false")
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(loads).toBe(1)
+    host.remove()
+  })
+
+  test("does not invent an active directory item when the viewport anchor is unknown", async () => {
+    const host = mount(() => (
+      <PromptNavigator {...baseProps({ userMessages: [userMessage("u1", "hello"), userMessage("u2", "world")] })} />
+    ))
+    openDirectory(host)
+    await tick()
+    expect(host.querySelector("[data-slot='chat-prompt-item'][data-active='true']")).toBeNull()
+    host.remove()
+  })
+
   test("calls loadOlder when the directory opens and historyMore is true", async () => {
     let loaded = 0
     const u1 = userMessage("u1", "hello")
@@ -620,7 +657,7 @@ describe("PromptNavigator", () => {
     expect(popoverStyle.position).toBe("absolute")
     expect(popoverStyle.right).toBe("32px")
     expect(popoverStyle.top).toBe("12px")
-    expect(popoverStyle.bottom).toBe("12px")
+    expect(popoverStyle.maxHeight).toBe("calc(100% - 24px)")
     expect(popoverStyle.width).toBe("calc(100% - 44px)")
     expect(popoverStyle.maxWidth).toBe("360px")
     host.remove()

@@ -3,6 +3,14 @@
 import { buildClientParams, type Client, type Options as Options2, type TDataShape } from "./client"
 import { client } from "./client.gen"
 import type {
+  GatewayClearErrors,
+  GatewayClearResponses,
+  GatewayGetErrors,
+  GatewayGetResponses,
+  GatewaySaveErrors,
+  GatewaySaveResponses,
+  GatewayTestErrors,
+  GatewayTestResponses,
   WorkbenchCreateSessionErrors,
   WorkbenchCreateSessionResponses,
   WorkbenchDshUrlErrors,
@@ -179,6 +187,110 @@ export class Workbench extends HeyApiClient {
   }
 }
 
+export class Gateway extends HeyApiClient {
+  /**
+   * Clear the Gateway connection
+   *
+   * Remove the saved global Gateway connection and its associated credential.
+   */
+  public clear<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).delete<GatewayClearResponses, GatewayClearErrors, ThrowOnError>({
+      url: "/workbench/settings/gateway",
+      ...options,
+    })
+  }
+
+  /**
+   * Read the Gateway connection
+   *
+   * Read the saved global Gateway connection state without returning its credential.
+   */
+  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<GatewayGetResponses, GatewayGetErrors, ThrowOnError>({
+      url: "/workbench/settings/gateway",
+      ...options,
+    })
+  }
+
+  /**
+   * Save a tested Gateway connection
+   *
+   * Validate and persist the global Gateway connection and its associated credential without returning the credential.
+   */
+  public save<ThrowOnError extends boolean = false>(
+    parameters?: {
+      baseURL?: string
+      auth?: "none" | "api-key"
+      key?: string | null
+      useSavedKey?: boolean | null
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "baseURL" },
+            { in: "body", key: "auth" },
+            { in: "body", key: "key" },
+            { in: "body", key: "useSavedKey" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<GatewaySaveResponses, GatewaySaveErrors, ThrowOnError>({
+      url: "/workbench/settings/gateway",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Test a Gateway connection candidate
+   *
+   * Validate a candidate connection and return its catalog size without persisting configuration or credentials.
+   */
+  public test<ThrowOnError extends boolean = false>(
+    parameters?: {
+      baseURL?: string
+      auth?: "none" | "api-key"
+      key?: string | null
+      useSavedKey?: boolean | null
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "baseURL" },
+            { in: "body", key: "auth" },
+            { in: "body", key: "key" },
+            { in: "body", key: "useSavedKey" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<GatewayTestResponses, GatewayTestErrors, ThrowOnError>({
+      url: "/workbench/settings/gateway/test",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class EllamakaAppBffClient extends HeyApiClient {
   public static readonly __registry = new HeyApiRegistry<EllamakaAppBffClient>()
 
@@ -190,5 +302,10 @@ export class EllamakaAppBffClient extends HeyApiClient {
   private _workbench?: Workbench
   get workbench(): Workbench {
     return (this._workbench ??= new Workbench({ client: this.client }))
+  }
+
+  private _gateway?: Gateway
+  get gateway(): Gateway {
+    return (this._gateway ??= new Gateway({ client: this.client }))
   }
 }

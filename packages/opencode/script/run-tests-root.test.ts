@@ -98,6 +98,7 @@ describe("planLayer layer x package mapping", () => {
       { pkg: "opencode", command: ["bun", "run", "test:integration"] },
       { pkg: "ellamaka-cordis", command: ["bun", "run", "test:integration"] },
       { pkg: "wopalspace", command: ["bun", "run", "test:integration"] },
+      { pkg: "wopal-gateway-client", command: ["bun", "run", "test:integration"] },
     ])
   })
 

@@ -89,13 +89,12 @@ describe("createSidecarEnv", () => {
       "secret",
       host({
         OPENCODE_EXPERIMENTAL_LSP_TY: "true",
-        OPENCODE_EXPERIMENTAL_NATIVE_LLM: "true",
         OPENCODE_EXPERIMENTAL: "true",
       }),
     )
 
     expect(env.OPENCODE_EXPERIMENTAL_LSP_TY).toBe("true")
-    expect(env.OPENCODE_EXPERIMENTAL_NATIVE_LLM).toBe("true")
+    expect(env.OPENCODE_EXPERIMENTAL_LSP_TY).toBe("true")
     expect(env.OPENCODE_EXPERIMENTAL).toBe("true")
     expect(env.OPENCODE_EXPERIMENTAL_ICON_DISCOVERY).toBe("true")
     expect(env.OPENCODE_EXPERIMENTAL_FILEWATCHER).toBe("true")
@@ -200,7 +199,7 @@ describe("sidecar credentials cleanup", () => {
       ELLAMAKA_SERVER_PASSWORD: "secret",
       OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true",
       OPENCODE_EXPERIMENTAL_FILEWATCHER: "true",
-      OPENCODE_EXPERIMENTAL_NATIVE_LLM: "true",
+      OPENCODE_EXPERIMENTAL_LSP_TY: "true",
       OPENCODE_EXPERIMENTAL: "true",
       OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true",
     }
@@ -209,7 +208,7 @@ describe("sidecar credentials cleanup", () => {
 
     expect(clean.PATH).toBe("/usr/bin:/bin")
     for (const key of SIDECAR_ONLY_OPENCODE_KEYS) expect(clean[key]).toBeUndefined()
-    expect(clean.OPENCODE_EXPERIMENTAL_NATIVE_LLM).toBeUndefined()
+    expect(clean.OPENCODE_EXPERIMENTAL_LSP_TY).toBeUndefined()
     expect(clean.OPENCODE_EXPERIMENTAL).toBeUndefined()
   })
 
@@ -230,7 +229,7 @@ describe("sidecar credentials cleanup", () => {
     expect(isSidecarOnlyOpencodeKey("OPENCODE_CLIENT")).toBe(true)
     expect(isSidecarOnlyOpencodeKey("OPENCODE_DISABLE_EMBEDDED_WEB_UI")).toBe(true)
     expect(isSidecarOnlyOpencodeKey("OPENCODE_EXPERIMENTAL_ICON_DISCOVERY")).toBe(true)
-    expect(isSidecarOnlyOpencodeKey("OPENCODE_EXPERIMENTAL_NATIVE_LLM")).toBe(true)
+    expect(isSidecarOnlyOpencodeKey("OPENCODE_EXPERIMENTAL_LSP_TY")).toBe(true)
     expect(isSidecarOnlyOpencodeKey("OPENCODE_EXPERIMENTAL_LSP_TY")).toBe(true)
     expect(isSidecarOnlyOpencodeKey("OPENCODE_EXPERIMENTAL_SOME_FUTURE_FLAG")).toBe(true)
     // B-01: the root toggle OPENCODE_EXPERIMENTAL (no trailing underscore) is

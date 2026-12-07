@@ -55,7 +55,7 @@ The Playwright suite under `e2e/` is a separate layer: it typechecks through `e2
 ## Implementation Rules
 
 - Use generated clients for Server communication: the public SDK for Runtime/WopalSpace platform operations and the app-private generated client for Official App BFF operations. Do not create handwritten fetch contracts, and do not put app-only projection DTOs into the public SDK.
-- `packages/ui` is never modified for Workbench presentation. Adapt inside `ellamaka-app` through component wrappers, extension points (`FileComponentProvider`, `ThemeProvider.registerTheme`), and scoped CSS overrides.
+- Keep Workbench-specific presentation and business adaptations in `ellamaka-app` through component wrappers, extension points (`FileComponentProvider`, `ThemeProvider.registerTheme`), and scoped CSS overrides; fix general-purpose component or Hook defects and extend reusable interaction capabilities in `packages/ui` under the project UI ownership rule.
 - Extend shared Session, command, Dialog, and navigation flows through adapters, callbacks, or small injection points; never copy an entire upstream flow into this package.
 - Keep canonical, derived, persisted, and transient UI state distinct. Do not persist live Server projections.
 - Route cross-owner changes through WorkbenchActions. A component must not coordinate multiple stores, SDK calls, or PTY cleanup itself.

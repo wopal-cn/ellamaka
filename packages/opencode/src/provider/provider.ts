@@ -1,3 +1,5 @@
+import { gatewayClient } from "@/gateway/connection"
+import { projectWopalGateway, wopalGatewayID } from "./wopal-gateway"
 import os from "os"
 import fuzzysort from "fuzzysort"
 import { Config } from "@/config/config"
@@ -994,7 +996,10 @@ export function toPublicInfo(provider: Info): Info {
 }
 
 export function defaultModelIDs<T extends { models: Record<string, { id: string }> }>(providers: Record<string, T>) {
-  return mapValues(providers, (item) => sort(Object.values(item.models))[0].id)
+  return Object.fromEntries(Object.entries(providers).flatMap(([id, provider]) => {
+    const [model] = sort(Object.values(provider.models))
+    return model ? [[id, model.id]] : []
+  }))
 }
 
 export class ModelNotFoundError extends Schema.TaggedErrorClass<ModelNotFoundError>()("ProviderModelNotFoundError", {
@@ -1227,7 +1232,7 @@ export const layer = Layer.effect(
         const bridge = yield* EffectBridge.make()
         const cfg = yield* config.get()
         const modelsDev = yield* modelsDevSvc.get()
-        const catalog = mapValues(modelsDev, fromModelsDevProvider)
+        const catalog = mapValues(omit(modelsDev, [wopalGatewayID]), fromModelsDevProvider)
         const database = mapValues(catalog, toPublicInfo)
 
         const providers: Record<ProviderID, Info> = {} as Record<ProviderID, Info>
@@ -1266,8 +1271,8 @@ export const layer = Layer.effect(
         const plugins = yield* plugin.list()
 
         // now read config providers - includes any modifications from plugin config() hook
-        const configProviders = Object.entries(cfg.provider ?? {})
-        const disabled = new Set(cfg.disabled_providers ?? [])
+        const configProviders = Object.entries(cfg.provider ?? {}).filter(([id]) => id !== wopalGatewayID)
+        const disabled = new Set([...(cfg.disabled_providers ?? []), wopalGatewayID])
         const enabled = cfg.enabled_providers ? new Set(cfg.enabled_providers) : null
 
         function isProviderAllowed(providerID: ProviderID): boolean {
@@ -1551,7 +1556,12 @@ export const layer = Layer.effect(
       }),
     )
 
-    const list = Effect.fn("Provider.list")(() => InstanceState.use(state, (s) => s.providers))
+    const wopalGateway = () => Effect.promise(() => gatewayClient().discover().then(projectWopalGateway))
+    const list = Effect.fn("Provider.list")(function* () {
+      const s = yield* InstanceState.get(state)
+      const wopal = yield* wopalGateway()
+      return wopal ? { ...s.providers, [wopalGatewayID]: wopal } : s.providers
+    })
 
     async function resolveSDK(model: Model, s: State, envs: Record<string, string | undefined>) {
       try {
@@ -1718,10 +1728,17 @@ export const layer = Layer.effect(
     }
 
     const getProvider = Effect.fn("Provider.getProvider")((providerID: ProviderID) =>
-      InstanceState.use(state, (s) => s.providers[providerID]),
+      providerID === wopalGatewayID
+        ? wopalGateway().pipe(Effect.map((value) => value as Info))
+        : InstanceState.use(state, (s) => s.providers[providerID]),
     )
 
     const getModel = Effect.fn("Provider.getModel")(function* (providerID: ProviderID, modelID: ModelID) {
+      if (providerID === wopalGatewayID) {
+        const model = (yield* wopalGateway())?.models[modelID]
+        if (model) return model
+        return yield* new ModelNotFoundError({ providerID, modelID })
+      }
       const s = yield* InstanceState.get(state)
       const provider = s.providers[providerID]
       if (!provider) {
@@ -1746,6 +1763,9 @@ export const layer = Layer.effect(
     })
 
     const getLanguage = Effect.fn("Provider.getLanguage")(function* (model: Model) {
+      if (model.providerID === wopalGatewayID) {
+        return yield* new ModelNotFoundError({ providerID: model.providerID, modelID: model.id })
+      }
       const s = yield* InstanceState.get(state)
       const envs = yield* env.all()
       const key = `${model.providerID}/${model.id}`
@@ -1772,8 +1792,7 @@ export const layer = Layer.effect(
     })
 
     const closest = Effect.fn("Provider.closest")(function* (providerID: ProviderID, query: string[]) {
-      const s = yield* InstanceState.get(state)
-      const provider = s.providers[providerID]
+      const provider = yield* getProvider(providerID)
       if (!provider) return undefined
       for (const item of query) {
         for (const modelID of Object.keys(provider.models)) {
@@ -1845,7 +1864,7 @@ export const layer = Layer.effect(
       const cfg = yield* config.get()
       if (cfg.model) return parseModel(cfg.model)
 
-      const s = yield* InstanceState.get(state)
+      const providers = yield* list()
       const recent = yield* fs.readJson(path.join(Global.Path.state, "model.json")).pipe(
         Effect.map((x): { providerID: ProviderID; modelID: ModelID }[] => {
           if (!isRecord(x) || !Array.isArray(x.recent)) return []
@@ -1859,13 +1878,16 @@ export const layer = Layer.effect(
         Effect.catch(() => Effect.succeed([] as { providerID: ProviderID; modelID: ModelID }[])),
       )
       for (const entry of recent) {
-        const provider = s.providers[entry.providerID]
+        const provider = providers[entry.providerID]
         if (!provider) continue
         if (!provider.models[entry.modelID]) continue
         return { providerID: entry.providerID, modelID: entry.modelID }
       }
 
-      const provider = Object.values(s.providers).find((p) => !cfg.provider || Object.keys(cfg.provider).includes(p.id))
+      const provider = Object.values(providers).find((p) =>
+        (!cfg.provider || Object.keys(cfg.provider).includes(p.id) || p.id === wopalGatewayID) &&
+        Object.keys(p.models).length > 0,
+      )
       if (!provider) return yield* new NoProvidersError()
       const [model] = sort(Object.values(provider.models))
       if (!model) return yield* new NoModelsError({ providerID: provider.id })

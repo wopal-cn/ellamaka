@@ -55,7 +55,7 @@ maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更�
 ## Implementation Rules
 
 - Server 通信使用生成 SDK，不手写 fetch contract。
-- `packages/ui` 永远不为 Workbench 表现层改动。适配只发生在 `ellamaka-app` 内：组件 wrapper、扩展点（`FileComponentProvider`、`ThemeProvider.registerTheme`）和 scoped CSS 覆盖。
+- Workbench 专属的表现和业务适配在 `ellamaka-app` 内完成：组件 wrapper、扩展点（`FileComponentProvider`、`ThemeProvider.registerTheme`）和 scoped CSS 覆盖；通用组件或 Hook 的缺陷与可复用交互能力按项目 UI 职责边界在 `packages/ui` 修复或扩展。
 - 扩展 upstream 的 Session、command、Dialog、navigation 流程时，用 adapter、callback 或小的注入点；绝不把整段 upstream 流程复制进本包。
 - 区分权威状态、派生状态、持久化状态和临时 UI 状态；不要持久化服务端投影。
 - 跨 owner 操作统一经过 WorkbenchActions。组件不得自行协调多个 Store、SDK 调用或 PTY 清理。

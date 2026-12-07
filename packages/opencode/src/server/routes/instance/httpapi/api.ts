@@ -8,6 +8,7 @@ import { ControlApi } from "./groups/control"
 import { EventApi } from "./groups/event"
 import { ExperimentalApi } from "./groups/experimental"
 import { FileApi } from "./groups/file"
+import { GatewayManagementApi } from "./groups/gateway-management"
 import { GlobalApi } from "./groups/global"
 import { InstanceApi } from "./groups/instance"
 import { McpApi } from "./groups/mcp"
@@ -60,6 +61,7 @@ export const InstanceHttpApi = HttpApi.make("opencode-instance")
 // auth. It is absent from the public SDK contract and included in Server /doc.
 export const AppBffRootApi = HttpApi.make("ellamaka-app-bff-root")
   .addHttpApi(WorkbenchApi)
+  .addHttpApi(GatewayManagementApi)
   .middleware(SchemaErrorMiddleware)
   .middleware(Authorization)
 

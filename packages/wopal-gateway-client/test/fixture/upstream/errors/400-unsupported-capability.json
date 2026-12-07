@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "model \"strict-model\" does not support temperature",
+    "type": "invalid_request_error",
+    "code": "unsupported_capability"
+  }
+}

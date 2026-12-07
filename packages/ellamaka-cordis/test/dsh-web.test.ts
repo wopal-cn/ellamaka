@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -17,9 +18,14 @@ import { createServer, type Server } from "node:http"
 import { once } from "node:events"
 import { connect } from "node:net"
 import { Context } from "@deepseek-ai/cordis"
+import { ReasoningEffortId } from "@deepseek-ai/dsh-llm"
+import { GatewayClient } from "@wopal/wopal-gateway-client"
 import { bootDshWeb, mountDshWeb, mountDshTools, verifyDshPtcBinding } from "../src/dsh-web"
+import { DSH_CLOSURE_VERSION } from "../src/runtime/closure-version"
+import { prepareDshHome } from "../src/runtime/home-guard"
 import { createDshRuntimeApi, createPackageDshRuntimeApi, type DshRuntimeApi } from "../src/runtime/loader"
 import { inspectDshProfileResources } from "../src/runtime/profile-resources"
+import { resolveDshLayout } from "../src/runtime/status"
 import { TOOLS_PROFILE_BLOCK } from "../src/runtime/tools-profile"
 import { appendBundle, readProfileManifest, withProfileManifestWrite } from "../src/plugins/profile-manifest"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
@@ -231,6 +237,207 @@ function runtimeWithSkippedBundle(
  * the user's ~/.dsh.
  */
 describe("dsh web engine", () => {
+  test("the Web profile lists and executes the Wopal Gateway model through the closure LLM runtime", async () => {
+    const wopalHome = mkdtempSync(join(tmpdir(), "dsh-gateway-host-"))
+    const layout = resolveDshLayout(wopalHome)
+    const home = layout.dshHome
+    using _env = scopedEnv({ DSH_HOME: layout.homeDir })
+    const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    let publishEfforts = true
+    let request: unknown
+    let streamFailure: { type: "response.failed" | "error"; code: string } | undefined
+    let rateLimited = false
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(input) {
+        if (new URL(input.url).pathname === "/v1/models") {
+          return Response.json({
+            object: "list",
+            data: [
+              {
+                object: "model",
+                id: "local-test",
+                wopal: publishEfforts ? { context_window: 64000, reasoning: { efforts } } : undefined,
+              },
+            ],
+          })
+        }
+        request = await input.json()
+        if (rateLimited) {
+          return Response.json(
+            { error: { code: "rate_limit_exceeded" } },
+            {
+              status: 429,
+              headers: { "Retry-After": "2" },
+            },
+          )
+        }
+        if (streamFailure) {
+          const { type, code } = streamFailure
+          const event =
+            type === "error"
+              ? { type, code, message: "private upstream diagnostic" }
+              : { type, response: { error: { code, message: "private upstream diagnostic" } } }
+          return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+            headers: { "Content-Type": "text/event-stream" },
+          })
+        }
+        const item = {
+          type: "message",
+          id: "message-test",
+          status: "completed",
+          role: "assistant",
+          content: [{ type: "output_text", text: "DSH Gateway reply", annotations: [] }],
+        }
+        return new Response(
+          `data: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              status: "completed",
+              output: [item],
+              usage: {
+                input_tokens: 10,
+                input_tokens_details: { cached_tokens: 3 },
+                output_tokens: 5,
+                total_tokens: 15,
+              },
+            },
+          })}\n\n`,
+          { headers: { "Content-Type": "text/event-stream" } },
+        )
+      },
+    })
+    using client = new GatewayClient(async () => ({ baseURL: new URL("v1", gateway.url).href, auth: "none" }))
+    const ctx = new Context()
+    let host: Awaited<ReturnType<typeof mountDshWeb>> | undefined
+    try {
+      const generation = { wopalHome, closureVersion: DSH_CLOSURE_VERSION }
+      expect(await prepareDshHome(generation)).toEqual({ ok: true, homeVersion: 5, changed: true })
+      prepareDshProfiles(home)
+      const profiles = ["web", "ellamaka-tools"].map((name) => join(layout.profileDir, name))
+      writeFileSync(join(layout.profileDir, "web", "cordis.patch.yml"), "# Existing Web profile patch\n[]\n")
+      const files = [
+        ...profiles.flatMap((profile) =>
+          ["cordis.yml", "package.json", "cordis.patch.yml", "pnpm-workspace.yaml"].map((file) => join(profile, file)),
+        ),
+        layout.homeStateFile,
+        layout.managedMarkerFile,
+      ]
+      const snapshot = () => ({
+        content: files.map((file) => readFileSync(file)),
+        entries: [layout.profileDir, ...profiles, layout.stateDir].map((dir) => readdirSync(dir).sort()),
+      })
+
+      const baseline = new Context()
+      let baselineHost: Awaited<ReturnType<typeof mountDshWeb>> | undefined
+      let before: ReturnType<typeof snapshot>
+      try {
+        baselineHost = await mountDshWeb(baseline, { home, port: 4097, disablePtcRuntime: true })
+        expect(baseline.llm.listProviders().some((provider) => provider.id === "wopal")).toBe(false)
+        before = snapshot()
+      } finally {
+        await baselineHost?.dispose()
+        await baseline.fiber.dispose()
+      }
+      const stopped = snapshot()
+      expect(await prepareDshHome(generation)).toEqual({ ok: true, homeVersion: 5, changed: false })
+      host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true, gateway: client })
+      expect(ctx.llm.listProviders().some((provider) => provider.id === "wopal")).toBe(true)
+      expect(snapshot()).toEqual(before)
+      expect(await ctx.llm.listModels("wopal")).toMatchObject([{ id: "local-test", provider: "wopal" }])
+      const model = await ctx.llm.resolveModelInfo("wopal", "local-test")
+      expect(model.reasoning?.efforts.map((level) => level.id)).toEqual(efforts)
+      expect(model.reasoning?.defaultEffort).toBeUndefined()
+      const prepared = await ctx.llm.prepareCall({ provider: "wopal", model: "local-test" })
+      expect(prepared.config.reasoningEffort).toBeUndefined()
+      const chunks = await Array.fromAsync(
+        prepared.stream({
+          ...prepared.config,
+          system: "Use Gateway",
+          messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+        }),
+      )
+      expect(chunks).toContainEqual({ type: "block-end", index: 0, block: { type: "text", text: "DSH Gateway reply" } })
+      expect(chunks).toContainEqual({
+        type: "usage",
+        usage: { inputTokens: 7, outputTokens: 5, totalTokens: 15, cacheReadTokens: 3, reasoningTokens: undefined },
+      })
+      expect(request).toMatchObject({
+        model: "local-test",
+        instructions: "Use Gateway",
+        reasoning: { summary: "auto" },
+        include: ["reasoning.encrypted_content"],
+        store: false,
+      })
+      expect(request).not.toHaveProperty("reasoning.effort")
+
+      const collect = async (reasoningEffort?: string) => {
+        const call = await ctx.llm.prepareCall({
+          provider: "wopal",
+          model: "local-test",
+          reasoningEffort: reasoningEffort === undefined ? undefined : ReasoningEffortId(reasoningEffort),
+        })
+        return Array.fromAsync(
+          call.stream({
+            ...call.config,
+            messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+          }),
+        )
+      }
+      expect(await collect("max")).toContainEqual(expect.objectContaining({ type: "finish", reason: { kind: "stop" } }))
+      expect(request).toMatchObject({ reasoning: { effort: "max", summary: "auto" } })
+
+      publishEfforts = false
+      expect((await client.refresh()).status).toBe("success")
+      const unknownModel = await ctx.llm.resolveModelInfo("wopal", "local-test")
+      expect(unknownModel.reasoning).toBeUndefined()
+      expect(unknownModel.inputModalities).toBeUndefined()
+      expect(unknownModel.context).toBeUndefined()
+      expect(await collect()).toContainEqual(expect.objectContaining({ type: "finish", reason: { kind: "stop" } }))
+      expect(request).not.toHaveProperty("reasoning.effort")
+
+      for (const type of ["response.failed", "error"] as const) {
+        for (const [code, expected, status] of [
+          ["authentication_error", "AUTH", 401],
+          ["rate_limit_exceeded", "RATE_LIMIT", 429],
+          ["context_length_exceeded", "CONTEXT_WINDOW_EXCEEDED", 413],
+          ["unknown_upstream_failure", "SERVER", 502],
+        ] as const) {
+          streamFailure = { type, code }
+          expect(await collect()).toMatchObject([
+            { type: "finish", reason: { kind: "error", failure: { code: expected, status } } },
+          ])
+        }
+      }
+      rateLimited = true
+      expect(await collect()).toMatchObject([
+        {
+          type: "finish",
+          reason: {
+            kind: "error",
+            failure: {
+              code: "RATE_LIMIT",
+              status: 429,
+              providerRetryAfterMs: 2_000,
+            },
+          },
+        },
+      ])
+      expect(snapshot()).toEqual(before)
+      await host.dispose()
+      host = undefined
+      expect(snapshot()).toEqual(stopped)
+      expect(existsSync(layout.backupsDir)).toBe(false)
+      expect(existsSync(layout.closuresDir)).toBe(false)
+    } finally {
+      await host?.dispose()
+      await ctx.fiber.dispose()
+      await gateway.stop(true)
+      rmSync(wopalHome, { recursive: true, force: true })
+    }
+  }, 30_000)
+
   test("an unavailable saved default preset does not prevent the DSH Web shell from starting", async () => {
     const home = mkdtempSync(join(tmpdir(), "dsh-host-stale-preset-"))
     prepareDshProfiles(home)

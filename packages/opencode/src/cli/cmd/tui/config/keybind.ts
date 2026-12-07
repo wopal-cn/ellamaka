@@ -112,6 +112,7 @@ export const Definitions = {
 
   stash_delete: keybind("ctrl+d", "Delete stash entry"),
   model_provider_list: keybind("ctrl+a", "Open provider list from model dialog"),
+  model_gateway_refresh: keybind("ctrl+r", "Refresh Wopal Gateway models"),
   model_favorite_toggle: keybind("ctrl+f", "Toggle model favorite status"),
   model_list: keybind("<leader>m", "List available models"),
   model_cycle_recent: keybind("f2", "Next recently used model"),
@@ -308,6 +309,7 @@ export const CommandMap = {
   session_quick_switch_9: "session.quick_switch.9",
   stash_delete: "stash.delete",
   model_provider_list: "model.dialog.provider",
+  model_gateway_refresh: "model.dialog.refresh-gateway",
   model_favorite_toggle: "model.dialog.favorite",
   model_list: "model.list",
   model_cycle_recent: "model.cycle_recent",

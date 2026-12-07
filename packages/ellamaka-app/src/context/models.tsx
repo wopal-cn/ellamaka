@@ -135,6 +135,7 @@ const modelsContext = createSimpleContext({
 
         return {
           ready,
+          catalogReady: providers.catalogReady,
           list,
           find,
           visible,

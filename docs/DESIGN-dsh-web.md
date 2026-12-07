@@ -1,7 +1,7 @@
 # Web profile 设计
 
 > **Status**: Active
-> **Updated**: 2026-12-01
+> **Updated**: 2026-12-03
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -263,6 +263,16 @@ DSH iframe 在 [Workbench](./DESIGN-workbench.md) 中拥有独立的固定 DSH T
 iframe 的来源地址优先取认证入口，回落 `<server url>/dsh/` 派生，不写死相对路径。
 
 原因是开发模式下前端与后端分别监听不同端口，相对 `/dsh/` 在开发页面会解析到前端来源。开发下经代理指向页面来源的 `/dsh/`，Desktop 与生产指向后端来源，两侧都命中挂载点。
+
+## Wopal Gateway Provider
+
+Web profile 的 Host 通过 Bridge 从当前 DSH 闭包装配 `wopal` LLM adapter。它与既有 Provider 一起使用原生选择器和会话工具机制。模型目录从同一份 Ellamaka 全局连接读取，模型、档位和请求连接由 `prepareCall` 固定。Host 的模型列表变化通过 `llm/models-updated` 通知选择器。
+
+模型思考等级由 Gateway 目录提供。DSH 的 Provider Default 省略 `reasoning.effort`；明确选中的有效档位原样发送。目录未公布档位时，DSH 仍可调用模型。请求可包含可选摘要和加密回放内容选项。
+
+Responses 流内失败按错误码区分鉴权、限流、上下文溢出和通用上游失败。适配器将安全诊断和可用的重试等待时间交给 DSH 的原生错误处理。
+
+`/refresh-models` 按需刷新当前进程的目录。`--reset-effort` 在刷新成功且当前会话空闲、模型仍可用时，通过原生 SessionController 提交省略档位的选择。刷新失败或无法提交选择时返回诊断。工具 profile 的 LLM 请求职责留在原生 Runtime。
 
 ## Business Rules and Failure Boundaries
 

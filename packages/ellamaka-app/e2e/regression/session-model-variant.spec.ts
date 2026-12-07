@@ -18,7 +18,12 @@ const sessions = ["a", "b"].map((id) => ({
   time: { created: 1, updated: 1 },
 }))
 
-async function setup(page: Page, extraSessions: typeof sessions = [], configure?: () => Promise<void>) {
+async function setup(
+  page: Page,
+  extraSessions: typeof sessions = [],
+  configure?: () => Promise<void>,
+  initialSettings?: SessionSettings,
+) {
   await mockOpenCodeServer(page, {
     directory,
     project: { id: "proj_fixture", worktree: directory, time: { created: 1 }, sandboxes: [] },
@@ -36,7 +41,10 @@ async function setup(page: Page, extraSessions: typeof sessions = [], configure?
       connected: [model.providerID],
       default: { test: model.modelID },
     },
-    sessions: [...sessions, ...extraSessions],
+    sessions: [
+      ...sessions.map((session, i) => (i === 0 ? { ...session, settings: initialSettings } : session)),
+      ...extraSessions,
+    ],
     spaces: [space],
     pageMessages: (sessionID) => {
       if (sessionID !== sessions[0].id) return { items: [] }
@@ -84,6 +92,7 @@ async function setup(page: Page, extraSessions: typeof sessions = [], configure?
     { space, sessions },
   )
   const settings = new Map<string, SessionSettings>()
+  if (initialSettings) settings.set(sessions[0].id, initialSettings)
   await page.route(
     (url) => /^\/session\/ses_[^/]+$/.test(url.pathname),
     (route) => {
@@ -434,4 +443,341 @@ test("keeps the Send button clickable in a narrow composer with the sandbox sele
   await expect(panel.locator('[data-slot="chat-user-text"]')).toHaveText("Earlier prompt")
   await expect(sandbox(panel)).toHaveAttribute("data-sandbox-preset", "workspace-write")
   expect(await send(page, panel, "Send from a split pane")).toMatchObject({ model })
+})
+
+test("reports removed Gateway models and catalog refresh errors outside the composer", async ({ page }) => {
+  let refreshes = 0
+  await setup(
+    page,
+    [],
+    async () => {
+      await page.route("**/provider/wopal/refresh*", (route) => {
+        refreshes++
+        return route.fulfill({
+          json:
+            refreshes === 1
+              ? { status: "success" }
+              : { status: "failed", diagnostic: { code: "catalog", message: "Fixture catalog refresh failed" } },
+        })
+      })
+    },
+    { model: { providerID: "wopal", modelID: "removed-model" } },
+  )
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  const diagnostics = page.locator('button[aria-label="Diagnostics & Info Center"]')
+  await diagnostics.click()
+  await expect(
+    page
+      .getByText("Gateway: Gateway model removed-model is unavailable. Select another model.", { exact: true })
+      .last(),
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(panel.getByText("Gateway model removed-model is unavailable.", { exact: false })).toHaveCount(0)
+  await modelControl(panel).click()
+  const refresh = page.getByRole("button", { name: "Refresh Gateway models", exact: true })
+  await expect(refresh).toBeVisible()
+  await expect(refresh.locator("svg")).toHaveCount(1)
+  await expect(refresh).toHaveText("")
+  await expect.poll(() => refreshes).toBe(1)
+  await refresh.click()
+  await page.keyboard.press("Escape")
+  await diagnostics.click()
+  await expect(page.getByText("Gateway: Fixture catalog refresh failed", { exact: true }).last()).toBeVisible()
+  await expect(panel.getByText("Fixture catalog refresh failed")).toHaveCount(0)
+})
+
+test("reports unavailable Gateway reasoning outside the composer", async ({ page }) => {
+  const selected = { providerID: "wopal", modelID: "available-model" }
+  await setup(
+    page,
+    [],
+    async () => {
+      await page.route(
+        (url) => url.pathname === "/provider",
+        (route) =>
+          route.fulfill({
+            json: {
+              all: [
+                {
+                  id: "wopal",
+                  name: "Wopal Gateway",
+                  models: {
+                    "available-model": {
+                      id: selected.modelID,
+                      name: "Available model",
+                      limit: { context: 200000 },
+                      variants: { low: {} },
+                    },
+                  },
+                },
+              ],
+              connected: ["wopal"],
+              default: { wopal: selected.modelID },
+            },
+          }),
+      )
+    },
+    { model: selected, variants: { [JSON.stringify([selected.providerID, selected.modelID])]: "high" } },
+  )
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  await page.locator('button[aria-label="Diagnostics & Info Center"]').click()
+  await expect(
+    page.getByText("Gateway: Reasoning effort high is unavailable. Select Default.", { exact: true }).last(),
+  ).toBeVisible()
+  await expect(panel.getByText("Reasoning effort high is unavailable.", { exact: false })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(variantControl(panel)).toBeVisible()
+})
+
+test("does not report a Gateway model unavailable while its catalog is loading", async ({ page }) => {
+  const selected = { providerID: "wopal", modelID: "delayed-model" }
+  const errors: string[] = []
+  page.on("console", (message) => {
+    if (message.text().includes("Gateway model delayed-model is unavailable")) errors.push(message.text())
+  })
+  let release!: () => void
+  const ready = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let requested = false
+  try {
+    await setup(
+      page,
+      [],
+      async () => {
+        await page.route(
+          (url) => url.pathname === "/provider",
+          async (route) => {
+            requested = true
+            await ready
+            await route.fulfill({
+              json: {
+                all: [
+                  {
+                    id: "wopal",
+                    name: "Wopal Gateway",
+                    models: {
+                      "delayed-model": {
+                        id: selected.modelID,
+                        name: "Delayed model",
+                        limit: { context: 200000 },
+                        variants: {},
+                      },
+                    },
+                  },
+                ],
+                connected: ["wopal"],
+                default: { wopal: selected.modelID },
+              },
+            })
+          },
+        )
+      },
+      { model: selected },
+    )
+    await expect.poll(() => requested).toBe(true)
+    const panel = page.locator('[data-panel-id="panel-0"]')
+    await expect(panel.locator('[contenteditable="true"]')).toBeVisible()
+    expect(errors).toEqual([])
+    release()
+    await expect(modelControl(panel)).toContainText("Delayed model")
+    expect(errors).toEqual([])
+  } finally {
+    release()
+  }
+})
+
+test("restores panel focus without creating ownerless Solid computations", async ({ page }) => {
+  await page.addInitScript(() => {
+    const warnings: string[] = []
+    const warn = console.warn
+    console.warn = (...args: unknown[]) => {
+      if (String(args[0]).includes("computations created outside a")) warnings.push(new Error().stack ?? "")
+      warn.apply(console, args)
+    }
+    Object.defineProperty(window, "__ownerWarnings", { value: warnings })
+  })
+  await setup(page)
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  await expect(modelControl(panel)).toContainText("Neon")
+  await chooseVariant(page, panel, "low")
+  await chooseVariant(page, panel, "xhigh")
+  const warnings = await page.evaluate(() =>
+    (window as unknown as { __ownerWarnings: string[] }).__ownerWarnings.map((stack) =>
+      stack
+        .split("\n")
+        .filter((line) => line.includes("/src/"))
+        .slice(0, 5),
+    ),
+  )
+  expect(warnings).toEqual([])
+})
+
+test("keeps the Gateway model name and effort when a refresh removes and restores its route", async ({ page }) => {
+  const selected = { providerID: "wopal", modelID: "maintenance-model" }
+  let available = true
+  let refreshes = 0
+  const requests: unknown[] = []
+  await setup(
+    page,
+    [],
+    async () => {
+      await page.route(
+        (url) => url.pathname === "/provider",
+        (route) =>
+          route.fulfill({
+            json: {
+              all: [
+                {
+                  id: "wopal",
+                  name: "Wopal Gateway",
+                  models: available
+                    ? {
+                        [selected.modelID]: {
+                          id: selected.modelID,
+                          name: "Maintenance model",
+                          limit: { context: 200000 },
+                          variants: { high: {}, low: {} },
+                        },
+                      }
+                    : {},
+                },
+              ],
+              connected: ["wopal"],
+              default: available ? { wopal: selected.modelID } : {},
+            },
+          }),
+      )
+      await page.route("**/provider/wopal/refresh*", (route) => {
+        available = ++refreshes > 1
+        return route.fulfill({ json: { status: "success" } })
+      })
+      await page.route("**/session/ses_a/prompt_async*", (route) => {
+        requests.push(route.request().postDataJSON())
+        return route.fulfill({ status: 204 })
+      })
+    },
+    { model: selected, variants: { [JSON.stringify([selected.providerID, selected.modelID])]: "high" } },
+  )
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  await expect(modelControl(panel)).toContainText("Maintenance model")
+  await expect(variantControl(panel)).toHaveText("high")
+  await modelControl(panel).click()
+  await expect.poll(() => refreshes).toBe(1)
+  await expect(page.locator('[data-key="wopal:maintenance-model"]')).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(modelControl(panel)).toContainText("Maintenance model")
+  await expect(variantControl(panel)).toHaveText("high")
+  await panel.locator('[contenteditable="true"]').fill("Try unavailable model")
+  await panel.locator('[data-action="prompt-submit"]').click()
+  await expect(panel.locator('[contenteditable="true"]')).toHaveText("Try unavailable model")
+  expect(requests).toEqual([])
+  const diagnostics = page.locator('button[aria-label="Diagnostics & Info Center"]')
+  await diagnostics.click()
+  await expect(
+    page
+      .getByText("Gateway: Gateway model maintenance-model is unavailable. Select another model.", { exact: true })
+      .last(),
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await modelControl(panel).click()
+  await expect.poll(() => refreshes).toBe(2)
+  await expect(page.locator('[data-key="wopal:maintenance-model"]')).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(modelControl(panel)).toContainText("Maintenance model")
+  await expect(variantControl(panel)).toHaveText("high")
+  expect(await send(page, panel, "Try restored model")).toMatchObject({ model: selected, variant: "high" })
+})
+
+test("highlights the selected model on opening and refreshing the model picker", async ({ page }) => {
+  await setup(page, [], undefined, { model: alternate })
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  await expect(modelControl(panel)).toHaveText("Other model")
+  await modelControl(panel).click()
+  const first = page.locator('[data-slot="list-item"][data-key="test:neon"]')
+  const selected = page.locator('[data-slot="list-item"][data-key="test:other"]')
+  const search = page.getByRole("textbox", { name: "Search models" })
+  await expect(selected).toHaveAttribute("data-selected", "true")
+  await expect(selected).toHaveAttribute("data-active", "true")
+  await expect(first).toHaveAttribute("data-active", "false")
+  await page.getByRole("button", { name: "Refresh Gateway models", exact: true }).click()
+  await expect(selected).toHaveAttribute("data-active", "true")
+  await search.fill("Neon")
+  await expect(first).toHaveAttribute("data-active", "true")
+  await search.fill("")
+  await expect(selected).toHaveAttribute("data-active", "true")
+  await search.press("ArrowUp")
+  await expect(first).toHaveAttribute("data-active", "true")
+  await expect(selected).toHaveAttribute("data-selected", "true")
+  await search.press("Enter")
+  await expect(modelControl(panel)).toHaveText("Neon")
+})
+
+test("opens the prompt directory at the current turn and toggles it closed", async ({ page }) => {
+  const prompts = Array.from({ length: 24 }, (_, i) => {
+    const id = `msg_${String(i + 1).padStart(12, "0")}`
+    return {
+      info: { id, sessionID: "ses_a", role: "user", time: { created: i + 1 }, agent: "build", model },
+      parts: [
+        {
+          id: `prt_${id}`,
+          messageID: id,
+          sessionID: "ses_a",
+          type: "text",
+          text: `Prompt ${i + 1}: ${"Long history ".repeat(30)}`,
+        },
+      ],
+    }
+  })
+  await setup(page, [], async () => {
+    await page.route(
+      (url) => url.pathname === "/session/ses_a/message",
+      (route) => route.fulfill({ json: prompts }),
+    )
+  })
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  const trigger = panel.locator('[data-component="chat-prompt-directory-trigger"]')
+  const directory = panel.locator('[data-component="chat-prompt-popover"]')
+  const scroller = panel.locator('[data-component="chat-scroller"]')
+  const latest = directory.locator(`[data-message-id="${prompts.at(-1)!.info.id}"]`)
+  await expect(trigger).toBeVisible()
+  await expect(directory.locator('[data-slot="chat-prompt-item"]')).toHaveCount(prompts.length)
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await trigger.click()
+  await expect(trigger).toHaveAttribute("aria-expanded", "true")
+  await expect(directory).toBeVisible()
+  await expect(latest).toHaveAttribute("data-active", "true")
+  await expect(directory.locator('[data-slot="chat-prompt-item"]').first()).toHaveAttribute("data-active", "false")
+  await expect(latest).toBeInViewport()
+  await trigger.click()
+  await expect(trigger).toHaveAttribute("aria-expanded", "false")
+  await expect(directory).toBeHidden()
+  await trigger.click()
+  await expect(directory).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(directory).toBeHidden()
+})
+
+test("prompt directory uses only one hover background and fits short history", async ({ page }) => {
+  await setup(page)
+  const panel = page.locator('[data-panel-id="panel-0"]')
+  const trigger = panel.locator('[data-component="chat-prompt-directory-trigger"]')
+  const directory = panel.locator('[data-component="chat-prompt-popover"]')
+  await expect(trigger).toBeVisible()
+  await trigger.click()
+  const item = directory.locator('[data-slot="chat-prompt-item"]').first()
+  await expect(item).toBeVisible()
+  await expect(item).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  await item.hover()
+  await expect(item).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  await trigger.hover()
+  await expect(item).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  const gap = await directory.evaluate((el) => {
+    const last = el.querySelector('[data-slot="chat-prompt-item"]:last-child')!
+    return el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom
+  })
+  expect(gap).toBeLessThanOrEqual(16)
 })

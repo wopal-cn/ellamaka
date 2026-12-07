@@ -9,20 +9,20 @@ Status: proposed
 
 在多轮对话与工具调用长会话中，KV Cache（Prompt Cache）命中率决定了首字延迟和 Token 成本。`ellamaka` 当前把多个会随回合、目录、日期或配置变化的动态内容直接拼进请求前缀（system prompt、tool definitions 和历史消息），导致模型服务端看到的前缀字节序列频繁变动，缓存从变化点之后整体失效。
 
-逐一排查 [request.ts](../../../../packages/opencode/src/session/llm/request.ts)、[system.ts](../../../../packages/opencode/src/session/system.ts)、[registry.ts](../../../../packages/opencode/src/tool/registry.ts)、[compaction.ts](../../../../packages/opencode/src/session/compaction.ts)、[reminders.ts](../../../../packages/opencode/src/session/reminders.ts)、[prompt.ts](../../../../packages/opencode/src/session/prompt.ts)、[transform.ts](../../../../packages/opencode/src/provider/transform.ts) 与 [native-request.ts](../../../../packages/opencode/src/session/llm/native-request.ts)，当前存在五处破坏前缀稳定性的结构性问题：
+逐一排查 [request.ts](../../../../packages/opencode/src/session/llm/request.ts)、[system.ts](../../../../packages/opencode/src/session/system.ts)、[registry.ts](../../../../packages/opencode/src/tool/registry.ts)、[compaction.ts](../../../../packages/opencode/src/session/compaction.ts)、[reminders.ts](../../../../packages/opencode/src/session/reminders.ts)、[prompt.ts](../../../../packages/opencode/src/session/prompt.ts)、[transform.ts](../../../../packages/opencode/src/provider/transform.ts)，当前存在五处破坏前缀稳定性的结构性问题：
 
 1. **System Prompt 整块拼接且混入易变字段**：[request.ts](../../../../packages/opencode/src/session/llm/request.ts) 将 agent/provider 提示词、`env`、`instructions`、`skills`、`structured-output` 与 `user.system` 合并为单条字符串。其中 [system.ts](../../../../packages/opencode/src/session/system.ts) 直接写入 `Today's date: ${new Date().toDateString()}`，一旦跨天（本地时间 00:00）整条 `system` 文本即失效；后续动态加载目录指令或 `mcp` 列表变化时，也会改变整条 `system[0]`。
 2. **Tool Definitions 随会话内状态变化而整体重排/改写**：[registry.ts](../../../../packages/opencode/src/tool/registry.ts) 在每次构建工具列表时，把 `describeTask(input.agent)` 与 `describeSkill(input.agent, input.sessionPermission)` 直接拼入 `task` 和 `skill` 的工具描述；同时动态连接或按需加载 MCP 工具会直接增删全量工具数组。对将 `tools` 序列化在 `system` 前面的模型后端（如 Anthropic）而言，工具列表末尾之外的任何改动都会击穿工具区之后所有 `system` 与 `messages` 缓存；同时 [request.ts](../../../../packages/opencode/src/session/llm/request.ts) 使用依赖宿主 Locale 的 `localeCompare` 排序工具，存在跨环境顺序漂移风险。
 3. **工具结果就地剪枝破坏历史前缀**：当启用 `compaction.prune`（默认开启）时，[compaction.ts](../../../../packages/opencode/src/session/compaction.ts) 异步写入 `part.state.time.compacted = Date.now()`，后续 [message-v2.ts](../../../../packages/opencode/src/session/message-v2.ts) 在渲染历史消息时把旧 `tool` 输出就地替换为 `"[Old tool result content cleared]"`。这种“回溯改写历史消息体”的做法，会直接击穿从被剪枝消息往后的全部前缀缓存。
 4. **In-memory 改写消息与 `<system-reminder>` 注入**：[reminders.ts](../../../../packages/opencode/src/session/reminders.ts)（非实验性 Plan Mode 时）在每一步就地改写 `userMessage.parts`，[prompt.ts](../../../../packages/opencode/src/session/prompt.ts) 在 `step > 1` 时把用户追问包进 `<system-reminder>` 标签。若前缀中的某条消息或中间态提醒被修改或重插，同样会让后续整段历史无法命中缓存。
-5. **`cache_control` 断点设置粗糙且遗漏工具区与原生链路**：[transform.ts](../../../../packages/opencode/src/provider/transform.ts) 的 `applyCaching()` 仅覆盖部分非 gateway 路由的 `anthropic`/`claude`/`alibaba` 模型，只标记 `system.slice(0, 2)` 和末尾两条非 system 消息，没有给静态 `tools` 末尾加缓存断点；更重要的是，[native-request.ts](../../../../packages/opencode/src/session/llm/native-request.ts) 在调用原生 `@wopal/llm` 时未传递 `ToolDefinition.cache` 与分段 `SystemPart.cache`，而底层的 [anthropic-messages.ts](../../../../packages/llm/src/protocols/anthropic-messages.ts) 与 [bedrock-converse.ts](../../../../packages/llm/src/protocols/bedrock-converse.ts) 已经支持最多 4 个缓存断点（含 `tool.cache`）。
+5. **`cache_control` 断点遗漏工具区**：[transform.ts](../../../../packages/opencode/src/provider/transform.ts) 的 `applyCaching()` 为部分 `anthropic`／`claude`／`alibaba` 模型标记最前两条 system 与最后两条非 system 消息。静态工具列表末尾尚无缓存断点。
 
 ## Design Basis
 
 - [Ellamaka DESIGN](../../../DESIGN.md)：原生 Runtime 拥有 Session、Agent、Tool 与权限，会话和工具执行不移交给其他引擎。
 - [Instruction Loading](../../../DESIGN-instruction-loading.md)：保留指令来源、目录级加载、规则更新与压缩后的恢复语义；改变指令进入模型请求的位置不等于改变生效权限或指令来源。
 - [MCP Runtime Modernization](./2026-11-25-mcp-runtime-modernization.md) 是按需工具激活、MCP instructions 与资源发现的关联提案；本提案负责模型请求的稳定前缀及历史投影。
-- [Wopal Gateway 双引擎接入提案](./2026-11-27-gateway-responses-client.md) 已明确新的 Gateway 调用路径直接使用官方 Responses SDK，且旧实验性 `@wopal/llm` 执行机制将退出。本提案负责 Agent 引擎的稳定前缀与缓存可观测性；Gateway 负责厂商专用缓存协议转换。新 Gateway 路径不依赖旧 LLM 包或 AI SDK，不在客户端规划厂商专用缓存断点。
+- [Wopal Gateway 双引擎接入提案](../../implemented/architecture/2026-11-27-gateway-responses-client.md) 已明确新的 Gateway 调用路径直接使用官方 Responses SDK，且旧实验性 `@wopal/llm` 执行机制将退出。本提案负责 Agent 引擎的稳定前缀与缓存可观测性；Gateway 负责厂商专用缓存协议转换。新 Gateway 路径不依赖旧 LLM 包或 AI SDK，不在客户端规划厂商专用缓存断点。
 
 ## Proposal
 

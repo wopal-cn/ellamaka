@@ -5,7 +5,7 @@ import { BackgroundJob } from "@/background/job"
 import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import { Decimal } from "decimal.js"
-import type { ProviderMetadata, Usage } from "@wopal/llm"
+import type { ProviderMetadata, Usage } from "@wopal/ellamaka-llm"
 import { InstallationVersion } from "@wopal/ellamaka-core/installation/version"
 
 import { Database } from "@/storage/db"

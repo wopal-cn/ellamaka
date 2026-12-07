@@ -18,6 +18,7 @@ import {
 import { Popover as KobaltePopover } from "@kobalte/core/popover"
 import { createStore } from "solid-js/store"
 import { useLocal } from "@/context/local"
+import { reportWorkbenchError } from "@/utils/workbench-error"
 import { selectionFromLines, type SelectedLineRange, useFile } from "@/context/file"
 import {
   ContentPart,
@@ -148,6 +149,26 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
   const sync = useSync()
   const local = useLocal()
+  const language = useLanguage()
+  createEffect(
+    on(
+      () =>
+        [
+          props.canRestoreFocus?.() ?? true,
+          local.model.gatewayUnavailable(),
+          local.model.variant.unavailable(),
+        ] as const,
+      ([visible, model, effort], previous) => {
+        if (!visible) return
+        if (model && (!previous?.[0] || model !== previous[1])) {
+          reportWorkbenchError("Gateway", language.t("settings.gateway.modelUnavailable", { model }))
+        }
+        if (effort && (!previous?.[0] || effort !== previous[2])) {
+          reportWorkbenchError("Gateway", language.t("settings.gateway.effortUnavailable", { effort }))
+        }
+      },
+    ),
+  )
   const files = useFile()
   const prompt = usePrompt()
   const layout = useLayout()
@@ -158,7 +179,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const providers = useProviders()
   const command = useCommand()
   const permission = usePermission()
-  const language = useLanguage()
   const platform = usePlatform()
   const settings = useSettings()
   const { params, tabs, view } = useSessionLayout()
@@ -1400,13 +1420,13 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     })
 
   const modelControlState = createMemo<ComposerModelControlState>(() => ({
-    loading: providersLoading(),
-    paid: providers.paid().length > 0,
+    loading: providersLoading() && !local.model.gatewaySelection(),
+    paid: providers.paid().length > 0 || !!local.model.gatewaySelection(),
     title: language.t("command.model.choose"),
     keybind: command.keybind("model.choose"),
     model: local.model,
-    providerID: local.model.current()?.provider?.id,
-    modelName: local.model.current()?.name ?? language.t("dialog.model.select.title"),
+    providerID: local.model.display()?.providerID,
+    modelName: local.model.display()?.name ?? language.t("dialog.model.select.title"),
     style: control(),
     onClose: restoreFocus,
     onUnpaidClick: () => {
@@ -1640,7 +1660,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 <ComposerPickerTrigger state={newProjectTriggerState()} />
               </Show>
               <ComposerModelControl state={modelControlState()} />
-              <Show when={variants().length > 1}>
+              <Show
+                when={
+                  variants().length > 1 ||
+                  local.model.variant.unavailable() ||
+                  (local.model.gatewaySelection() &&
+                    !local.model.current() &&
+                    local.model.variant.current() !== undefined)
+                }
+              >
                 <ComposerVariantControl
                   variants={variants}
                   current={() => local.model.variant.current()}

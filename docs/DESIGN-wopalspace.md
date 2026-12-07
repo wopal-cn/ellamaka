@@ -1,7 +1,7 @@
 # WopalSpace Application Domain
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-12-02
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -501,6 +501,8 @@ Official App BFF 可以直接调用 private WopalSpace query service 与 Runtime
 | Evolution 的提案、提交、采用清单调整及恢复 | Wopal CLI 本机 Evolution service |
 | Runtime Session/Agent/PTY/Tool             | Ellamaka Runtime                 |
 | GUI Onboarding / Workbench view state      | `@wopal/ellamaka-app`            |
+
+全局设置 writer 对 `wopal.gateway` 做完整对象更新，保留设置文档中的注释和其他字段。Workbench 宿主管理面协调该 writer 与 Runtime Auth 服务，公开 `config-v2` 写面只接受已注册的布尔设置。
 
 ## Business Rules and Failure Boundaries
 

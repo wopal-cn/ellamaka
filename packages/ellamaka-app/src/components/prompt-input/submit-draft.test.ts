@@ -97,7 +97,9 @@ beforeAll(async () => {
     useLocal: () => ({
       model: {
         current: () => ({ id: "model", provider: { id: "provider" } }),
-        variant: { current: () => undefined },
+        gatewaySelection: () => undefined,
+        gatewayUnavailable: () => undefined,
+        variant: { current: () => undefined, unavailable: () => undefined },
       },
       agent: {
         current: () => ({ name: "agent" }),

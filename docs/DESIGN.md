@@ -1,7 +1,7 @@
 # Ellamaka
 
 > **Status**: Active
-> **Updated**: 2026-11-29
+> **Updated**: 2026-12-07
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 
@@ -46,12 +46,12 @@ GUI Onboarding 与 Workbench 同属 `@wopal/ellamaka-app`，前者是配置阶�
 
 | Module                        | Responsibility                                                                | Source Carrier                                                                                                                                                                                                               | Sub-DESIGN                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Core Runtime, Brand & Engine  | 原生会话、Agent、PTY、Tool、LLM 协议、插件装配、共享原语与品牌常量            | `packages/ellamaka-core/`, `packages/ellamaka-brand/`, `packages/opencode/src/`, `packages/llm/`, `packages/effect-drizzle-sqlite/`, `packages/http-recorder/`, `packages/ui/`                                               | `./DESIGN.md`                                                              |
+| Core Runtime, Brand & Engine  | 原生会话、Agent、PTY、Tool、LLM 协议、插件装配、共享原语与品牌常量            | `packages/ellamaka-core/`, `packages/ellamaka-brand/`, `packages/opencode/src/`, `packages/ellamaka-llm/`, `packages/wopal-gateway-client/`, `packages/effect-drizzle-sqlite/`, `packages/http-recorder/`, `packages/ui/`                                               | `./DESIGN.md`                                                              |
 | Config Consumption            | 三层配置合并、`wopal.pluginConfig` 整表交付与 `config-v2` 窄契约              | `packages/opencode/src/config/`, `packages/opencode/src/server/routes/instance/httpapi/groups/config.ts`, `packages/wopalspace/src/product-settings.ts`                                                                      | [DESIGN-config-engine.md](./DESIGN-config-engine.md)                       |
 | Desktop Host & Sidecar        | Electron 主进程、Host Environment 解析、SidecarSupervisor 与桌面窗口生命周期  | `packages/ellamaka-desktop/`                                                                                                                                                                                                 | [DESIGN-desktop.md](./DESIGN-desktop.md)                                   |
 | Release & Distribution        | CLI/Desktop 产品发布、SemVer、R2 manifest、不可变提交与清理                   | `packages/ellamaka-release/`, `packages/ellamaka-cli/`                                                                                                                                                                       | [DESIGN-distribution.md](./DESIGN-distribution.md)                         |
 | DSH Base & Closure            | DSH 闭包物化、Home 版本锁与切代备份、ProfileRuntime 生命周期                  | `packages/ellamaka-cordis/src/runtime/`                                                                                                                                                                                      | [DESIGN-dsh-base.md](./DESIGN-dsh-base.md)                                 |
-| DSH Web Profile               | DSH Web 容器、VirtualWebServer、插件供应链与声明式 preset                     | `packages/ellamaka-cordis/src/dsh-web.ts`, `packages/ellamaka-cordis/src/dsh-virtual-webserver.ts`, `packages/ellamaka-cordis/src/plugins/`                                                                                  | [DESIGN-dsh-web.md](./DESIGN-dsh-web.md)                                   |
+| DSH Web Profile               | DSH Web 容器、VirtualWebServer、插件供应链、声明式 preset 与 Gateway 适配     | `packages/ellamaka-cordis/src/dsh-web.ts`, `packages/ellamaka-cordis/src/dsh-virtual-webserver.ts`, `packages/ellamaka-cordis/src/plugins/`, `packages/dsh-llm-wopal-gateway/` | [DESIGN-dsh-web.md](./DESIGN-dsh-web.md)                                   |
 | DSH Tool Container            | `ellamaka-tools` 无会话容器、内置 `dsh-adapter` 工具投影与沙箱边界            | `packages/ellamaka-cordis/src/dsh-adapter/`                                                                                                                                                                                  | [DESIGN-ellamaka-tools.md](./DESIGN-ellamaka-tools.md)                     |
 | Public SDK & Plugin Contract  | `@wopal/ellamaka-sdk`（HTTP/local transport）与 `@wopal/ellamaka-plugin` 契约 | `packages/sdk/js/`, `packages/plugin/`, `packages/opencode/migration/20261129050933_session-settings/`, `packages/opencode/src/server/routes/instance/httpapi/groups/session.ts`, `packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts`                                                                                                                                                                                       | [DESIGN-ellamaka-sdk.md](./DESIGN-ellamaka-sdk.md)                         |
 | Instruction Loading           | 会话基线规范、目录级 `AGENTS.md` 挂载、修改前拦截与压缩后恢复                 | `packages/opencode/src/session/instruction.ts`, `packages/opencode/src/session/tools.ts`                                                                      | [DESIGN-instruction-loading.md](./DESIGN-instruction-loading.md)           |
@@ -60,7 +60,7 @@ GUI Onboarding 与 Workbench 同属 `@wopal/ellamaka-app`，前者是配置阶�
 | Quality Gates                 | lint、格式化、CSS 门禁、测试隔离基座与 TISO 规则、收缩基线、提交钩子与夜间 CI 覆盖 | `packages/opencode/script/lint-gate/`, `packages/opencode/script/format/`, `packages/opencode/script/test-isolation/`, `packages/ellamaka-core/test/lib/`, `packages/ellamaka-app/script/check-test-order-isolation.ts`, `.oxlintrc.json`, `.prettierignore`, `.ci/oxlint-baseline.json`, `.ci/test-isolation-baseline.json`, `.husky/pre-commit`, `.github/workflows/ci.yml`, `packages/opencode/script/ci-local.sh` | [DESIGN-quality-gates.md](./DESIGN-quality-gates.md)                       |
 | WopalSpace Application Domain | private `@wopal/wopalspace` 的 Setup、Ontology 与 Space 业务实现              | `packages/wopalspace/src/`                                                                                                                                                                                                   | [DESIGN-wopalspace.md](./DESIGN-wopalspace.md)                             |
 | Ontology Synchronization      | Ontology source-chain 状态模型、同步事务与 history reconciliation             | `packages/wopalspace/src/ontology/sync.ts`                                                                                                                                                                                   | [DESIGN-wopalspace-ontology-sync.md](./DESIGN-wopalspace-ontology-sync.md) |
-| Workbench UI & App BFF        | Official Workbench 工作台、Chat 时间线、会话模型选择、PTY 宽限重连与 App BFF  | `packages/ellamaka-app/src/pages/workbench/`, `packages/ellamaka-app/src/pages/session/`, `packages/ellamaka-app/src/context/local.tsx`, `packages/ellamaka-app/src/context/model-variant.ts`, `packages/opencode/src/server/routes/instance/httpapi/groups/workbench.ts`, `packages/ellamaka-app/src/components/prompt-input.tsx`, `packages/ellamaka-app/src/components/prompt-input/`, `packages/ellamaka-core/src/session-settings.ts`, `packages/opencode/src/cli/cmd/tui/` | [DESIGN-workbench.md](./DESIGN-workbench.md) |
+| Workbench UI & App BFF        | Official Workbench 工作台、Chat 时间线、会话模型选择、PTY 宽限重连与 App BFF  | `packages/ellamaka-app/src/pages/workbench/`, `packages/ellamaka-app/src/pages/session/`, `packages/ellamaka-app/src/context/local.tsx`, `packages/ellamaka-app/src/context/model-variant.ts`, `packages/opencode/src/server/routes/instance/httpapi/groups/workbench.ts`, `packages/ellamaka-app/src/components/settings-gateway.tsx`, `packages/ellamaka-app/src/components/prompt-input.tsx`, `packages/ellamaka-app/src/components/prompt-input/`, `packages/ellamaka-core/src/session-settings.ts`, `packages/opencode/src/cli/cmd/tui/` | [DESIGN-workbench.md](./DESIGN-workbench.md) |
 
 ## Brand and Release Packages
 
@@ -263,6 +263,18 @@ Provider 凭证只有一个持久存储：`$WOPAL_HOME/ellamaka/data/auth.json`�
 Provider/Model 可用目录和模型调用由 `packages/opencode/src/provider` 的 Runtime Provider 服务统一提供；
 `packages/opencode/src/plugin` 通过公开插件接口补充运行时配置。Public Platform API 与 `@wopal/ellamaka-sdk`
 投影这一运行时事实，不拥有独立的 Provider/Model 目录状态。
+
+### Wopal Gateway
+
+[双引擎接入决策](./proposals/implemented/architecture/2026-11-27-gateway-responses-client.md)。
+
+内置 `wopal` Provider 从 Gateway 的标准 `GET /v1/models` 获取聚合模型，消费每项的可选 `wopal` 扩展。共享客户端也读取 `GET /v1/models/raw`，保留物理模型 ID 和可选 `protocol`。目录使用已知字段的结构校验，忽略新增的未知扩展。缺失容量保持未知，未公布思考等级的模型仍可调用。可选思考等级由 Gateway 提供七档 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；客户端原样发送明确选中的有效档位，Default 省略 `reasoning.effort`。模型池能力和上游参数映射由 Gateway 负责。
+
+全局设置保存连接地址和认证方式，Auth 服务保管绑定到该地址的 API key。Workbench 提供读取、候选测试、保存和清除操作。候选测试不写磁盘。通用凭据入口拒绝对归一化后的 `wopal` 写入和清除。
+
+Public Provider API 的 `POST /provider/wopal/refresh` 只刷新已保存连接，并报告目录状态和脱敏诊断。模型继续从 Provider 查询获取。每个进程在同一 Home 内共用目录快照，CLI Web child 各自在收到请求时读取同一份持久连接。
+
+原生 Runtime 在装配其他 Provider 的语言模型前将 `wopal` 请求交给 `@wopal/ellamaka-llm`。该包构造 Responses 请求和公共 `LLMEvent`。Session 保持会话历史、工具调度与权限所有权。 当工具名仅因大小写无法匹配时，Session 可使用同名的已注册小写工具，继续校验参数和权限，并沿用原调用 ID。既有 Provider 的 AI SDK 路径复用相同事件契约。共享客户端保留包含缓存的输入用量，Session 保存互斥的普通输入和缓存明细，以便沿用现有会话数据和计价口径。
 
 测试约束：任何测试都不得读写真实 `$WOPAL_HOME` 下的凭证文件；凭证相关的测试使用临时 Home 与注入的
 credential service。测试隔离的完整规则见 [Quality Gates](./DESIGN-quality-gates.md)。

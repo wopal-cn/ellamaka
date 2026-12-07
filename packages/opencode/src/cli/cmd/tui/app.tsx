@@ -720,7 +720,7 @@ function App(props: { onSnapshot?: () => Promise<string[]> }) {
         name: "variant.list",
         title: "Switch model variant",
         category: "Agent",
-        hidden: local.model.variant.list().length === 0,
+        hidden: local.model.variant.list().length === 0 && !local.model.variant.unavailable(),
         slashName: "variants",
         run: () => {
           dialog.replace(() => <DialogVariant />)

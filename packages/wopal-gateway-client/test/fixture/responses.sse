@@ -1,0 +1,10 @@
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"fixture-extra","type":"fixture.future_item","opaque":"kept"}}
+
+event: response.fixture_future
+data: {"type":"response.fixture_future","opaque":"kept"}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"fixture-response","status":"completed","output":[],"usage":{"input_tokens":30,"input_tokens_details":{"cached_tokens":9},"output_tokens":6,"output_tokens_details":{"reasoning_tokens":2},"total_tokens":36}}}
+
+: end of fixture

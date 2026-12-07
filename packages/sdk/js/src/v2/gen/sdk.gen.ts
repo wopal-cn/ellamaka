@@ -151,6 +151,8 @@ import type {
   ProviderOauthAuthorizeResponses,
   ProviderOauthCallbackErrors,
   ProviderOauthCallbackResponses,
+  ProviderRefreshWopalErrors,
+  ProviderRefreshWopalResponses,
   PtyConnectErrors,
   PtyConnectTokenErrors,
   PtyConnectTokenResponses,
@@ -4173,6 +4175,40 @@ export class Provider extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<ProviderListResponses, ProviderListErrors, ThrowOnError>({
       url: "/provider",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Refresh the saved Wopal Gateway model catalog
+   *
+   * Refresh the catalog using the saved Wopal Gateway connection without changing configuration or credentials.
+   */
+  public refreshWopal<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProviderRefreshWopalResponses,
+      ProviderRefreshWopalErrors,
+      ThrowOnError
+    >({
+      url: "/provider/wopal/refresh",
       ...options,
       ...params,
     })

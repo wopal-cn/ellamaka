@@ -1,3 +1,7 @@
+import { gatewayClient } from "@/gateway/connection"
+import { wopalGatewayID } from "@/provider/wopal-gateway"
+import { gatewayGenerate } from "@wopal/ellamaka-llm"
+import { ToolJsonSchema } from "@/tool/json-schema"
 import { Config } from "@/config/config"
 import { serviceUse } from "@wopal/ellamaka-core/effect/service-use"
 import { Provider } from "@/provider/provider"
@@ -390,7 +394,6 @@ export const layer = Layer.effect(
         const cfg = yield* config.get()
         const model = input.model ?? (yield* provider.defaultModel())
         const resolved = yield* provider.getModel(model.providerID, model.modelID)
-        const language = yield* provider.getLanguage(resolved)
         const tracer = cfg.experimental?.openTelemetry
           ? Option.getOrUndefined(yield* Effect.serviceOption(OtelTracer.OtelTracer))
           : undefined
@@ -402,6 +405,25 @@ export const layer = Layer.effect(
         }
         yield* plugin.trigger("experimental.chat.system.transform", { model: resolved, systemMetadata }, { system })
         const existing = yield* InstanceState.useEffect(state, (s) => s.list())
+        const content = `Create an agent configuration based on this request: "${input.description}".\n\nIMPORTANT: The following identifiers already exist and must NOT be used: ${existing.map((i) => i.name).join(", ")}\n  Return ONLY the JSON object, no other text, do not wrap in backticks`
+
+        if (resolved.providerID === wopalGatewayID) {
+          return yield* Effect.promise(async (signal) => {
+            const prepared = await gatewayClient().prepare(signal)
+            const result = await gatewayGenerate(prepared, {
+              model: resolved.id,
+              system,
+              history: [{ role: "user", content }],
+            }, {
+              name: "GeneratedAgent",
+              type: "function",
+              parameters: { ...ToolJsonSchema.fromSchema(GeneratedAgent) },
+              strict: false,
+            }, signal)
+            return Schema.decodeUnknownSync(GeneratedAgent)(result)
+          })
+        }
+        const language = yield* provider.getLanguage(resolved)
 
         // TODO: clean this up so provider specific logic doesnt bleed over
         const authInfo = yield* auth.get(model.providerID).pipe(Effect.orDie)
@@ -427,7 +449,7 @@ export const layer = Layer.effect(
                 )),
             {
               role: "user",
-              content: `Create an agent configuration based on this request: "${input.description}".\n\nIMPORTANT: The following identifiers already exist and must NOT be used: ${existing.map((i) => i.name).join(", ")}\n  Return ONLY the JSON object, no other text, do not wrap in backticks`,
+              content,
             },
           ],
           model: language,

@@ -19,6 +19,7 @@ import { dict as zht } from "./zht"
 import { dict as tr } from "./tr"
 
 const locales = [ar, br, bs, da, de, es, fr, ja, ko, no, pl, ru, uk, th, tr, zh, zht]
+const gatewayKeys = Object.keys(en).filter((key): key is keyof typeof en => key.startsWith("settings.gateway."))
 const keys = [
   "command.session.previous.unseen",
   "command.session.next.unseen",
@@ -29,6 +30,18 @@ const keys = [
 ] as const
 
 describe("i18n parity", () => {
+  test("all supported locales provide Gateway UI strings with matching template parameters", () => {
+    expect(gatewayKeys.length).toBe(15)
+    for (const locale of locales) {
+      for (const key of gatewayKeys) {
+        const translated = (locale as Partial<Record<keyof typeof en, string>>)[key]
+        expect(translated).toBeDefined()
+        expect(translated).not.toBe(en[key])
+        expect(translated?.match(/\{\{\w+\}\}/g) ?? []).toEqual(en[key].match(/\{\{\w+\}\}/g) ?? [])
+      }
+    }
+  })
+
   test("non-English locales translate targeted unseen session keys", () => {
     for (const locale of locales) {
       for (const key of keys) {

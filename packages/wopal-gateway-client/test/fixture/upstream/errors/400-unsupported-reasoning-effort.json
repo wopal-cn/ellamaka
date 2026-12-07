@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "unsupported reasoning.effort \"ultra\"; supported values are none, minimal, low, medium, high, xhigh, max",
+    "type": "invalid_request_error",
+    "code": "unsupported_reasoning_effort"
+  }
+}

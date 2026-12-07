@@ -20,7 +20,7 @@ Status: proposed
 - [SDK 契约](../../../DESIGN-ellamaka-sdk.md)：Workbench 和 CLI 经同一业务服务消费公开合同，遵守 HTTP/local transport 与生成契约。
 - [WopalSpace 产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md) 提供全局与空间配置、DSH 投影和生效分类的产品方向；其中 Phase 3 草案仍需在实施批准前确定。
 - [DSH 基础设计](../../../DESIGN-dsh-base.md) 与 [DSH Web](../../../DESIGN-dsh-web.md)：保留 profile 原生装配、配置队列和失败恢复机制，不另建 DSH 生命周期。
-- [Wopal Gateway 接入提案](../architecture/2026-11-27-gateway-responses-client.md) 将 Gateway URL 定为全局独占键，凭据归现有 auth service，DSH 不另存连接或模型清单；此特定连接的单一来源不依赖通用 Config Plane 完整落地。
+- [Wopal Gateway 接入提案](../../implemented/architecture/2026-11-27-gateway-responses-client.md) 将 Gateway URL 定为全局独占键，凭据归现有 auth service，DSH 不另存连接或模型清单；此特定连接的单一来源不依赖通用 Config Plane 完整落地。
 
 ## Proposal
 

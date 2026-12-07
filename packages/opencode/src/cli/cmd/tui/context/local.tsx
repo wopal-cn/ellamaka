@@ -223,6 +223,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       })
 
       const currentModel = createMemo(() => {
+        const selected = settings()?.model ?? lastUser()?.model
+        if (selected?.providerID === "wopal") return { providerID: selected.providerID, modelID: selected.modelID }
         const a = agent.current()
         const model = getFirstValidModel(
           () => settings()?.model,
@@ -257,7 +259,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           const info = provider?.models[value.modelID]
           return {
             provider: provider?.name ?? value.providerID,
-            model: info?.name ?? value.modelID,
+            model: info?.name ?? (value.providerID === "wopal" ? `Unavailable: ${value.modelID}` : value.modelID),
             reasoning: info?.capabilities?.reasoning ?? false,
           }
         }),
@@ -363,10 +365,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             if (!model) return
             const variants = this.list()
             const selected = this.selected()
-            if (selected !== undefined) return variants.includes(selected) ? selected : "default"
+            if (selected !== undefined) return model.providerID === "wopal" || variants.includes(selected) ? selected : "default"
             const previous = lastUser()?.model
             if (previous && sessionModelKey(previous) === sessionModelKey(model)) {
-              if (previous.variant === "default" || (previous.variant && variants.includes(previous.variant)))
+              if (previous.variant === "default" || (previous.variant && (model.providerID === "wopal" || variants.includes(previous.variant))))
                 return previous.variant
             }
             const defaults = agent.current()
@@ -374,6 +376,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
               if (defaults.variant && variants.includes(defaults.variant)) return defaults.variant
             }
             return variants.length ? "default" : undefined
+          },
+          unavailable() {
+            if (currentModel()?.providerID !== "wopal") return
+            const variant = this.current()
+            return variant && variant !== "default" && !this.list().includes(variant) ? variant : undefined
           },
           list() {
             const m = currentModel()
@@ -394,7 +401,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           },
           cycle() {
             const variants = this.list()
-            if (variants.length === 0) return
+            if (variants.length === 0) {
+              if (this.unavailable()) this.set(undefined)
+              return
+            }
             const current = this.current()
           if (!current || current === "default") {
               this.set(variants[0])
