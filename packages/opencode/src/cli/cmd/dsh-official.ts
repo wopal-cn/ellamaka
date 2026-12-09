@@ -3,6 +3,7 @@ import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { DEFAULT_DSH_RUNTIME_MANIFEST, resolveInstallAnchor } from "@wopal/ellamaka-cordis/runtime"
+import { isBunfsPath } from "@wopal/ellamaka-cordis/plugins/install-command"
 import { Global } from "@wopal/ellamaka-core/global"
 
 /**
@@ -57,12 +58,58 @@ function isRunCliModule(value: unknown): value is { runCli: () => Promise<void> 
   )
 }
 
-function dshEntryPoint(): string {
-  const anchor = resolveInstallAnchor(Global.Path.wopalHome, DEFAULT_DSH_RUNTIME_MANIFEST).path
-  const resolved = existsSync(anchor) ? anchor : createRequire(import.meta.url).resolve("@deepseek-ai/dsh/package.json")
-  const bin = join(dirname(resolved), "lib", "bin.js")
-  if (!existsSync(bin)) throw new Error(`dsh: official entry point is missing at ${bin}`)
-  return bin
+export interface ResolveDshEntryPointOptions {
+  /** The Ellamaka territory root (`$WOPAL_HOME`). */
+  wopalHome: string
+  /** The build's pinned runtime manifest (its fingerprint names the closure). */
+  manifest: { fingerprint?: string }
+  /** Filesystem presence probe; defaults to `existsSync`. */
+  exists?: (path: string) => boolean
+  /** This module's URL; defaults to `import.meta.url`. */
+  moduleUrl?: string
+  /** Package resolver for a source launch; defaults to Node's `require.resolve`. */
+  resolvePackage?: (specifier: string) => string
+}
+
+/**
+ * Resolve the official `dsh` entry point (`lib/bin.js`) for this build.
+ *
+ * The anchor is the build's own pinned closure, so a stale build whose closure
+ * was replaced by a newer one fails here. A COMPILED product cannot rescue
+ * itself by resolving the package by name — its bundle lives under Bun's
+ * in-memory filesystem, where `createRequire(import.meta.url)` can never reach
+ * an installed package. Reporting the module error there hides the real cause,
+ * so only a source launch (a real module URL) keeps the package fallback.
+ *
+ * @throws when the closure is not materialised, or its entry point is missing.
+ */
+export function resolveDshEntryPoint(options: ResolveDshEntryPointOptions): string {
+  const exists = options.exists ?? existsSync
+  const moduleUrl = options.moduleUrl ?? import.meta.url
+  const resolvePackage =
+    options.resolvePackage ?? ((specifier: string) => createRequire(import.meta.url).resolve(specifier))
+  const entryOf = (packageJson: string) => {
+    const bin = join(dirname(packageJson), "lib", "bin.js")
+    if (!exists(bin)) throw new Error(`dsh: official entry point is missing at ${bin}`)
+    return bin
+  }
+
+  const anchor = resolveInstallAnchor(options.wopalHome, options.manifest)
+  if (exists(anchor.path)) return entryOf(anchor.path)
+
+  // A compiled product's module URL lives under Bun's in-memory filesystem;
+  // there the name-based resolution is guaranteed to fail, so do not attempt
+  // it. Bun reports the URL as a plain path, or with a `file://` prefix.
+  if (isBunfsPath(moduleUrl.replace(/^file:\/\//, ""))) {
+    throw new Error(
+      `dsh: the pinned dsh runtime closure ${anchor.genId} is not materialised (expected ${dirname(anchor.path)}). ` +
+        "Run `ellamaka serve` once with this build so it materialises the closure; an older ellamaka build cannot install dsh plugins.",
+    )
+  }
+
+  // A source launch has a real module URL, so the workspace dependency is a
+  // legitimate fallback in a dev checkout.
+  return entryOf(resolvePackage("@deepseek-ai/dsh/package.json"))
 }
 
 /**
@@ -72,7 +119,10 @@ function dshEntryPoint(): string {
 export async function runDshOfficialIfRequested(argv: readonly string[]): Promise<boolean> {
   const invocation = parseOfficialInvocation(argv)
   if (invocation === undefined) return false
-  const bin = dshEntryPoint()
+  const bin = resolveDshEntryPoint({
+    wopalHome: Global.Path.wopalHome,
+    manifest: DEFAULT_DSH_RUNTIME_MANIFEST,
+  })
   process.env.DSH_HOME = join(invocation.home, "home")
   process.argv = [process.execPath, bin, ...invocation.forwarded]
   // The official entry point exits the process for the plugin command; the
