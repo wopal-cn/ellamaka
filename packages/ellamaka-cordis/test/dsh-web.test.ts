@@ -18,7 +18,7 @@ import { createServer, type Server } from "node:http"
 import { once } from "node:events"
 import { connect } from "node:net"
 import { Context } from "@deepseek-ai/cordis"
-import { ReasoningEffortId } from "@deepseek-ai/dsh-llm"
+import { AssistantStreamAccumulator, ReasoningEffortId } from "@deepseek-ai/dsh-llm"
 import { GatewayClient } from "@wopal/wopal-gateway-client"
 import { bootDshWeb, mountDshWeb, mountDshTools, verifyDshPtcBinding } from "../src/dsh-web"
 import { DSH_CLOSURE_VERSION } from "../src/runtime/closure-version"
@@ -247,6 +247,12 @@ describe("dsh web engine", () => {
     let request: unknown
     let streamFailure: { type: "response.failed" | "error"; code: string } | undefined
     let rateLimited = false
+    let responseUsage: Record<string, unknown> = {
+      input_tokens: 10,
+      input_tokens_details: { cached_tokens: 3 },
+      output_tokens: 5,
+      total_tokens: 15,
+    }
     const gateway = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -296,12 +302,7 @@ describe("dsh web engine", () => {
             response: {
               status: "completed",
               output: [item],
-              usage: {
-                input_tokens: 10,
-                input_tokens_details: { cached_tokens: 3 },
-                output_tokens: 5,
-                total_tokens: 15,
-              },
+              usage: responseUsage,
             },
           })}\n\n`,
           { headers: { "Content-Type": "text/event-stream" } },
@@ -358,11 +359,24 @@ describe("dsh web engine", () => {
           messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
         }),
       )
+      const accumulateChunks = (streamChunks: typeof chunks) => {
+        const accumulator = new AssistantStreamAccumulator()
+        for (const [idx, chunk] of streamChunks.entries()) {
+          accumulator.push({ time: idx + 1, chunk })
+        }
+      }
+
+      accumulateChunks(chunks)
       expect(chunks).toContainEqual({ type: "block-end", index: 0, block: { type: "text", text: "DSH Gateway reply" } })
       expect(chunks).toContainEqual({
         type: "usage",
-        usage: { inputTokens: 7, outputTokens: 5, totalTokens: 15, cacheReadTokens: 3, reasoningTokens: undefined },
+        usage: { inputTokens: 7, outputTokens: 5, totalTokens: 15, cacheReadTokens: 3 },
       })
+      const firstUsageChunk = chunks.find((chunk) => chunk.type === "usage")
+      expect(firstUsageChunk?.type).toBe("usage")
+      if (firstUsageChunk?.type === "usage") {
+        expect("reasoningTokens" in firstUsageChunk.usage).toBe(false)
+      }
       expect(request).toMatchObject({
         model: "local-test",
         instructions: "Use Gateway",
@@ -384,6 +398,24 @@ describe("dsh web engine", () => {
             messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
           }),
         )
+      }
+
+      responseUsage = {
+        input_tokens: 11739,
+        output_tokens: 326,
+        total_tokens: 12065,
+        output_tokens_details: { reasoning_tokens: 169 },
+      }
+      const geminiShapeChunks = await collect()
+      accumulateChunks(geminiShapeChunks)
+      expect(geminiShapeChunks).toContainEqual({
+        type: "usage",
+        usage: { inputTokens: 11739, outputTokens: 326, totalTokens: 12065, reasoningTokens: 169 },
+      })
+      const geminiUsageChunk = geminiShapeChunks.find((chunk) => chunk.type === "usage")
+      expect(geminiUsageChunk?.type).toBe("usage")
+      if (geminiUsageChunk?.type === "usage") {
+        expect("cacheReadTokens" in geminiUsageChunk.usage).toBe(false)
       }
       expect(await collect("max")).toContainEqual(expect.objectContaining({ type: "finish", reason: { kind: "stop" } }))
       expect(request).toMatchObject({ reasoning: { effort: "max", summary: "auto" } })

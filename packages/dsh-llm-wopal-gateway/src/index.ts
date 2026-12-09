@@ -256,15 +256,26 @@ async function* streamRequest(
     }
     const usage = response.usage
     if (usage) {
-      const cached = usage.input_tokens_details?.cached_tokens
+      const cached =
+        typeof usage.input_tokens_details?.cached_tokens === "number" &&
+        Number.isFinite(usage.input_tokens_details.cached_tokens)
+          ? usage.input_tokens_details.cached_tokens
+          : undefined
+      const reasoning =
+        typeof usage.output_tokens_details?.reasoning_tokens === "number" &&
+        Number.isFinite(usage.output_tokens_details.reasoning_tokens)
+          ? usage.output_tokens_details.reasoning_tokens
+          : undefined
+      const total =
+        typeof usage.total_tokens === "number" && Number.isFinite(usage.total_tokens) ? usage.total_tokens : undefined
       yield {
         type: "usage",
         usage: {
           inputTokens: Math.max(0, usage.input_tokens - (cached ?? 0)),
           outputTokens: usage.output_tokens,
-          totalTokens: usage.total_tokens,
-          cacheReadTokens: cached,
-          reasoningTokens: usage.output_tokens_details?.reasoning_tokens,
+          ...(total !== undefined ? { totalTokens: total } : {}),
+          ...(cached !== undefined ? { cacheReadTokens: cached } : {}),
+          ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
         },
       }
     }
