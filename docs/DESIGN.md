@@ -1,7 +1,7 @@
 # Ellamaka
 
 > **Status**: Active
-> **Updated**: 2026-12-07
+> **Updated**: 2026-12-08
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 
@@ -322,6 +322,7 @@ DSH v0.2 由 Bridge 接入。$WOPAL_HOME/dsh/home 是唯一 Active Home。CLI/De
 - **两个容器，一套监听端口。** Web 容器承载完整 DSH 界面（自带会话、账本、检查点与 agent 体系），工具容器只提供无会话的工具执行。同容器无法兼得：检查点插件会强制刷新调用方活动会话。两容器的职责、装配与端口分发见 [Web profile](./DESIGN-dsh-web.md) 与 [工具容器](./DESIGN-ellamaka-tools.md)。
 - **两种会话域互不重叠。** 工具容器与 `dsh-adapter` 投影不创建 DSH 持久会话，Agent 身份、权限、工具日志与当前目录仍归 Ellamaka Session；DSH Web 自己的 `run_code` 由其独立会话生命周期管理。
 - **Home 与 closure 只有一套。** `$WOPAL_HOME/dsh/home` 是唯一 Active Home，CLI 与 Desktop 用同一 `closureVersion`，切代前必须先备份并持排他锁。版本闸门、备份与失败恢复见 [基础设计](./DESIGN-dsh-base.md#closure-and-startup-lifecycle)。
+- **插件安装属于产品自己的闭包。** `ellamaka dsh plugin` 的安装动词转发给当前构建固定的 DSH 闭包，因此该闭包必须先物化；缺失时直接报告闭包标识与期望目录，编译产品不退回按包名解析。供应链与命令面见 [Web profile](./DESIGN-dsh-web.md#cli-contract)。
 
 ## Web UI and ellamaka-app
 

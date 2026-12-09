@@ -1,7 +1,7 @@
 # Web profile 设计
 
 > **Status**: Active
-> **Updated**: 2026-12-03
+> **Updated**: 2026-12-08
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -76,6 +76,8 @@ CLI 的 host-wide 操作与原生管理服务的 current-profile 操作使用明
 | dump-config / dump-default-config | 实际完整层或仅 bundle 层；显式 patch 缺失时报配置错误 |
 
 plugin 的 profile 选项归子命令；根级选项出现在 plugin 之前时遵循现有冲突语义。程序启动由 serve/web/TUI/Desktop 产品入口拥有，用户插件安装不转发到外部包管理工具。
+
+安装动词（add/remove/install）转发给当前构建自己固定的 DSH 闭包，因此该闭包必须先物化。闭包缺失时直接报告缺失的闭包标识与期望目录，并指引用当前构建跑一次 `ellamaka serve` 完成物化；编译产品不退回按包名解析——其模块位于 Bun 内存文件系统，按名解析必然失败，只会把真实原因掩盖成模块缺失。源码启动仍是有效例外，它可以解析工作区依赖。
 
 同一进程中的包名对应单一有效版本。安装协调器维护版本一致性，current-profile 操作控制依赖声明和激活；请求替换有效版本时协调受影响 profile，并返回 restart-required，避免两份不同版本同时执行。
 
