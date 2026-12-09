@@ -1,9 +1,12 @@
 # Gateway 新模型目录与双引擎适配
 
-Status: proposed
+Status: approved
 
 - **Class**: architecture
 - **Created**: 2026-12-09
+- **Approved**: 2026-12-09 — Sam
+- **Authorized scope**: 本仓库侧一次性配套切换：改造共享 `@wopal/wopal-gateway-client` 目录解析为 Gateway 新版公开顶层字段（`context_window`、`max_output_tokens`、`input_modalities`、`effort.supported_levels`、可选 `capabilities`），删除旧 `wopal` 模型扩展解析与双格式兼容；改造原生 Runtime 与 DSH Provider 的模型信息投影、Responses 请求构造及调用方与样本；有有效会话 ID 时统一发送 `prompt_cache_key` 而不再受目录门禁控制；同步相关测试与交付后的现状 DESIGN。交付与 Gateway 新版目录提案配套、使用同一新版目录样本联合验证后切换。不修改 OpenCode 上游核心、DSH 核心、两个 Harness 的上下文/压缩/输出预算算法、模型发现刷新机制、UI 工作流、凭据生命周期与历史及工具缓存机制，不新增目录来源、持久化格式或协议层，不引入新依赖，不新增输出模态能力。
+- **Delivery**: direct
 
 ## Problem
 
@@ -72,18 +75,6 @@ Gateway 根据其统一公共契约处理粘性路由及上游参数，客户端
 3. 通过 Mock Gateway 捕获两个 Provider 的实际 Responses 请求：有会话 ID 时，无论任何模型目录可选能力，均发送稳定 prompt_cache_key；不同会话的键保持区分，无会话 ID 时省略。使用相同输入验证原有温度、top_p 门禁及显式输出预算优先级，未添加新的 Compact 或厂商私有参数。
 4. 保留旧有 SSE/工具/用量/错误/取消/回放边界及模型元数据缺失处理的回归。验证共享客户端、原生 Runtime、DSH Provider 以及产品 Host 装配链路；覆盖 Workbench、TUI、DSH Web 的实际模型选择与请求路径，不仅验证类型检查。
 5. 两个项目使用同一新版契约和样本完成联合验证，相关文档与测试删除旧公共目录格式依赖；既有内部 wopal Provider 标识和回放元数据不受影响，两个 Harness 核心上下文算法未发生改动。项目质量门禁通过；真实模型调用由用户在隔离环境验收。
-
-## Review
-
-- **Verdict**: PASS
-- Scope: Business Proposal，当前工作树（Ellamaka `a386720abe`、Gateway `eb1fdb6`、DSH 参考 `da0d984253`），针对上一轮全部问题及修订的直接影响联合复审。0 Blocker / 0 Warning。
-
-上一轮问题全部关闭：
-
-- W-01：§2、验收 2 明确共享层完整保留目录输入模态，原生及 DSH 只投影实际可发送的 text/image，未知采用保守文本默认、明确空数组不回退，非图片模态不激活直接附件入口。`packages/opencode/src/provider/wopal-gateway.ts:7-34` 与 `packages/opencode/src/session/llm/wopal-history.ts:25-31,62-72` 证明原生映射需收窄；`packages/dsh-llm-wopal-gateway/src/index.ts:27-43` 与产品锁定的 DSH `dsh-v0.2.2-rc.3` 标签 `packages/llm/llm/src/index.ts:1011,1120-1124` 证明可通过 Provider 投影实现（未知时应显式投影 text-only，不能依赖 undefined 自动禁止图片；空数组原样保留）。已有真实入口、未知/空及图片请求验收能够检出错误映射，无需修改 Harness 核心或新增附件协议。
-- W-02：§1/2/4、验收 1/2/5 明确覆盖共享解析、原生模型注册、原生请求构造、DSH 信息与请求适配及调用方/样本；对应 `packages/wopal-gateway-client/src/catalog.ts`、`packages/opencode/src/provider/wopal-gateway.ts`、`packages/ellamaka-llm/src/gateway.ts`、`packages/dsh-llm-wopal-gateway/src/index.ts`。删除 output_modalities，统一 Gateway 样本，保留未知事实与旧格式拒绝、刷新失败及既有内部 wopal 身份和回放，明确不支持失配版本，配套失败保留完整有效版本。未引入新依赖或协议层。
-
-联合结论：PASS。公共目录字段及缺失/空值语义、固定七档、缓存键发送、既有预算和上下文算法、一次性配套切换及 Gateway 历史容量核对前置条件均与 Gateway 修订稿一致；DSH 锁定版本、升级与 Prompt 缓存稳定性仍属独立范围。可按统一新版样本并行实施。此次为静态设计和源码复审，不代表未来实现、真实模型调用或联合运行时验收已经通过；未实施代码、变更配置或部署。
 
 ## References
 
