@@ -472,6 +472,32 @@ describe("ReasoningBlock", () => {
     host.remove()
   })
 
+  test("renders nothing for empty, whitespace-only, or redacted-only reasoning parts", () => {
+    const a = assistantMessage("a-empty", "u-empty")
+    for (const text of ["", "   \n\t ", "[REDACTED]", "[REDACTED]  [REDACTED]"]) {
+      const part = reasoningPart("r-empty", "a-empty", text)
+      const host = mount(() => <ReasoningBlock part={part} message={a} />)
+      expect(host.querySelector("[data-component='chat-reasoning']")).toBeNull()
+      host.remove()
+    }
+  })
+
+  test("strips redaction placeholders from visible reasoning preview and expanded content", () => {
+    const a = assistantMessage("a-redacted-visible", "u-redacted-visible")
+    const part = reasoningPart("r-redacted-visible", "a-redacted-visible", "Check [REDACTED] repo")
+    const collapsedHost = mount(() => <ReasoningBlock part={part} message={a} defaultOpen={false} />)
+    const preview = collapsedHost.querySelector("[data-slot='chat-reasoning-preview']")
+    expect(preview?.textContent).toBe("Check repo")
+    expect(preview?.textContent).not.toContain("[REDACTED]")
+    collapsedHost.remove()
+
+    const expandedHost = mount(() => <ReasoningBlock part={part} message={a} defaultOpen={true} />)
+    const content = expandedHost.querySelector("[data-slot='chat-reasoning-text']")
+    expect(content?.textContent).toBe("Check  repo")
+    expect(content?.textContent).not.toContain("[REDACTED]")
+    expandedHost.remove()
+  })
+
   test("expands while running and collapses when completed", () => {
     const running = assistantMessage("a1", "u1", { time: { created: 2000 } })
     const part = reasoningPart("r1", "a1", "thinking")

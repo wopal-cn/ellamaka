@@ -174,6 +174,45 @@ describe("projectTranscript", () => {
     expect(assistantRows[0].parts.map((p) => p.id)).toEqual(["p1"])
   })
 
+  test("excludes empty and redacted reasoning parts while keeping meta footer anchored to final text", () => {
+    const u1 = userMessage("u1")
+    const a1 = assistantMessage("a1", "u1")
+    const opaqueTail: Part = {
+      id: "r-tail",
+      sessionID: "ses_1",
+      messageID: "a1",
+      type: "reasoning",
+      text: "",
+      time: { start: 0, end: 1 },
+      metadata: {
+        wopal: {
+          scope: "gw",
+          model: "gemini-4-hydrogen",
+          item: {
+            id: "rs_tail",
+            type: "reasoning",
+            summary: [],
+            encrypted_content: "gemini-carrier:v3:opaque",
+          },
+        },
+      },
+    }
+    const parts: Part[] = [
+      reasoningPart("r-empty", "a1", ""),
+      reasoningPart("r-visible", "a1", "real thought"),
+      reasoningPart("r-redacted", "a1", "[REDACTED]"),
+      textPart("p1", "a1", "final answer"),
+      opaqueTail,
+    ]
+
+    const { rows } = projectTranscript({ messages: [u1, a1], getParts: partsByID(parts), status: idle })
+
+    const assistantRows = rows.filter((r): r is Extract<TranscriptRow, { type: "assistant" }> => r.type === "assistant")
+    expect(assistantRows).toHaveLength(1)
+    expect(assistantRows[0]?.parts.map((p) => p.id)).toEqual(["r-visible", "p1"])
+    expect(assistantRows[0]?.metaPartID).toBe("p1")
+  })
+
   test("marks only the final assistant message's last narrative for the meta footer", () => {
     const u1 = userMessage("u1")
     const a1 = assistantMessage("a1", "u1")

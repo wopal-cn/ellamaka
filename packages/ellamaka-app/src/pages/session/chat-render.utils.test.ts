@@ -15,6 +15,7 @@ import {
   partTitle,
   relativizeProjectPath,
   spaceRelativeInstructionPaths,
+  visibleReasoningText,
 } from "./chat-render.utils"
 
 describe("rule injection display sources", () => {
@@ -204,6 +205,47 @@ describe("isRenderablePart", () => {
     expect(isRenderablePart(toolPart("t1", "a1", "todowrite", "c1"), msg)).toBe(false)
     expect(isRenderablePart(toolPart("t2", "a1", "todoread", "c2"), msg)).toBe(false)
     expect(isRenderablePart(toolPart("t3", "a1", "bash", "c3"), msg)).toBe(true)
+  })
+
+  test("hides empty, whitespace, redacted-only, and opaque encrypted reasoning parts", () => {
+    const msg = assistantMessage("a1", "u1")
+    const opaqueReplayPart: Part = {
+      id: "r-opaque",
+      sessionID: "ses_1",
+      messageID: "a1",
+      type: "reasoning",
+      text: "",
+      time: { start: 0, end: 1 },
+      metadata: {
+        wopal: {
+          scope: "gw",
+          model: "gemini-4-hydrogen",
+          item: {
+            id: "rs_1",
+            type: "reasoning",
+            summary: [],
+            encrypted_content: "gemini-carrier:v3:opaque",
+          },
+        },
+      },
+    }
+
+    expect(isRenderablePart(reasoningPart("r-empty", "a1", ""), msg)).toBe(false)
+    expect(isRenderablePart(reasoningPart("r-space", "a1", "   \n\t  "), msg)).toBe(false)
+    expect(isRenderablePart(reasoningPart("r-redacted", "a1", "[REDACTED]"), msg)).toBe(false)
+    expect(isRenderablePart(reasoningPart("r-redacted-multi", "a1", "[REDACTED]  [REDACTED]"), msg)).toBe(false)
+    expect(isRenderablePart(opaqueReplayPart, msg)).toBe(false)
+    expect(isRenderablePart(reasoningPart("r-visible", "a1", "Check status [REDACTED] next"), msg)).toBe(true)
+  })
+})
+
+describe("visibleReasoningText", () => {
+  test("strips redaction placeholders and trims whitespace", () => {
+    expect(visibleReasoningText("")).toBe("")
+    expect(visibleReasoningText("   \n\t  ")).toBe("")
+    expect(visibleReasoningText("[REDACTED]")).toBe("")
+    expect(visibleReasoningText("  [REDACTED]  [REDACTED]\n")).toBe("")
+    expect(visibleReasoningText("Check status [REDACTED] next")).toBe("Check status  next")
   })
 })
 

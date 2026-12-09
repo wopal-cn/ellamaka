@@ -13,6 +13,7 @@ import {
   isInjectionPart,
   parseSyntheticInjection,
   spaceRelativeInstructionPaths,
+  visibleReasoningText,
 } from "./chat-render.utils"
 import { chatExpansionState } from "./chat-expansion-state"
 import { WorkbenchMarkdown } from "./workbench-markdown-renderer"
@@ -407,7 +408,7 @@ export function ReasoningBlock(props: { part: Part; message: AssistantMessage; d
   const [selected, setSelected] = createSignal(stored())
   const [followStream, setFollowStream] = createSignal(true)
   const open = () => selected() ?? props.defaultOpen ?? running()
-  const reasoningText = () => (props.part.type === "reasoning" ? props.part.text : "")
+  const reasoningText = () => (props.part.type === "reasoning" ? visibleReasoningText(props.part.text) : "")
   let content: HTMLDivElement | undefined
   let frame: number | undefined
   let observedScrollTop = 0
@@ -448,41 +449,40 @@ export function ReasoningBlock(props: { part: Part; message: AssistantMessage; d
   // Always a bounded trailing window of the latest reasoning text: the newest
   // tokens are what the user wants to see, and they stay pinned at the tail.
   const previewText = createMemo(() => {
-    const raw =
-      props.part.type === "reasoning"
-        ? props.part.text
-            .replace(/[\r\n\t]+/g, " ")
-            .replace(/\s+/g, " ")
-            .trim()
-        : ""
+    const raw = reasoningText()
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
     if (raw.length <= REASONING_PREVIEW_MAX) return raw
     return `…${raw.slice(-REASONING_PREVIEW_MAX + 1)}`
   })
 
   return (
-    <div data-component="chat-reasoning" data-part-id={props.part.id} data-streaming={running() ? "" : undefined}>
-      <Collapsible open={open()} onOpenChange={setOpen}>
-        <Collapsible.Trigger data-slot="chat-reasoning-trigger" aria-expanded={open()}>
-          <div data-slot="chat-reasoning-header-left">
-            <Icon name="brain" size="small" />
-            <span data-slot="chat-reasoning-label">{language.t("workbench.chat.reasoning")}</span>
-          </div>
-          <Show when={!open() && previewText().length > 0}>
-            <div data-slot="chat-reasoning-preview">{previewText()}</div>
-          </Show>
-        </Collapsible.Trigger>
-        <Collapsible.Content
-          data-slot="chat-reasoning-content"
-          ref={(element: HTMLDivElement) => {
-            content = element
-            observedScrollTop = element.scrollTop
-          }}
-          on:scroll={updateFollowStream}
-        >
-          <div data-slot="chat-reasoning-text">{props.part.text}</div>
-        </Collapsible.Content>
-      </Collapsible>
-    </div>
+    <Show when={reasoningText().length > 0}>
+      <div data-component="chat-reasoning" data-part-id={props.part.id} data-streaming={running() ? "" : undefined}>
+        <Collapsible open={open()} onOpenChange={setOpen}>
+          <Collapsible.Trigger data-slot="chat-reasoning-trigger" aria-expanded={open()}>
+            <div data-slot="chat-reasoning-header-left">
+              <Icon name="brain" size="small" />
+              <span data-slot="chat-reasoning-label">{language.t("workbench.chat.reasoning")}</span>
+            </div>
+            <Show when={!open() && previewText().length > 0}>
+              <div data-slot="chat-reasoning-preview">{previewText()}</div>
+            </Show>
+          </Collapsible.Trigger>
+          <Collapsible.Content
+            data-slot="chat-reasoning-content"
+            ref={(element: HTMLDivElement) => {
+              content = element
+              observedScrollTop = element.scrollTop
+            }}
+            on:scroll={updateFollowStream}
+          >
+            <div data-slot="chat-reasoning-text">{reasoningText()}</div>
+          </Collapsible.Content>
+        </Collapsible>
+      </div>
+    </Show>
   )
 }
 

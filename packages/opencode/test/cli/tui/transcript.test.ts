@@ -165,6 +165,52 @@ describe("transcript", () => {
       expect(result).toBe("")
     })
 
+    test("skips empty, whitespace-only, redacted-only, and opaque encrypted reasoning when thinking enabled", () => {
+      const base = {
+        id: "part_1",
+        sessionID: "ses_123",
+        messageID: "msg_123",
+        type: "reasoning" as const,
+        time: { start: 1000 },
+      }
+      for (const text of ["", "   \n\t  ", "[REDACTED]", "[REDACTED]  [REDACTED]"]) {
+        expect(formatPart({ ...base, text }, options)).toBe("")
+      }
+      expect(
+        formatPart(
+          {
+            ...base,
+            text: "",
+            metadata: {
+              wopal: {
+                scope: "gw",
+                model: "gemini-4-hydrogen",
+                item: {
+                  id: "rs_1",
+                  type: "reasoning",
+                  summary: [],
+                  encrypted_content: "gemini-carrier:v3:opaque",
+                },
+              },
+            },
+          },
+          options,
+        ),
+      ).toBe("")
+    })
+
+    test("strips redaction placeholders from visible reasoning when thinking enabled", () => {
+      const part: Part = {
+        id: "part_1",
+        sessionID: "ses_123",
+        messageID: "msg_123",
+        type: "reasoning",
+        text: "Check [REDACTED] status",
+        time: { start: 1000 },
+      }
+      expect(formatPart(part, options)).toBe("_Thinking:_\n\nCheck  status\n\n")
+    })
+
     test("formats tool part with details", () => {
       const part: Part = {
         id: "part_1",

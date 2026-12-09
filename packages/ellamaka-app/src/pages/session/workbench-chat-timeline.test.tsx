@@ -296,6 +296,86 @@ describe("WorkbenchChatTimeline", () => {
     host.remove()
   })
 
+  test("hides opaque empty and trailing reasoning carriers around a reply", () => {
+    const u1 = userMessage("u-opaque-reasoning")
+    const a1 = assistantMessage("a-opaque-reasoning", "u-opaque-reasoning")
+    const messages: Message[] = [u1, a1]
+    const visibleReasoning = {
+      id: "r-visible",
+      sessionID: "ses_1",
+      messageID: "a-opaque-reasoning",
+      type: "reasoning",
+      text: "inspect repo",
+      time: { start: 0, end: 1 },
+    } as Part
+    const emptyOpaqueReasoning = {
+      id: "r-mid-opaque",
+      sessionID: "ses_1",
+      messageID: "a-opaque-reasoning",
+      type: "reasoning",
+      text: "",
+      time: { start: 1, end: 2 },
+      metadata: {
+        wopal: {
+          scope: "gw",
+          model: "gemini-4-hydrogen",
+          item: {
+            id: "rs_mid",
+            type: "reasoning",
+            summary: [],
+            encrypted_content: "gemini-carrier:v3:mid",
+          },
+        },
+      },
+    } as Part
+    const trailingOpaqueReasoning = {
+      id: "r-tail-opaque",
+      sessionID: "ses_1",
+      messageID: "a-opaque-reasoning",
+      type: "reasoning",
+      text: "",
+      time: { start: 2, end: 3 },
+      metadata: {
+        wopal: {
+          scope: "gw",
+          model: "gemini-4-hydrogen",
+          item: {
+            id: "rs_tail",
+            type: "reasoning",
+            summary: [],
+            encrypted_content: "gemini-carrier:v3:tail",
+          },
+        },
+      },
+    } as Part
+    const parts = [
+      textPart("p-u-opaque", "u-opaque-reasoning", "q"),
+      visibleReasoning,
+      emptyOpaqueReasoning,
+      textPart("p-a-opaque", "a-opaque-reasoning", "final answer"),
+      trailingOpaqueReasoning,
+    ]
+    withSync(messages, parts, { type: "idle" })
+
+    const host = mount(() => (
+      <WorkbenchChatTimeline
+        {...baseProps({
+          userMessages: messages.filter((m) => m.role === "user"),
+          virtualize: false,
+          showReasoningSummaries: false,
+        })}
+      />
+    ))
+
+    const reasoningBlocks = [...host.querySelectorAll("[data-component='chat-reasoning']")]
+    expect(reasoningBlocks).toHaveLength(1)
+    expect(reasoningBlocks[0]?.getAttribute("data-part-id")).toBe("r-visible")
+    expect(host.querySelector("[data-part-id='r-mid-opaque']")).toBeNull()
+    expect(host.querySelector("[data-part-id='r-tail-opaque']")).toBeNull()
+    expect(host.querySelector("[data-component='chat-narrative']")).not.toBeNull()
+    host.remove()
+  })
+
   test("renders synthetic parts as injection blocks outside the user bubble", () => {
     const u1 = userMessage("u-inject")
     const a1 = assistantMessage("a-inject", "u-inject") // completed

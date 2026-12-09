@@ -104,16 +104,27 @@ function isRunning(message: AssistantMessage): boolean {
 }
 
 /**
+ * Strips provider redaction placeholders (e.g. `[REDACTED]`) and trims
+ * surrounding whitespace so encrypted, redacted-only, or empty reasoning
+ * parts evaluate to an empty string.
+ */
+export function visibleReasoningText(text: string): string {
+  return text.replaceAll("[REDACTED]", "").trim()
+}
+
+/**
  * Returns whether a part should enter the transcript. Legacy snapshot/patch
- * parts and step markers are hidden. Injection text (synthetic-flagged or
- * shell-wrapped) is always renderable: it carries plugin context injections
- * and is presented as a collapsible block regardless of the owning message
- * role or completion state. Todo tool parts are owned by the composer todo
- * dock and never enter the transcript.
+ * parts and step markers are hidden, as are reasoning parts with no visible
+ * content (encrypted replay carriers, redacted-only, or whitespace-only).
+ * Injection text (synthetic-flagged or shell-wrapped) is always renderable: it
+ * carries plugin context injections and is presented as a collapsible block
+ * regardless of the owning message role or completion state. Todo tool parts are
+ * owned by the composer todo dock and never enter the transcript.
  */
 export function isRenderablePart(part: Part, _message: Message): boolean {
   if (HIDDEN_PART_TYPES.has(part.type)) return false
   if (part.type === "tool" && HIDDEN_TOOLS.has(part.tool)) return false
+  if (part.type === "reasoning") return visibleReasoningText(part.text).length > 0
   return true
 }
 

@@ -88,7 +88,9 @@ export function formatPart(part: Part, options: TranscriptOptions): string {
 
   if (part.type === "reasoning") {
     if (options.thinking) {
-      return `_Thinking:_\n\n${part.text}\n\n`
+      const text = part.text.replaceAll("[REDACTED]", "").trim()
+      if (!text) return ""
+      return `_Thinking:_\n\n${text}\n\n`
     }
     return ""
   }
