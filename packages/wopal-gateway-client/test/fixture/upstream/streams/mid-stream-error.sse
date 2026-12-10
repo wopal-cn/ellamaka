@@ -1,5 +1,5 @@
 event: response.created
-data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_sse_err_1","object":"response","status":"in_progress","output":[]}}
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_sse_err_1","object":"response","status":"in_progress","output":[],"model":"sample/model","created_at":1760000000,"tools":[],"tool_choice":"auto","parallel_tool_calls":true,"access_programs":null,"instructions":null,"metadata":null,"temperature":null,"top_p":null,"error":null,"incomplete_details":null,"usage":null}}
 
 event: response.output_item.added
 data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"msg_err_1","type":"message","status":"in_progress","role":"assistant","content":[]}}

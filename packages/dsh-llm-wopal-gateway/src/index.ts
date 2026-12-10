@@ -25,19 +25,20 @@ type Input = Exclude<NonNullable<GatewayResponseRequest["input"]>, string>
 type Output = Extract<GatewayResponse["output"][number], { type: "message" | "reasoning" | "function_call" }>
 
 function info(model: GatewayModel): LlmResolvedModelInfo {
-  const { wopal: metadata } = model
-  const reasoning = metadata?.reasoning
+  // DSH treats undefined inputModalities as unrestricted; project missing catalog modalities conservatively to text.
+  const inputModalities =
+    model.input_modalities === undefined
+      ? (["text"] as const)
+      : model.input_modalities.filter((item): item is "text" | "image" => item === "text" || item === "image")
   return {
     provider: "wopal",
     id: model.id,
-    name: metadata?.name ?? model.id,
-    inputModalities: metadata?.input_modalities?.filter(
-      (item): item is "text" | "image" => item === "text" || item === "image",
-    ),
-    context: metadata?.context_window ? { contextWindow: metadata.context_window } : undefined,
-    defaultMaxTokens: metadata?.max_output_tokens,
-    reasoning: reasoning && {
-      efforts: reasoning.efforts.map((effort) => ({ id: effort as ReasoningEffortId, name: effort })),
+    name: model.id,
+    inputModalities,
+    context: model.context_window ? { contextWindow: model.context_window } : undefined,
+    defaultMaxTokens: model.max_output_tokens,
+    reasoning: {
+      efforts: model.effort.supported_levels.map((effort) => ({ id: effort as ReasoningEffortId, name: effort })),
     },
     systemPromptUpdate: "in-history",
   }
@@ -168,13 +169,14 @@ async function* streamRequest(
 ): AsyncGenerator<StreamChunk> {
   try {
     const reasoningEffort =
-      options.reasoningEffort && model.wopal?.reasoning?.efforts.find((effort) => effort === options.reasoningEffort)
+      options.reasoningEffort && model.effort.supported_levels.find((effort) => effort === options.reasoningEffort)
     if (options.reasoningEffort && !reasoningEffort) throw new GatewayError("unsupported_reasoning_effort", 400)
     if (options.stop?.length) throw new GatewayError("invalid_gateway_request")
     const body = await responsesInput(options, prepared, ctx)
     let response: GatewayResponse | undefined
     const toolCalls = new Map<number, { id: ToolCallId; name: string }>()
     const opened = new Map<number, "text" | "reasoning" | "tool-call">()
+    const promptCacheKey = options.sessionId && options.sessionId.trim() ? options.sessionId : undefined
     for await (const event of prepared.stream(
       {
         ...body,
@@ -182,9 +184,9 @@ async function* streamRequest(
         store: false,
         include: ["reasoning.encrypted_content"],
         reasoning: { effort: reasoningEffort || undefined, summary: "auto" },
-        prompt_cache_key: model.wopal?.capabilities?.prompt_cache_key === true ? options.sessionId : undefined,
-        max_output_tokens: options.maxTokens ?? model.wopal?.max_output_tokens,
-        temperature: model.wopal?.capabilities?.temperature === true ? options.temperature : undefined,
+        prompt_cache_key: promptCacheKey,
+        max_output_tokens: options.maxTokens ?? model.max_output_tokens,
+        temperature: model.capabilities?.temperature === true ? options.temperature : undefined,
         tools: options.tools
           ?.map((tool) => ({
             type: "function" as const,

@@ -25,10 +25,27 @@
   ],
   "usage": {
     "input_tokens": 24,
+    "input_tokens_details": {
+      "cached_tokens": 0,
+      "cache_write_tokens": 0
+    },
     "output_tokens": 19,
-    "total_tokens": 43,
     "output_tokens_details": {
-      "reasoning_tokens": 11
-    }
-  }
+      "reasoning_tokens": 7
+    },
+    "total_tokens": 43
+  },
+  "model": "sample/model",
+  "created_at": 1760000000,
+  "tools": [],
+  "tool_choice": "auto",
+  "parallel_tool_calls": true,
+  "access_programs": null,
+  "instructions": null,
+  "metadata": null,
+  "temperature": null,
+  "top_p": null,
+  "error": null,
+  "incomplete_details": null,
+  "completed_at": 1760000001
 }

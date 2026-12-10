@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createServer } from "node:http"
 import { once } from "node:events"
-import { readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { Global } from "@wopal/ellamaka-core/global"
 import { disposeGatewayClient } from "../../src/gateway/connection"
@@ -10,15 +10,34 @@ import type { MessageV2 } from "../../src/session/message-v2"
 import { tmpdir } from "../fixture/fixture"
 
 const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+const tinyPng =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+
+type FixtureCatalogEntry = {
+  object: string
+  id: string
+  owned_by?: string
+  context_window?: number
+  max_output_tokens?: number
+  input_modalities?: string[]
+  effort?: { supported_levels: readonly string[] }
+  capabilities?: { compact?: boolean; temperature?: boolean; top_p?: boolean }
+  wopal?: unknown
+}
 
 test("Workbench manages the address-bound Gateway connection used by native Session tools", async () => {
   const requests: Array<string | undefined> = []
-  const fixtureModels = [{
+  const fixtureModels: FixtureCatalogEntry[] = [{
     object: "model",
     id: "fixture",
-    wopal: { context_window: 32000, max_output_tokens: 4000, reasoning: { efforts } },
+    owned_by: "wopal",
+    context_window: 32000,
+    max_output_tokens: 4000,
+    input_modalities: ["text", "image"],
+    effort: { supported_levels: efforts },
+    capabilities: { compact: false, temperature: false, top_p: false },
   }]
-  let models: Array<{ object: string; id: string; wopal?: (typeof fixtureModels)[number]["wopal"] }> = fixtureModels
+  let models: FixtureCatalogEntry[] = fixtureModels
   const modelRequests: unknown[] = []
   let toolBatch: Array<{ id: string; name: string; args: Record<string, string> }> | undefined
   let failToolBatch = false
@@ -138,6 +157,12 @@ test("Workbench manages the address-bound Gateway connection used by native Sess
       models: {
         fixture: {
           limit: { context: 32000, output: 4000 },
+          capabilities: {
+            attachment: true,
+            reasoning: true,
+            temperature: false,
+            input: { text: true, image: true, audio: false, video: false, pdf: false },
+          },
           variants: Object.fromEntries(efforts.map((level) => [level, { reasoningEffort: level }])),
         },
       },
@@ -158,7 +183,17 @@ test("Workbench manages the address-bound Gateway connection used by native Sess
     expect(JSON.parse(await readFile(authFile, "utf8")).wopal).toBeUndefined()
     expect(requests.slice(-2)).toEqual([undefined, undefined])
 
-    await using project = await tmpdir({ git: true })
+    await using project = await tmpdir({
+      git: true,
+      init: async (dir) => {
+        const agentsDir = join(dir, ".opencode", "agents")
+        await mkdir(agentsDir, { recursive: true })
+        await writeFile(
+          join(agentsDir, "sampling.md"),
+          "---\nmode: primary\ntemperature: 0.5\ntop_p: 0.9\n---\nSampling agent.\n",
+        )
+      },
+    })
     const directory = `?directory=${encodeURIComponent(project.path)}`
     const session = await write(`/session${directory}`, "POST", { title: "Gateway fixture" })
     expect(session.status).toBe(200)
@@ -185,7 +220,9 @@ test("Workbench manages the address-bound Gateway connection used by native Sess
       store: false,
       stream: true,
       reasoning: { effort: "max", summary: "auto" },
+      prompt_cache_key: id,
     })
+    expect(modelRequests[0]).not.toHaveProperty("compact")
 
     const inputFile = join(project.path, "fixture.txt")
     const allowedFile = join(project.path, "allowed.txt")
@@ -223,7 +260,8 @@ test("Workbench manages the address-bound Gateway connection used by native Sess
     ]))
     expect(await readFile(allowedFile, "utf8")).toBe("written once")
     expect(modelRequests).toHaveLength(3)
-    expect(modelRequests[1]).toMatchObject({ reasoning: { summary: "auto" } })
+    expect(modelRequests[1]).toMatchObject({ reasoning: { summary: "auto" }, prompt_cache_key: toolSessionID })
+    expect(toolSessionID).not.toBe(id)
     expect(modelRequests[1]).not.toHaveProperty("reasoning.effort")
     expect(modelRequests[2]).toMatchObject({
       input: expect.arrayContaining([
@@ -251,7 +289,191 @@ test("Workbench manages the address-bound Gateway connection used by native Sess
     expect(tools.filter((part) => part.callID === "call_write")).toHaveLength(1)
     expect(tools.find((part) => part.callID === "call_unfinished")?.state.status).not.toBe("completed")
 
-    models = [{ object: "model", id: "fixture" }]
+    // Legacy wopal-only catalog without top-level effort is rejected while retaining last valid snapshot
+    models = [{ object: "model", id: "fixture", wopal: { context_window: 32000, reasoning: { efforts } } }]
+    expect(await (await app.request("/provider/wopal/refresh", { method: "POST" })).json()).toMatchObject({
+      status: "stale",
+      diagnostic: { code: "invalid_catalog" },
+    })
+    const retainedAfterLegacy = await (await app.request("/provider")).json()
+    expect(retainedAfterLegacy.all.find((provider: { id: string }) => provider.id === "wopal").models.fixture).toMatchObject({
+      limit: { context: 32000, output: 4000 },
+    })
+
+    // Multi-model catalog verifies top-level modalities, capacities, capabilities gating, and prompt_cache_key
+    models = [
+      ...fixtureModels,
+      {
+        object: "model",
+        id: "unknown-model",
+        owned_by: "wopal",
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "empty-modalities",
+        owned_by: "wopal",
+        input_modalities: [],
+        effort: { supported_levels: efforts },
+        capabilities: { compact: false, temperature: false, top_p: false },
+      },
+      {
+        object: "model",
+        id: "extra-modalities",
+        owned_by: "wopal",
+        input_modalities: ["text", "file", "audio", "video", "pdf", "future-modality"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "temp-enabled",
+        owned_by: "wopal",
+        context_window: 64000,
+        max_output_tokens: 8000,
+        input_modalities: ["text"],
+        effort: { supported_levels: efforts },
+        capabilities: { compact: true, temperature: true, top_p: true },
+      },
+      {
+        object: "model",
+        id: "top-p-only",
+        owned_by: "wopal",
+        context_window: 64000,
+        max_output_tokens: 8000,
+        input_modalities: ["text"],
+        effort: { supported_levels: efforts },
+        capabilities: { compact: false, temperature: false, top_p: true },
+      },
+    ]
+    expect(await (await app.request("/provider/wopal/refresh", { method: "POST" })).json()).toMatchObject({
+      status: "success",
+    })
+    const multiCatalog = (await (await app.request("/provider")).json()).all.find(
+      (provider: { id: string }) => provider.id === "wopal",
+    )
+    expect(multiCatalog.models["unknown-model"]).toMatchObject({
+      name: "unknown-model",
+      limit: { context: 0, output: 0 },
+      capabilities: {
+        attachment: false,
+        temperature: false,
+        reasoning: true,
+        input: { text: true, image: false, audio: false, video: false, pdf: false },
+      },
+      variants: Object.fromEntries(efforts.map((level) => [level, { reasoningEffort: level }])),
+    })
+    expect(multiCatalog.models["empty-modalities"]).toMatchObject({
+      capabilities: {
+        attachment: false,
+        temperature: false,
+        input: { text: false, image: false, audio: false, video: false, pdf: false },
+      },
+    })
+    expect(multiCatalog.models["extra-modalities"]).toMatchObject({
+      capabilities: {
+        attachment: false,
+        input: { text: true, image: false, audio: false, video: false, pdf: false },
+      },
+    })
+    expect(multiCatalog.models["temp-enabled"]).toMatchObject({
+      limit: { context: 64000, output: 8000 },
+      capabilities: {
+        attachment: false,
+        temperature: true,
+        input: { text: true, image: false, audio: false, video: false, pdf: false },
+      },
+    })
+
+    const imagePrompt = await write(`/session/${id}/message${directory}`, "POST", {
+      model: { providerID: "wopal", modelID: "fixture" },
+      parts: [
+        { type: "file", mime: "image/png", filename: "pixel.png", url: tinyPng },
+        { type: "text", text: "Describe image" },
+      ],
+    })
+    expect(imagePrompt.status).toBe(200)
+    expect(modelRequests.at(-1)).toMatchObject({
+      model: "fixture",
+      prompt_cache_key: id,
+      input: expect.arrayContaining([
+        { role: "user", content: [{ type: "input_image", image_url: tinyPng, detail: "auto" }] },
+        { role: "user", content: "Describe image" },
+      ]),
+    })
+
+    expect(
+      (
+        await write(toolEndpoint, "POST", {
+          model: { providerID: "wopal", modelID: "fixture" },
+          agent: "title",
+          parts: [{ type: "text", text: "Blocked temperature" }],
+        })
+      ).status,
+    ).toBe(200)
+    expect(modelRequests.at(-1)).toMatchObject({
+      model: "fixture",
+      max_output_tokens: 4000,
+      prompt_cache_key: toolSessionID,
+    })
+    expect(modelRequests.at(-1)).not.toHaveProperty("temperature")
+
+    expect(
+      (
+        await write(toolEndpoint, "POST", {
+          model: { providerID: "wopal", modelID: "temp-enabled" },
+          agent: "title",
+          parts: [{ type: "text", text: "Allowed temperature" }],
+        })
+      ).status,
+    ).toBe(200)
+    expect(modelRequests.at(-1)).toMatchObject({
+      model: "temp-enabled",
+      temperature: 0.5,
+      max_output_tokens: 8000,
+      prompt_cache_key: toolSessionID,
+    })
+    expect(modelRequests.at(-1)).not.toHaveProperty("compact")
+
+    expect(
+      (
+        await write(toolEndpoint, "POST", {
+          model: { providerID: "wopal", modelID: "unknown-model" },
+          parts: [{ type: "text", text: "Unknown caps call" }],
+        })
+      ).status,
+    ).toBe(200)
+    expect(modelRequests.at(-1)).toMatchObject({
+      model: "unknown-model",
+      prompt_cache_key: toolSessionID,
+    })
+    expect(modelRequests.at(-1)).not.toHaveProperty("max_output_tokens")
+    expect(modelRequests.at(-1)).not.toHaveProperty("temperature")
+    expect(modelRequests.at(-1)).not.toHaveProperty("top_p")
+
+    for (const [modelID, expectTemp, expectTopP] of [
+      ["fixture", false, false],
+      ["temp-enabled", true, true],
+      ["top-p-only", false, true],
+      ["unknown-model", false, false],
+    ] as const) {
+      expect(
+        (
+          await write(toolEndpoint, "POST", {
+            model: { providerID: "wopal", modelID },
+            agent: "sampling",
+            parts: [{ type: "text", text: `Sampling probe ${modelID}` }],
+          })
+        ).status,
+      ).toBe(200)
+      const sampled = modelRequests.at(-1)
+      expect(sampled).toMatchObject({ model: modelID, prompt_cache_key: toolSessionID })
+      if (expectTemp) expect(sampled).toMatchObject({ temperature: 0.5 })
+      else expect(sampled).not.toHaveProperty("temperature")
+      if (expectTopP) expect(sampled).toMatchObject({ top_p: 0.9 })
+      else expect(sampled).not.toHaveProperty("top_p")
+    }
+
+    models = [{ object: "model", id: "fixture", owned_by: "wopal", effort: { supported_levels: efforts } }]
     expect(await (await app.request("/provider/wopal/refresh", { method: "POST" })).json()).toMatchObject({
       status: "success",
     })
@@ -259,11 +481,16 @@ test("Workbench manages the address-bound Gateway connection used by native Sess
     expect(withoutMetadata.all.find((provider: { id: string }) => provider.id === "wopal").models.fixture).toMatchObject({
       name: "fixture",
       limit: { context: 0, output: 0 },
-      capabilities: { attachment: false },
-      variants: {},
+      capabilities: {
+        attachment: false,
+        temperature: false,
+        reasoning: true,
+        input: { text: true, image: false, audio: false, video: false, pdf: false },
+      },
+      variants: Object.fromEntries(efforts.map((level) => [level, { reasoningEffort: level }])),
     })
-    expect((await send("Keep generating without published reasoning levels")).status).toBe(200)
-    expect(modelRequests.at(-1)).toMatchObject({ reasoning: { summary: "auto" } })
+    expect((await send("Keep generating without optional metadata")).status).toBe(200)
+    expect(modelRequests.at(-1)).toMatchObject({ reasoning: { summary: "auto" }, prompt_cache_key: toolSessionID })
     expect(modelRequests.at(-1)).not.toHaveProperty("reasoning.effort")
 
     const clear = await app.request(settings, { method: "DELETE" })

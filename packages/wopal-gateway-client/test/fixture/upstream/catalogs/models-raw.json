@@ -6,18 +6,24 @@
       "object": "model",
       "owned_by": "openai-chan",
       "protocol": "openai-responses",
-      "wopal": {
-        "context_window": 400000,
-        "max_output_tokens": 128000,
-        "input_modalities": ["text", "image"],
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": true,
-          "temperature": false,
-          "prompt_cache_key": true
-        }
+      "context_window": 400000,
+      "max_output_tokens": 128000,
+      "input_modalities": ["text", "image"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": true,
+        "temperature": false
+      }
+    },
+    {
+      "id": "openai-chan/responses-unknown",
+      "object": "model",
+      "owned_by": "openai-chan",
+      "protocol": "openai-responses",
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
       }
     },
     {
@@ -25,14 +31,12 @@
       "object": "model",
       "owned_by": "chat-chan",
       "protocol": "openai-chat",
-      "wopal": {
-        "input_modalities": ["text"],
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": false
-        }
+      "input_modalities": ["text"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": false
       }
     },
     {
@@ -40,16 +44,14 @@
       "object": "model",
       "owned_by": "claude-chan",
       "protocol": "anthropic-messages",
-      "wopal": {
-        "context_window": 200000,
-        "max_output_tokens": 64000,
-        "input_modalities": ["text", "image"],
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": false
-        }
+      "context_window": 200000,
+      "max_output_tokens": 64000,
+      "input_modalities": ["text", "image"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": false
       }
     },
     {
@@ -57,16 +59,14 @@
       "object": "model",
       "owned_by": "gemini-chan",
       "protocol": "gemini",
-      "wopal": {
-        "context_window": 1048576,
-        "max_output_tokens": 65536,
-        "input_modalities": ["text", "image"],
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": false
-        }
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "input_modalities": ["text", "image"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": false
       }
     }
   ]

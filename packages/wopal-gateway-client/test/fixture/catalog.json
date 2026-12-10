@@ -5,15 +5,25 @@
       "id": "fixture-model",
       "object": "model",
       "owned_by": "wopal",
-      "wopal": {
-        "name": "Fixture Model",
-        "context_window": 32000,
-        "max_output_tokens": 4000,
-        "input_modalities": ["text", "image"],
-        "reasoning": { "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
-        "capabilities": { "compact": false }
+      "context_window": 32000,
+      "max_output_tokens": 4000,
+      "input_modalities": ["text", "image"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": false,
+        "temperature": true,
+        "top_p": false
       }
     },
-    { "id": "fixture-unknown", "object": "model", "owned_by": "wopal" }
+    {
+      "id": "fixture-unknown",
+      "object": "model",
+      "owned_by": "wopal",
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      }
+    }
   ]
 }

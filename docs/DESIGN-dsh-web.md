@@ -1,7 +1,7 @@
 # Web profile 设计
 
 > **Status**: Active
-> **Updated**: 2026-12-08
+> **Updated**: 2026-12-10
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -268,9 +268,9 @@ iframe 的来源地址优先取认证入口，回落 `<server url>/dsh/` 派生�
 
 ## Wopal Gateway Provider
 
-Web profile 的 Host 通过 Bridge 从当前 DSH 闭包装配 `wopal` LLM adapter。它与既有 Provider 一起使用原生选择器和会话工具机制。模型目录从同一份 Ellamaka 全局连接读取，模型、档位和请求连接由 `prepareCall` 固定。Host 的模型列表变化通过 `llm/models-updated` 通知选择器。
+Web profile 的 Host 通过 Bridge（[dsh-llm-wopal-gateway](../packages/dsh-llm-wopal-gateway/src/index.ts)）从当前 DSH 闭包装配 `wopal` LLM adapter（目录与缓存键适配契约见[目录标准化适配决策](./proposals/implemented/architecture/2026-12-09-gateway-catalog-adaptation.md)）。它与既有 Provider 一起使用原生选择器和会话工具机制。模型目录与原生 Runtime 共用 `@wopal/wopal-gateway-client` 从 Ellamaka 全局连接读取的顶层目录结果，模型、档位和请求连接由 `prepareCall` 固定。Host 的模型列表变化通过 `llm/models-updated` 通知选择器。
 
-模型思考等级由 Gateway 目录提供。DSH 的 Provider Default 省略 `reasoning.effort`；明确选中的有效档位原样发送。目录未公布档位时，DSH 仍可调用模型。请求可包含可选摘要和加密回放内容选项。
+适配器以 `id` 作为模型显示名称，`context_window` 映射为 `context.contextWindow`（缺失保持 `undefined`），`max_output_tokens` 映射为 `defaultMaxTokens`。输入模态 `inputModalities` 仅投影 DSH 可发送的 `text` 与 `image`：目录缺失 `input_modalities` 时保守投影为 `["text"]`（DSH 核心将 `undefined` 视作未声明模态限制，不会拦截或降级图片），明确 `[]` 或过滤后为空时保留 `[]`。思考档位使用 Gateway 发布的固定有序七档 `effort.supported_levels`，Provider Default 保持未设置并省略 `reasoning.effort`，明确选中的有效档位原样发送。Responses 请求仅在 `capabilities.temperature === true` 时发送 `temperature`（不发送 `top_p`），输出上限遵循 `options.maxTokens ?? model.max_output_tokens`，存在有效非空 `options.sessionId` 时将原值作为 `prompt_cache_key` 发送（无有效会话 ID 时省略），并保留可选摘要与加密回放内容选项。
 
 Responses 流内失败按错误码区分鉴权、限流、上下文溢出和通用上游失败。适配器将安全诊断和可用的重试等待时间交给 DSH 的原生错误处理。
 

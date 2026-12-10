@@ -1,7 +1,7 @@
 # Ellamaka
 
 > **Status**: Active
-> **Updated**: 2026-12-08
+> **Updated**: 2026-12-10
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 
@@ -266,15 +266,15 @@ Provider/Model 可用目录和模型调用由 `packages/opencode/src/provider` �
 
 ### Wopal Gateway
 
-[双引擎接入决策](./proposals/implemented/architecture/2026-11-27-gateway-responses-client.md)。
+内置 `wopal` Provider 与共享 `@wopal/wopal-gateway-client`（[catalog.ts](../packages/wopal-gateway-client/src/catalog.ts)，详见[目录标准化适配决策](./proposals/implemented/architecture/2026-12-09-gateway-catalog-adaptation.md)）从 Gateway `GET /v1/models` 获取聚合模型目录，并支持通过 `GET /v1/models/raw` 读取物理模型（保留物理 ID 与可选 `protocol`）。目录条目直接在顶层公布 `id`、`object`、`owned_by`、必需的固定有序七档 `effort.supported_levels`（`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`），以及可选的 `context_window`、`max_output_tokens`、`input_modalities` 和 `capabilities`（`compact`、`temperature`、`top_p`）。客户端对已知字段结构、列表唯一 ID 与固定七档顺序执行严格校验，忽略新增扩展字段；缺少可选字段保持未知，明确 `false` 与明确空数组 `[]` 原样保留。缺少必需 `effort` 或字段类型无效的响应直接拒绝为 `invalid_catalog`，并在已有成功快照时保持最近有效快照（`stale`）与脱敏诊断。
 
-内置 `wopal` Provider 从 Gateway 的标准 `GET /v1/models` 获取聚合模型，消费每项的可选 `wopal` 扩展。共享客户端也读取 `GET /v1/models/raw`，保留物理模型 ID 和可选 `protocol`。目录使用已知字段的结构校验，忽略新增的未知扩展。缺失容量保持未知，未公布思考等级的模型仍可调用。可选思考等级由 Gateway 提供七档 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；客户端原样发送明确选中的有效档位，Default 省略 `reasoning.effort`。模型池能力和上游参数映射由 Gateway 负责。
+原生 Runtime（[wopal-gateway.ts](../packages/opencode/src/provider/wopal-gateway.ts)）与 `@wopal/ellamaka-llm`（[gateway.ts](../packages/ellamaka-llm/src/gateway.ts)）消费同一共享模型对象，并以 `id` 作为模型显示名称：缺失容量保留为 `0`（请求侧省略默认上限），`input_modalities` 缺失时默认仅允许文本输入且关闭附件，明确 `[]` 时关闭文本与图片输入，仅当明确包含 `image` 时开启图片附件（`file`、`audio`、`video`、`pdf` 等其它模态保持关闭）。请求构造原样发送明确选中的有效思考档位并在 Default 省略 `reasoning.effort`；仅当 `capabilities.temperature` 或 `capabilities.top_p` 明确为 `true` 时发送对应采样参数；输出上限遵循 `request.maxOutputTokens ?? model.max_output_tokens`；存在有效非空 `sessionID` 时原样发送 `prompt_cache_key`（缺失或纯空白时省略）。连接、执行与回放边界沿用[双引擎接入决策](./proposals/implemented/architecture/2026-11-27-gateway-responses-client.md)，模型池能力与物理协议适配由 Gateway 负责。
 
 全局设置保存连接地址和认证方式，Auth 服务保管绑定到该地址的 API key。Workbench 提供读取、候选测试、保存和清除操作。候选测试不写磁盘。通用凭据入口拒绝对归一化后的 `wopal` 写入和清除。
 
 Public Provider API 的 `POST /provider/wopal/refresh` 只刷新已保存连接，并报告目录状态和脱敏诊断。模型继续从 Provider 查询获取。每个进程在同一 Home 内共用目录快照，CLI Web child 各自在收到请求时读取同一份持久连接。
 
-原生 Runtime 在装配其他 Provider 的语言模型前将 `wopal` 请求交给 `@wopal/ellamaka-llm`。该包构造 Responses 请求和公共 `LLMEvent`。Session 保持会话历史、工具调度与权限所有权。 当工具名仅因大小写无法匹配时，Session 可使用同名的已注册小写工具，继续校验参数和权限，并沿用原调用 ID。既有 Provider 的 AI SDK 路径复用相同事件契约。共享客户端保留包含缓存的输入用量，Session 保存互斥的普通输入和缓存明细，以便沿用现有会话数据和计价口径。
+原生 Runtime 在装配其他 Provider 的语言模型前将 `wopal` 请求交给 `@wopal/ellamaka-llm`。该包构造 Responses 请求和公共 `LLMEvent`。Session 保持会话历史、工具调度与权限所有权。当工具名仅因大小写无法匹配时，Session 可使用同名的已注册小写工具，继续校验参数和权限，并沿用原调用 ID。既有 Provider 的 AI SDK 路径复用相同事件契约。共享客户端保留包含缓存的输入用量，Session 保存互斥的普通输入和缓存明细，以便沿用现有会话数据和计价口径。
 
 测试约束：任何测试都不得读写真实 `$WOPAL_HOME` 下的凭证文件；凭证相关的测试使用临时 Home 与注入的
 credential service。测试隔离的完整规则见 [Quality Gates](./DESIGN-quality-gates.md)。

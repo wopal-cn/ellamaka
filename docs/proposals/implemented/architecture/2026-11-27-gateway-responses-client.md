@@ -23,7 +23,7 @@ Ellamaka 另有实验性 `@wopal/llm` 执行路径，默认不启用。它包含
 - [Ellamaka DESIGN](../../../DESIGN.md#provider-credential-storage)：沿用唯一 Home、现有凭据存储、Runtime Provider 服务与 API 投影的职责；变更内置 `wopal` 的模型来源和执行路径，不改变会话、工具、权限的归属。双引擎生命周期仍独立。
 - [Config Consumption](../../../DESIGN-config-engine.md)：沿用 canonical settings 与受控全局写入；本提案扩展其写面，不允许空间配置覆盖 Gateway 连接。Runtime 不得向上依赖 private WopalSpace service，由宿主装配连接能力。
 - [DSH Web](../../../DESIGN-dsh-web.md)、[DSH 基础设计](../../../DESIGN-dsh-base.md)、[工具容器](../../../DESIGN-ellamaka-tools.md)：遵守唯一 DSH 闭包、插件装配、profile 生命周期及凭据边界；不把 LLM 调用放进 session-free Tools profile。
-- [Gateway 客户端模型目录提案](../../../../../../projects/wopal-gateway/docs/proposals/implemented/feature/2026-11-27-client-model-catalog.md) 是模型元数据、标准推理档位及协议样本的上游契约，已交付。本提案依赖其实现，不在客户端自行补全上游能力。
+- [Gateway 客户端模型目录提案](../../../../../../projects/wopal-gateway/docs/proposals/implemented/feature/2026-11-27-client-model-catalog.md) 是早期模型元数据、标准推理档位及协议样本的上游契约（其中公开目录结构、字段演进与缓存键能力门禁已由[Gateway 客户端模型元数据标准化决策](../../../../../../projects/wopal-gateway/docs/proposals/implemented/architecture/2026-12-09-client-model-metadata.md)和本仓[Gateway 新模型目录与双引擎适配](./2026-12-09-gateway-catalog-adaptation.md)部分替代）。本提案依赖上游契约，不在客户端自行补全上游能力。
 - [Prompt 缓存稳定性提案](../../proposed/architecture/2026-11-25-prompt-cache-stability.md) 的前缀稳定目标与 Responses 请求组装须兼容；不在本提案中实现独立的 prompt 缓存改造。
 - [Gateway DSH Provider 插件提案](../../../../../../projects/wopal-gateway/docs/proposals/proposed/architecture/2026-11-11-dsh-provider-plugin.md) 的 DSH 插件接入职责由本提案承接，模型目录字段归 Gateway 模型目录提案；Devin Proxy 不受影响。
 
@@ -95,6 +95,8 @@ API Key 由现有 Auth.Service 保管，复用 `$WOPAL_HOME/ellamaka/data/auth.j
 - URL、凭据或启用状态变化时清除旧连接的目录和相关缓存，拒绝旧请求晚到的结果；不同 Home、连接和凭据作用域的数据不得混用。凭据清除后不得继续使用旧 key。
 
 ### 3. 模型目录与按需动态发现
+
+> **部分替代说明**：本节及第 4 节原定的 `wopal` 扩展对象解析（`wopal.reasoning.efforts` 与可选 `reasoning` 省略）、仅增量兼容演进承诺、以及按模型目录布尔值决定是否发送 `prompt_cache_key` 的规则，现已由[Gateway 新模型目录与双引擎适配](./2026-12-09-gateway-catalog-adaptation.md)部分替代为顶层目录字段解析、必需固定有序七档 `effort.supported_levels`、三键可选 `capabilities`、DSH 缺失模态保守投影为 `["text"]` 及有有效会话 ID 时统一发送 `prompt_cache_key`。其余单连接配置、共享客户端快照、刷新、思考选择与回放约束继续有效。
 
 Gateway 是 `wopal` 的唯一模型事实源。`GET /v1/models` 保留标准模型列表，名称、上下文窗口、最大输出 token 数、输入模态、可执行能力和可选思考等级来自每项可选的 `wopal` 扩展。普通模型目录可以省略整个扩展。容量与一般能力字段缺失表示未知，显式 `false` 或空列表表示不支持。客户端以保守方式处理未知值，不将其显示为已知的容量或能力。`reasoning` 省略表示没有可公布的可选档位，模型仍可正常生成。工具调用、流式输出和 reasoning 回放属于 Baseline，无需单独声明。
 

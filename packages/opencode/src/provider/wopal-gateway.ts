@@ -5,36 +5,35 @@ import { ModelID, ProviderID } from "./schema"
 export const wopalGatewayID = ProviderID.make("wopal")
 
 function projectModel(model: GatewayModel): Model {
-  const meta = model.wopal
-  const inputs = new Set(meta?.input_modalities)
+  const modalities = model.input_modalities
   const input = {
-    text: inputs.has("text") || meta?.input_modalities === undefined,
-    audio: inputs.has("audio"),
-    image: inputs.has("image"),
-    video: inputs.has("video"),
-    pdf: inputs.has("pdf"),
+    text: modalities === undefined ? true : modalities.includes("text"),
+    audio: false,
+    image: modalities?.includes("image") ?? false,
+    video: false,
+    pdf: false,
   }
   return {
     id: ModelID.make(model.id),
     providerID: wopalGatewayID,
     api: { id: model.id, url: "", npm: "@wopal/wopal-gateway-client" },
-    name: meta?.name ?? model.id,
+    name: model.id,
     capabilities: {
-      temperature: meta?.capabilities?.temperature === true,
-      reasoning: meta?.reasoning !== undefined,
-      attachment: input.image || input.pdf || input.audio || input.video,
+      temperature: model.capabilities?.temperature === true,
+      reasoning: model.effort.supported_levels.length > 0,
+      attachment: input.image,
       toolcall: true,
       input,
       output: { text: true, image: false, audio: false, video: false, pdf: false },
       interleaved: false,
     },
     cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-    limit: { context: meta?.context_window ?? 0, output: meta?.max_output_tokens ?? 0 },
+    limit: { context: model.context_window ?? 0, output: model.max_output_tokens ?? 0 },
     status: "active",
     options: {},
     headers: {},
     release_date: "",
-    variants: Object.fromEntries(meta?.reasoning?.efforts.map((effort) => [effort, { reasoningEffort: effort }]) ?? []),
+    variants: Object.fromEntries(model.effort.supported_levels.map((level) => [level, { reasoningEffort: level }])),
   }
 }
 

@@ -138,20 +138,21 @@ test("uses explicit SDK settings for catalog, raw catalog and Responses HTTP req
       return Response.json({
         ...catalog,
         future_catalog_field: { added: true },
-        data: catalog.data.map((item) =>
-          item.wopal
+        data: catalog.data.map((item) => ({
+          ...item,
+          future_model_field: true,
+          output_modalities: ["text", "audio"],
+          effort: { ...item.effort, future_effort_field: true },
+          ...(item.capabilities
             ? {
-                ...item,
-                future_model_field: true,
-                wopal: {
-                  ...item.wopal,
-                  future_metadata_field: true,
-                  reasoning: { ...item.wopal.reasoning, future_reasoning_field: true },
-                  capabilities: { ...item.wopal.capabilities, future_capability: { modes: ["example"] } },
+                capabilities: {
+                  ...item.capabilities,
+                  prompt_cache_key: true,
+                  future_capability: { modes: ["example"] },
                 },
               }
-            : item,
-        ),
+            : {}),
+        })),
       })
     },
     async (baseURL) => {
@@ -160,7 +161,13 @@ test("uses explicit SDK settings for catalog, raw catalog and Responses HTTP req
       const snapshot = await client.refresh()
       expect(snapshot.status).toBe("success")
       expect<unknown>(snapshot.models).toEqual(catalog.data)
-      expect(snapshot.models[1]?.wopal).toBeUndefined()
+      expect(snapshot.models[0]).not.toHaveProperty("wopal")
+      expect(snapshot.models[0]).not.toHaveProperty("output_modalities")
+      expect(snapshot.models[0]?.capabilities).toEqual({ compact: false, temperature: true, top_p: false })
+      expect(snapshot.models[1]?.capabilities).toBeUndefined()
+      expect(snapshot.models[1]?.input_modalities).toBeUndefined()
+      expect(snapshot.models[1]?.context_window).toBeUndefined()
+      expect(snapshot.models[1]?.max_output_tokens).toBeUndefined()
       expect<unknown>(await client.rawModels()).toEqual([
         { ...catalog.data[0], id: "upstream/opaque:id", protocol: "openai-chat" },
       ])
@@ -292,7 +299,8 @@ test("drops a late directory result after the connection is cleared", async () =
 })
 
 test("reports a malformed catalog and a truncated Responses stream safely", async () => {
-  let models: unknown = [{ id: 42, object: "model" }]
+  const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const
+  let models: unknown = [{ id: 42, object: "model", effort: { supported_levels: levels } }]
   await withGateway(
     (request) =>
       new URL(request.url).pathname.endsWith("/responses")
@@ -307,8 +315,104 @@ test("reports a malformed catalog and a truncated Responses stream safely", asyn
         error: { code: "invalid_catalog" },
         models: [],
       })
-      models = [{ id: "fixture-model", object: "model", wopal: { reasoning: { efforts: ["high"] } } }]
-      expect(await client.refresh()).toMatchObject({ status: "failed", error: { code: "invalid_catalog" } })
+
+      const invalidCatalogs: unknown[] = [
+        // Legacy wopal-only entry without top-level effort
+        [
+          {
+            id: "legacy-model",
+            object: "model",
+            owned_by: "wopal",
+            wopal: { context_window: 32000, reasoning: { efforts: levels } },
+          },
+        ],
+        // Missing required effort field
+        [{ id: "missing-effort", object: "model", owned_by: "wopal", context_window: 32000 }],
+        // Partial levels
+        [{ id: "short-effort", object: "model", effort: { supported_levels: ["high"] } }],
+        // Reordered 7 levels
+        [
+          {
+            id: "reordered-effort",
+            object: "model",
+            effort: { supported_levels: ["minimal", "none", "low", "medium", "high", "xhigh", "max"] },
+          },
+        ],
+        // Duplicate IDs
+        [
+          { id: "dup", object: "model", effort: { supported_levels: levels } },
+          { id: "dup", object: "model", effort: { supported_levels: levels } },
+        ],
+        // Invalid field types and bounds
+        [{ id: "zero-context", object: "model", context_window: 0, effort: { supported_levels: levels } }],
+        [{ id: "negative-output", object: "model", max_output_tokens: -10, effort: { supported_levels: levels } }],
+        [{ id: "empty-modality", object: "model", input_modalities: [""], effort: { supported_levels: levels } }],
+        [
+          {
+            id: "bad-capability",
+            object: "model",
+            effort: { supported_levels: levels },
+            capabilities: { temperature: "yes" },
+          },
+        ],
+      ]
+      for (const invalid of invalidCatalogs) {
+        models = invalid
+        expect(await client.refresh()).toMatchObject({
+          status: "failed",
+          error: { code: "invalid_catalog" },
+          models: [],
+        })
+        await expect(client.rawModels()).rejects.toMatchObject({ code: "invalid_catalog" })
+      }
+
+      models = catalog.data
+      expect((await client.refresh()).status).toBe("success")
+
+      // Incompatible refresh preserves last valid snapshot as stale
+      models = invalidCatalogs[0]
+      expect(await client.refresh()).toMatchObject({
+        status: "stale",
+        error: { code: "invalid_catalog" },
+        models: catalog.data,
+      })
+
+      models = [
+        {
+          id: "empty-modalities",
+          object: "model",
+          owned_by: "wopal",
+          input_modalities: [],
+          effort: { supported_levels: levels },
+          capabilities: { compact: false, temperature: false, top_p: false },
+        },
+        {
+          id: "all-modalities",
+          object: "model",
+          owned_by: "wopal",
+          input_modalities: ["text", "image", "file", "audio", "video", "pdf", "future-modality"],
+          effort: { supported_levels: levels },
+        },
+      ]
+      const preserved = await client.refresh()
+      expect(preserved.status).toBe("success")
+      expect(preserved.models[0]).toMatchObject({
+        id: "empty-modalities",
+        input_modalities: [],
+        capabilities: { compact: false, temperature: false, top_p: false },
+      })
+      expect(preserved.models[0]?.context_window).toBeUndefined()
+      expect(preserved.models[1]?.input_modalities).toEqual([
+        "text",
+        "image",
+        "file",
+        "audio",
+        "video",
+        "pdf",
+        "future-modality",
+      ])
+      expect(preserved.models[1]?.capabilities).toBeUndefined()
+
       models = catalog.data
       expect((await client.refresh()).status).toBe("success")
       const prepared = await client.prepare()

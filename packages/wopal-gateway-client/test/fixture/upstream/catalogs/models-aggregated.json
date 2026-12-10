@@ -5,46 +5,47 @@
       "id": "gpt-5",
       "object": "model",
       "owned_by": "wopal",
-      "wopal": {
-        "context_window": 400000,
-        "max_output_tokens": 128000,
-        "input_modalities": ["text", "image"],
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": true,
-          "temperature": false,
-          "prompt_cache_key": true
-        }
+      "context_window": 400000,
+      "max_output_tokens": 128000,
+      "input_modalities": ["text", "image"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": true,
+        "temperature": false
       }
     },
     {
       "id": "mixed-pool",
       "object": "model",
       "owned_by": "wopal",
-      "wopal": {
-        "context_window": 128000,
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": false
-        }
+      "context_window": 128000,
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": false
+      }
+    },
+    {
+      "id": "responses-unknown",
+      "object": "model",
+      "owned_by": "wopal",
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
       }
     },
     {
       "id": "text-only-plain",
       "object": "model",
       "owned_by": "wopal",
-      "wopal": {
-        "input_modalities": ["text"],
-        "reasoning": {
-          "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-        },
-        "capabilities": {
-          "compact": false
-        }
+      "input_modalities": ["text"],
+      "effort": {
+        "supported_levels": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+      },
+      "capabilities": {
+        "compact": false
       }
     }
   ]

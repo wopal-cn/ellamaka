@@ -18,7 +18,12 @@ import { createServer, type Server } from "node:http"
 import { once } from "node:events"
 import { connect } from "node:net"
 import { Context } from "@deepseek-ai/cordis"
-import { AssistantStreamAccumulator, ReasoningEffortId } from "@deepseek-ai/dsh-llm"
+import {
+  AssistantStreamAccumulator,
+  ReasoningEffortId,
+  type ContentBlock,
+  type GenerateOptions,
+} from "@deepseek-ai/dsh-llm"
 import { GatewayClient } from "@wopal/wopal-gateway-client"
 import { bootDshWeb, mountDshWeb, mountDshTools, verifyDshPtcBinding } from "../src/dsh-web"
 import { DSH_CLOSURE_VERSION } from "../src/runtime/closure-version"
@@ -60,6 +65,32 @@ type MountedServices = {
   desktopPnpm: { runPlugin?: unknown }
   ptcRuntime: { language?: string; isolation?: string }
   agentPresets: { list(): Promise<{ id: string; broken?: unknown }[]> }
+  attachments: {
+    saveImage(input: {
+      data: Uint8Array
+      mediaType: "image/png"
+      name?: string
+    }): Promise<Extract<ContentBlock, { type: "image" }>["attachment"]>
+  }
+  sessionController: {
+    create(input: { cwd?: string }): Promise<{ sessionId: string }>
+    selectModel(input: { sessionId: string; provider: string; model: string }): Promise<unknown>
+    prompt(
+      input: {
+        requestId: string
+        sessionId: string
+        mode: "queue" | "steer"
+        content: readonly {
+          type: "image"
+          mediaType: "image/png"
+          data: string
+          name?: string
+        }[]
+      },
+      signal: AbortSignal,
+    ): Promise<{ accepted: true }>
+    wait(input: { sessionId: string; timeoutMs?: number }, signal: AbortSignal): Promise<unknown>
+  }
 }
 
 type NativeToolResult = {
@@ -243,7 +274,68 @@ describe("dsh web engine", () => {
     const home = layout.dshHome
     using _env = scopedEnv({ DSH_HOME: layout.homeDir })
     const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-    let publishEfforts = true
+    const tinyPngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "base64",
+    )
+    const sessionId = (value: string) => value as NonNullable<GenerateOptions["sessionId"]>
+    let catalogData: unknown[] = [
+      {
+        object: "model",
+        id: "local-test",
+        owned_by: "wopal",
+        context_window: 64000,
+        max_output_tokens: 8000,
+        input_modalities: ["text", "image"],
+        effort: { supported_levels: efforts },
+        capabilities: { compact: true, temperature: false, top_p: true },
+      },
+      {
+        object: "model",
+        id: "unknown-model",
+        owned_by: "wopal",
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "empty-modalities",
+        owned_by: "wopal",
+        input_modalities: [],
+        effort: { supported_levels: efforts },
+        capabilities: { compact: false, temperature: false, top_p: false },
+      },
+      {
+        object: "model",
+        id: "extra-modalities",
+        owned_by: "wopal",
+        input_modalities: ["text", "file", "audio", "video", "pdf", "future-modality"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "unsupported-only",
+        owned_by: "wopal",
+        input_modalities: ["audio", "file", "video", "pdf", "future-modality"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "image-only",
+        owned_by: "wopal",
+        input_modalities: ["image"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "temp-enabled",
+        owned_by: "wopal",
+        context_window: 128000,
+        max_output_tokens: 16000,
+        input_modalities: ["text"],
+        effort: { supported_levels: efforts },
+        capabilities: { compact: true, temperature: true, top_p: true },
+      },
+    ]
     let request: unknown
     let streamFailure: { type: "response.failed" | "error"; code: string } | undefined
     let rateLimited = false
@@ -260,13 +352,7 @@ describe("dsh web engine", () => {
         if (new URL(input.url).pathname === "/v1/models") {
           return Response.json({
             object: "list",
-            data: [
-              {
-                object: "model",
-                id: "local-test",
-                wopal: publishEfforts ? { context_window: 64000, reasoning: { efforts } } : undefined,
-              },
-            ],
+            data: catalogData,
           })
         }
         request = await input.json()
@@ -346,10 +432,32 @@ describe("dsh web engine", () => {
       host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true, gateway: client })
       expect(ctx.llm.listProviders().some((provider) => provider.id === "wopal")).toBe(true)
       expect(snapshot()).toEqual(before)
-      expect(await ctx.llm.listModels("wopal")).toMatchObject([{ id: "local-test", provider: "wopal" }])
+      const advertised = await ctx.llm.listModels("wopal")
+      expect(advertised).toContainEqual(
+        expect.objectContaining({ id: "local-test", provider: "wopal", inputModalities: ["text", "image"] }),
+      )
+      expect(advertised.find((item) => item.id === "unknown-model")?.inputModalities).toEqual(["text"])
+      expect(advertised.find((item) => item.id === "empty-modalities")?.inputModalities).toEqual([])
+      expect(advertised.find((item) => item.id === "extra-modalities")?.inputModalities).toEqual(["text"])
+      expect(advertised.find((item) => item.id === "unsupported-only")?.inputModalities).toEqual([])
+      expect(advertised.find((item) => item.id === "image-only")?.inputModalities).toEqual(["image"])
+
       const model = await ctx.llm.resolveModelInfo("wopal", "local-test")
+      expect(model).toMatchObject({
+        id: "local-test",
+        name: "local-test",
+        context: { contextWindow: 64000 },
+        defaultMaxTokens: 8000,
+        inputModalities: ["text", "image"],
+      })
       expect(model.reasoning?.efforts.map((level) => level.id)).toEqual(efforts)
       expect(model.reasoning?.defaultEffort).toBeUndefined()
+      expect((await ctx.llm.resolveModelInfo("wopal", "empty-modalities")).inputModalities).toEqual([])
+      expect((await ctx.llm.resolveModelInfo("wopal", "extra-modalities")).inputModalities).toEqual(["text"])
+      expect((await ctx.llm.resolveModelInfo("wopal", "unsupported-only")).inputModalities).toEqual([])
+      expect((await ctx.llm.resolveModelInfo("wopal", "image-only")).inputModalities).toEqual(["image"])
+      expect((await ctx.llm.resolveModelInfo("wopal", "unknown-model")).inputModalities).toEqual(["text"])
+
       const prepared = await ctx.llm.prepareCall({ provider: "wopal", model: "local-test" })
       expect(prepared.config.reasoningEffort).toBeUndefined()
       const chunks = await Array.fromAsync(
@@ -380,24 +488,133 @@ describe("dsh web engine", () => {
       expect(request).toMatchObject({
         model: "local-test",
         instructions: "Use Gateway",
+        max_output_tokens: 8000,
         reasoning: { summary: "auto" },
         include: ["reasoning.encrypted_content"],
         store: false,
       })
       expect(request).not.toHaveProperty("reasoning.effort")
+      expect(request).not.toHaveProperty("prompt_cache_key")
+      expect(request).not.toHaveProperty("temperature")
+      expect(request).not.toHaveProperty("top_p")
+      expect(request).not.toHaveProperty("compact")
 
-      const collect = async (reasoningEffort?: string) => {
+      const collect = async (
+        reasoningEffort?: string,
+        opts: {
+          model?: string
+          sessionId?: NonNullable<GenerateOptions["sessionId"]>
+          temperature?: number
+          maxTokens?: number
+          content?: GenerateOptions["messages"][number]["content"]
+        } = {},
+      ) => {
         const call = await ctx.llm.prepareCall({
           provider: "wopal",
-          model: "local-test",
+          model: opts.model ?? "local-test",
           reasoningEffort: reasoningEffort === undefined ? undefined : ReasoningEffortId(reasoningEffort),
+          temperature: opts.temperature,
+          maxTokens: opts.maxTokens,
         })
         return Array.fromAsync(
           call.stream({
             ...call.config,
-            messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+            sessionId: opts.sessionId,
+            messages: [{ role: "user", content: opts.content ?? [{ type: "text", text: "Hello" }] }],
           }),
         )
+      }
+
+      // prompt_cache_key is sent uniformly when a non-blank sessionId exists, and temperature respects explicit true
+      await collect(undefined, { sessionId: sessionId("   "), temperature: 0.4 })
+      expect(request).not.toHaveProperty("prompt_cache_key")
+      expect(request).not.toHaveProperty("temperature")
+
+      await collect(undefined, { sessionId: sessionId("dsh-ses-a"), temperature: 0.4 })
+      expect(request).toMatchObject({ prompt_cache_key: "dsh-ses-a", max_output_tokens: 8000 })
+      expect(request).not.toHaveProperty("temperature")
+      expect(request).not.toHaveProperty("top_p")
+
+      await collect(undefined, { model: "empty-modalities", sessionId: sessionId("dsh-ses-b") })
+      expect(request).toMatchObject({ model: "empty-modalities", prompt_cache_key: "dsh-ses-b" })
+      expect(request).not.toHaveProperty("max_output_tokens")
+
+      await collect(undefined, {
+        model: "temp-enabled",
+        sessionId: sessionId("dsh-ses-c"),
+        temperature: 0.4,
+        maxTokens: 2048,
+      })
+      expect(request).toMatchObject({
+        model: "temp-enabled",
+        prompt_cache_key: "dsh-ses-c",
+        temperature: 0.4,
+        max_output_tokens: 2048,
+      })
+      expect(request).not.toHaveProperty("top_p")
+      expect(request).not.toHaveProperty("compact")
+
+      const attachments = service(ctx, "attachments")
+      expect(attachments).toBeDefined()
+      const attachment = await attachments!.saveImage({
+        data: tinyPngBytes,
+        mediaType: "image/png",
+        name: "pixel.png",
+      })
+      const hasInputImage = (payload: unknown) => {
+        if (!payload || typeof payload !== "object" || !("input" in payload) || !Array.isArray(payload.input)) {
+          return false
+        }
+        return payload.input.some(
+          (entry) =>
+            entry &&
+            typeof entry === "object" &&
+            Array.isArray(entry.content) &&
+            entry.content.some(
+              (part: unknown) => part && typeof part === "object" && "type" in part && part.type === "input_image",
+            ),
+        )
+      }
+      for (const [modelId, expectedModalities, expectsImage] of [
+        ["unknown-model", ["text"], false],
+        ["empty-modalities", [], false],
+        ["temp-enabled", ["text"], false],
+        ["unsupported-only", [], false],
+        ["image-only", ["image"], true],
+        ["local-test", ["text", "image"], true],
+      ] as const) {
+        expect((await ctx.llm.resolveModelInfo("wopal", modelId)).inputModalities).toEqual([...expectedModalities])
+        request = undefined
+        await collect(undefined, {
+          model: modelId,
+          sessionId: sessionId(`dsh-ses-img-${modelId}`),
+          content: [
+            { type: "image", attachment },
+            { type: "text", text: "See image" },
+          ],
+        })
+        expect(hasInputImage(request)).toBe(expectsImage)
+        if (expectsImage) {
+          expect(request).toMatchObject({
+            model: modelId,
+            prompt_cache_key: `dsh-ses-img-${modelId}`,
+            input: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "input_image",
+                    image_url: expect.stringMatching(new RegExp(`^data:${attachment.mediaType};base64,`)),
+                    detail: "auto",
+                  },
+                  { type: "input_text", text: "See image" },
+                ],
+              },
+            ],
+          })
+        } else {
+          expect(JSON.stringify(request)).not.toContain('"input_image"')
+        }
       }
 
       responseUsage = {
@@ -420,12 +637,20 @@ describe("dsh web engine", () => {
       expect(await collect("max")).toContainEqual(expect.objectContaining({ type: "finish", reason: { kind: "stop" } }))
       expect(request).toMatchObject({ reasoning: { effort: "max", summary: "auto" } })
 
-      publishEfforts = false
+      // Legacy wopal-only catalog is rejected with invalid_catalog while keeping last valid snapshot
+      catalogData = [{ object: "model", id: "local-test", wopal: { context_window: 64000, reasoning: { efforts } } }]
+      expect(await client.refresh()).toMatchObject({ status: "stale", error: { code: "invalid_catalog" } })
+      expect((await ctx.llm.resolveModelInfo("wopal", "local-test")).context).toEqual({ contextWindow: 64000 })
+
+      // Minimal valid catalog retains unknown capacities/modalities while preserving fixed 7 levels
+      catalogData = [{ object: "model", id: "local-test", owned_by: "wopal", effort: { supported_levels: efforts } }]
       expect((await client.refresh()).status).toBe("success")
       const unknownModel = await ctx.llm.resolveModelInfo("wopal", "local-test")
-      expect(unknownModel.reasoning).toBeUndefined()
-      expect(unknownModel.inputModalities).toBeUndefined()
+      expect(unknownModel.reasoning?.efforts.map((level) => level.id)).toEqual(efforts)
+      expect(unknownModel.reasoning?.defaultEffort).toBeUndefined()
+      expect(unknownModel.inputModalities).toEqual(["text"])
       expect(unknownModel.context).toBeUndefined()
+      expect(unknownModel.defaultMaxTokens).toBeUndefined()
       expect(await collect()).toContainEqual(expect.objectContaining({ type: "finish", reason: { kind: "stop" } }))
       expect(request).not.toHaveProperty("reasoning.effort")
 
@@ -466,6 +691,133 @@ describe("dsh web engine", () => {
       await host?.dispose()
       await ctx.fiber.dispose()
       await gateway.stop(true)
+      rmSync(wopalHome, { recursive: true, force: true })
+    }
+  }, 30_000)
+
+  test("Wopal Gateway model session prompt admission enforces input_modalities for images", async () => {
+    const wopalHome = mkdtempSync(join(tmpdir(), "dsh-gateway-admission-"))
+    const sessionCwd = mkdtempSync(join(tmpdir(), "dsh-session-admission-"))
+    const layout = resolveDshLayout(wopalHome)
+    const home = layout.dshHome
+    using _env = scopedEnv({ DSH_HOME: layout.homeDir })
+    const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    const tinyPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    const catalogData = [
+      { object: "model", id: "unknown-model", owned_by: "wopal", effort: { supported_levels: efforts } },
+      {
+        object: "model",
+        id: "empty-modalities",
+        owned_by: "wopal",
+        input_modalities: [],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "text-only",
+        owned_by: "wopal",
+        input_modalities: ["text"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "unsupported-only",
+        owned_by: "wopal",
+        input_modalities: ["audio", "file", "video", "pdf"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "image-only",
+        owned_by: "wopal",
+        input_modalities: ["image"],
+        effort: { supported_levels: efforts },
+      },
+      {
+        object: "model",
+        id: "text-image",
+        owned_by: "wopal",
+        input_modalities: ["text", "image"],
+        effort: { supported_levels: efforts },
+      },
+    ]
+    let request: unknown
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(input) {
+        if (new URL(input.url).pathname === "/v1/models") {
+          return Response.json({ object: "list", data: catalogData })
+        }
+        request = await input.json()
+        return new Response(
+          `data: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              status: "completed",
+              output: [
+                {
+                  type: "message",
+                  id: "message-admission",
+                  status: "completed",
+                  role: "assistant",
+                  content: [{ type: "output_text", text: "Admitted", annotations: [] }],
+                },
+              ],
+              usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+            },
+          })}\n\n`,
+          { headers: { "Content-Type": "text/event-stream" } },
+        )
+      },
+    })
+    using client = new GatewayClient(async () => ({ baseURL: new URL("v1", gateway.url).href, auth: "none" }))
+    const ctx = new Context()
+    let host: Awaited<ReturnType<typeof mountDshWeb>> | undefined
+    try {
+      await prepareDshHome({ wopalHome, closureVersion: DSH_CLOSURE_VERSION })
+      prepareDshProfiles(home)
+      host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true, gateway: client })
+      const sessions = service(ctx, "sessionController")
+      expect(sessions).toBeDefined()
+      for (const [modelId, expectedModalities, expectsImage] of [
+        ["unknown-model", ["text"], false],
+        ["empty-modalities", [], false],
+        ["text-only", ["text"], false],
+        ["unsupported-only", [], false],
+        ["image-only", ["image"], true],
+        ["text-image", ["text", "image"], true],
+      ] as const) {
+        expect((await ctx.llm.resolveModelInfo("wopal", modelId)).inputModalities).toEqual([...expectedModalities])
+        const { sessionId: sid } = await sessions!.create({ cwd: sessionCwd })
+        await sessions!.selectModel({ sessionId: sid, provider: "wopal", model: modelId })
+        const submitImage = () =>
+          sessions!.prompt(
+            {
+              requestId: `req-${modelId}`,
+              sessionId: sid,
+              mode: "queue",
+              content: [{ type: "image", mediaType: "image/png", data: tinyPngBase64, name: "pixel.png" }],
+            },
+            new AbortController().signal,
+          )
+        if (expectsImage) {
+          request = undefined
+          expect(await submitImage()).toEqual({ accepted: true })
+          await sessions!.wait({ sessionId: sid, timeoutMs: 5_000 }, new AbortController().signal)
+          expect(JSON.stringify(request)).toContain('"input_image"')
+        } else {
+          await expect(submitImage()).rejects.toMatchObject({
+            code: "session/attachment-invalid",
+            details: { reason: "MODEL_DOES_NOT_SUPPORT_IMAGES" },
+          })
+        }
+      }
+    } finally {
+      await host?.dispose()
+      await ctx.fiber.dispose()
+      await gateway.stop(true)
+      rmSync(sessionCwd, { recursive: true, force: true })
       rmSync(wopalHome, { recursive: true, force: true })
     }
   }, 30_000)

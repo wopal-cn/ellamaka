@@ -4,11 +4,17 @@ import { GatewayError } from "./error.js"
 export const reasoningEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 export type GatewayReasoningEffort = (typeof reasoningEfforts)[number]
 
-const reasoning = z.object({
-  efforts: z
+const effort = z.object({
+  supported_levels: z
     .array(z.enum(reasoningEfforts))
     .length(reasoningEfforts.length)
-    .refine((efforts) => new Set(efforts).size === efforts.length),
+    .refine((levels) => levels.every((level, index) => level === reasoningEfforts[index])),
+})
+
+const capabilities = z.object({
+  compact: z.boolean().optional(),
+  temperature: z.boolean().optional(),
+  top_p: z.boolean().optional(),
 })
 
 const model = z.object({
@@ -16,23 +22,11 @@ const model = z.object({
   object: z.literal("model"),
   owned_by: z.string().optional(),
   protocol: z.string().optional(),
-  wopal: z
-    .object({
-      name: z.string().min(1).optional(),
-      context_window: z.number().int().positive().optional(),
-      max_output_tokens: z.number().int().positive().optional(),
-      input_modalities: z.array(z.string()).optional(),
-      capabilities: z
-        .object({
-          compact: z.boolean().optional(),
-          temperature: z.boolean().optional(),
-          top_p: z.boolean().optional(),
-          prompt_cache_key: z.boolean().optional(),
-        })
-        .optional(),
-      reasoning: reasoning.optional(),
-    })
-    .optional(),
+  context_window: z.number().int().positive().optional(),
+  max_output_tokens: z.number().int().positive().optional(),
+  input_modalities: z.array(z.string().min(1)).optional(),
+  effort,
+  capabilities: capabilities.optional(),
 })
 
 const catalog = z.object({

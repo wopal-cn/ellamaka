@@ -1,0 +1,33 @@
+{
+  "id": "resp_sample_text_1",
+  "object": "response",
+  "status": "completed",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_sample_1",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Hello from Wopal Gateway."
+        }
+      ]
+    }
+  ],
+  "usage": null,
+  "model": "sample/model",
+  "created_at": 1760000000,
+  "tools": [],
+  "tool_choice": "auto",
+  "parallel_tool_calls": true,
+  "access_programs": null,
+  "instructions": null,
+  "metadata": null,
+  "temperature": null,
+  "top_p": null,
+  "error": null,
+  "incomplete_details": null,
+  "completed_at": 1760000001
+}

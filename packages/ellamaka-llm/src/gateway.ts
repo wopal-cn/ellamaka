@@ -33,13 +33,14 @@ type Prepared = Awaited<ReturnType<GatewayClient["prepare"]>>
 function modelFor(prepared: Prepared, request: GatewayLLMRequest) {
   const model = prepared.models.find((item) => item.id === request.model)
   if (!model) throw new GatewayError("model_route_unavailable", 404)
-  if (request.effort !== undefined && !model.wopal?.reasoning?.efforts.includes(request.effort)) {
+  if (request.effort !== undefined && !model.effort.supported_levels.includes(request.effort)) {
     throw new GatewayError("unsupported_reasoning_effort", 400)
   }
   return model
 }
 
 export function responsesRequest(request: GatewayLLMRequest, model: GatewayModel): GatewayResponseRequest {
+  const promptCacheKey = request.sessionID && request.sessionID.trim() ? request.sessionID : undefined
   return {
     model: request.model,
     input: request.history,
@@ -48,13 +49,13 @@ export function responsesRequest(request: GatewayLLMRequest, model: GatewayModel
       ? [...request.tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       : undefined,
     tool_choice: request.toolChoice,
-    temperature: model.wopal?.capabilities?.temperature === true ? request.temperature : undefined,
-    top_p: model.wopal?.capabilities?.top_p === true ? request.topP : undefined,
-    max_output_tokens: request.maxOutputTokens ?? model.wopal?.max_output_tokens,
+    temperature: model.capabilities?.temperature === true ? request.temperature : undefined,
+    top_p: model.capabilities?.top_p === true ? request.topP : undefined,
+    max_output_tokens: request.maxOutputTokens ?? model.max_output_tokens,
     store: false,
     include: ["reasoning.encrypted_content"],
     reasoning: { effort: request.effort, summary: "auto" },
-    prompt_cache_key: model.wopal?.capabilities?.prompt_cache_key === true ? request.sessionID : undefined,
+    prompt_cache_key: promptCacheKey,
   }
 }
 
