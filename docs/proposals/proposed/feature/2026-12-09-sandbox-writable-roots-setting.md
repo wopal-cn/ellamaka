@@ -1,12 +1,9 @@
 # 沙箱可写目录设置与免重启生效
 
-Status: approved
+Status: proposed
 
 - **Class**: feature
 - **Created**: 2026-12-09
-- **Approved**: 2026-12-09 — Sam
-- **Authorized scope**: 在 Workbench 设置中心新增“执行”标签页与列表面板；把 `wopal.execution.execWritableRoots` 纳入受保护 writer 与 `/config-v2` 窄写面，新增读面逐条只读状态与结构化错误 schema；把该字段投影写入 `$WOPAL_HOME/dsh/home/cordis.patch.yml` 的 `sandbox-policy.config.additionalWritableRoots`；新增宿主对 `settings.jsonc` 该单字段的运行期监听并在启动准备阶段对齐投影；同步相应 DESIGN 与 `DSH_HOME_GENERATION_INPUTS` 登记。不实现通用 Config Plane、不推广到其它 DSH native 配置、不做历史补丁迁移、不兼容 profile 补丁层手工覆写的 `sandbox-policy`、不兼容 `@wopal/dsh-sandbox-roots`、不引入 Wopal Bot 保护路径校验、不做两阶段提交与跨进程 HMR 阻塞回传、不做目录浏览器。
-- **Delivery**: direct
 
 ## Problem
 
