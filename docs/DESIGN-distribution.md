@@ -31,7 +31,7 @@ Ellamaka distributes **Ellamaka CLI** (`ellamaka-cli`) and **Ellamaka Desktop** 
 
 ### DSH Runtime & Node Preparation
 
-CLI archives omit Node assets; `CorePreparation.prepare()` provisions managed Node `24.21.0` on demand into `$WOPAL_HOME/dsh/runtime/node/<version>/<platform>-<arch>/bin/node` (downloads cached under `$WOPAL_HOME/dsh/cache/node/`) whenever `profiles.includes("web") && !usesElectronNode` (`packages/ellamaka-cordis/src/runtime/preparation.ts`), leaving `ellamaka run` untouched. Desktop runs DSH Web inside Electron's built-in Node 24 runtime without downloading external Node archives. `ellamaka uninstall` removes `Global.Path.{data,cache,config,state}`, the binary, and PATH entries without touching `$WOPAL_HOME/dsh` (automated cleanup of unused `dsh/runtime/node` and `dsh/closures` is unimplemented; see [TODO.md](./TODO.md)).
+CLI archives omit Node assets; `CorePreparation.prepare()` provisions managed Node `24.21.0` on demand into `$WOPAL_HOME/dsh/runtime/node/<version>/<platform>-<arch>/bin/node` (downloads cached under `$WOPAL_HOME/dsh/cache/node/`) whenever `profiles.includes("web") && !usesElectronNode` (`packages/ellamaka-cordis/src/runtime/preparation.ts`), leaving `ellamaka run` untouched. Desktop runs DSH Web inside Electron's built-in Node 24 runtime without downloading external Node archives. `ellamaka uninstall` removes `Global.Path.{data,cache,config,state}`, the binary, and PATH entries without touching `$WOPAL_HOME/dsh` (unused `dsh/runtime/node` and `dsh/closures` directories are retained on disk and are not automatically cleaned up).
 
 ### SemVer Subset, OpenCode Policy, & Release Context
 
