@@ -12,4 +12,4 @@ The Session LLM service selects the `wopal` path before resolving an AI SDK lang
 
 The private Ellamaka LLM package owns shared event and usage semantics and the native Responses adapter. The AI SDK adapter maps existing Provider streams into the same events. Provider-specific request transforms belong to the existing AI SDK path.
 
-Maintain the behavior and credential boundaries in [Ellamaka DESIGN](../../../../../docs/DESIGN.md#provider-credential-storage).
+Maintain the behavior and credential boundaries in [Ellamaka DESIGN](../../../../../docs/DESIGN.md#interfaces-and-contracts) (and Auth storage boundaries in `## Data and State Model`).

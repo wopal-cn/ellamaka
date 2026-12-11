@@ -60,7 +60,7 @@ maintenance: 仅在长期有效的引擎边界、模块形态规则、命令或�
 - 单文件模块名为 `index.ts` 时，self-reexport source 使用 `"."`，不要用 `"./index"`。
 - `src/config` 新增模块时遵循现有 self-export pattern，例如 `export * as ConfigAgent from "./agent"`。
 - Drizzle schema 位于 `src/**/*.sql.ts`。
-- Drizzle table 和 column 使用 snake*case；join columns 使用 `<entity>_id`；indexes 使用 `<table>*<column>\_idx`。
+- Drizzle table 和 column 使用 `snake_case`；join columns 使用 `<entity>_id`；indexes 使用 `<table>_<column>_idx`。
 - migration 由 Drizzle Kit 生成到 `migration/<timestamp>_<slug>/migration.sql` 和 `snapshot.json`。
 - migration tests 读取 per-folder layout；不要依赖 `_journal.json`。
 - 使用 `Effect.gen(function* () { ... })` 组合 Effect。

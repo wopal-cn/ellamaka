@@ -1,43 +1,37 @@
 ---
 name: Ellamaka Documentation AGENT RULES
-description: Long-lived rules for maintaining Ellamaka design documents and Plan review aids
-maintenance: Maintain only when the documentation standard, doc gate command, or a project-local doc convention changes; never record one-off review findings or Plan scope. Maintaining this file must follow the agent-rules maintenance specification in space-master.
+description: Documentation guardrails auto-injected whenever an agent reads or edits files under docs/
+maintenance: Maintain only when the documentation standard, doc gate command, or a project-local doc convention changes; never copy dev-doc-master templates or guides verbatim here. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
-# Agent Development Rules
+# Documentation Agent Rules
 
-## Canonical References
+Supplements `../AGENTS.md` with unbypassable documentation rules injected whenever any agent works inside `docs/`.
 
-- [Project rules](../AGENTS.md)
-- [DESIGN index](./DESIGN.md)
-- Document conventions (header fields, headings and references, target-state writing) are owned by the `dev-doc-master` skill; follow it instead of restating the format here.
+## Authority and Skill Routing
 
-## Architecture and Directories
+- Load **`dev-doc-master`** before creating, updating, module-splitting, or reviewing `DESIGN*.md` or `PRD*.md`.
+- Load **`dev-proposal`** before creating, approving, moving, or archiving files under `proposals/{proposed,implemented,rejected,archived}/{class}/`.
+- Even if a harness or subagent enters `docs/` without loading those skills, every rule below applies unconditionally.
 
-The docs directory contains the main DESIGN, its linked sub-designs, and temporary review material such as GAPS. DESIGN.md owns the complete document index and detailed architecture.
+## Non-Negotiable Documentation Rules
 
-Keep the distinction clear: AGENTS may retain a concise stable ownership map that helps implementation agents find the right module; it must not duplicate detailed DESIGN contracts or transient Plan scope.
+- **Present-state truth & active business rules**: `DESIGN.md` and `DESIGN-<module>.md` describe shipped, code/test-verified behavior only. Unbuilt plans belong in `proposals/proposed/<class>/yyyy-mm-dd-<slug>.md` (or `docs/TODO.md` for deferred backlog items). Fold active business rules, invariants, known limitations, and complete failure outcomes directly into `## Business Rules and Failure Boundaries` (never create standalone `BUSINESS_RULES.md`).
+- **Anti-conflict layout**: Keep main `DESIGN.md` thin with a `## Module Architecture` table (`Source Carrier` path prefixes + sub-DESIGN links) and **zero `Sub-DESIGNs` or `Sibling DESIGNs` header enumerations**. Every `DESIGN-*.md` carries `Parent: ./DESIGN.md` and must be linked from main body outside `## References` (zero orphan sub-DESIGNs). During parallel work, edit only owned module sub-DESIGNs and report out-of-scope drift to the coordinator.
+- **Universal coverage & human readability**: Sub-DESIGNs use fixed entry/exit anchors plus bespoke domain `##` sections covering actor/trigger, component sequence, `must`/`may`/`must not`, state side effects, and complete failure/rollback & recovery. Keep every `DESIGN*.md` heading in English and write concise prose; never copy file trees, full CLI/API tables, AI transcripts, or `WIP`/`deprecated` placeholders.
+- **Fact-check honesty**: Verify commands, defaults, paths, and error codes against live code or executed runs; explicitly label any unverifiable claim as untested with its verification condition.
 
-## Development Commands
+## Verification Gate
 
-| Scenario                 | Command                                                                                   | When                       |
-| ------------------------ | ----------------------------------------------------------------------------------------- | -------------------------- |
-| DESIGN consistency check | python3 ../../../.wopal/skills/dev-doc-master/scripts/verify-docset.py . --main DESIGN.md | After document-set changes |
+Run before reporting any documentation task done and require `RESULT: PASS`:
 
-## Implementation Rules
+- Docs consistency: `python3 ../../../.wopal/skills/dev-doc-master/scripts/verify-docset.py . --main DESIGN.md --strict` (from `docs/`)
+- Code + docs sync (when accompanying code changes): `python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main` (from repository root)
 
-- Update the DESIGN that owns a decision and check affected parent/sibling links for contradictions.
-- DESIGN describes target state; progress and implementation tasks belong in Plans. Draft/Proposed material is not a committed implementation target.
-- Compare Active design goals with real call paths and configuration when checking coverage; record uncertainty instead of relying on samples.
-- GAPS is a temporary review/Plan aid: describe current difference, change type, and representative code entry. Keep task references until review confirms every gap has a Plan task; the user removes GAPS after that.
-- Keep GAPS understandable and module-organized. Do not turn it into implementation steps or use it to expand speculative architecture.
-- Preserve historical research/archive. Put current decisions in Active DESIGN and one-time audit evidence in isolated temporary artifacts.
-- Follow the user's document format and lifecycle where they differ from generic templates; check user-format requirements independently.
+## Project-Specific Documentation Conventions
+
 - Keep main/sub-design links relative and verify file paths and section anchors after edits.
-
-## Testing
-
-- Run the available docset check after design-set edits. For a user-defined GAPS format that the generic checker does not accept, perform a separate completeness/link check and report the limitation.
+- Preserve historical research and archived proposals (`docs/research/`, `docs/proposals/{implemented,rejected,archived}/`); record one-time audit artifacts outside committed docs.
 
 ## User-Supplied Rules
 

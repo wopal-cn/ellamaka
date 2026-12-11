@@ -1,6 +1,6 @@
 ---
-name: ellamaka build package
-description: Branding constants, WopalSpace detection, installation guard, and branded CLI build for the ellamaka fork
+name: ellamaka-brand package
+description: Branding constants, WopalSpace detection, and installation path guard for the ellamaka fork
 maintenance: 仅在长期有效的品牌常量、检测规则、安装守卫或构建注入边界发生变化时维护；不记录一次性任务或实现事实。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
@@ -9,16 +9,16 @@ maintenance: 仅在长期有效的品牌常量、检测规则、安装守卫或�
 ## Canonical References
 
 - Parent Rules: `../../AGENTS.md`
-- Brand Identity: `../../docs/DESIGN.md`（品牌身份章节）
+- Brand Identity: [Brand and Release Packages](../../docs/DESIGN.md#brand-and-release-packages)
 - Project Design: `../../docs/DESIGN.md`
 
 ## Architecture and Directories
 
-此包负责 ellamaka 的品牌标识注入和构建。上游文件通过 `import { BINARY_NAME } from "@ellamaka/build/branding"` 引用品牌常量，不在源码中硬编码品牌值。
+此包负责 ellamaka 的品牌标识注入与 WopalSpace 检测。上游文件通过 `import { BINARY_NAME } from "@wopal/ellamaka-brand/branding"` 引用品牌常量，不在源码中硬编码品牌值。
 
-| 文件                  | 职责                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| `branding.ts`         | 品牌常量（BINARY*NAME、CHANNEL*\*），修改后需 `bun ../ellamaka-release/src/cli/build.ts` 重新构建 |
+| 文件                  | 职责                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `branding.ts`         | 品牌常量（`BINARY_NAME`、`CHANNEL_*`），修改后需 `bun ../ellamaka-release/src/cli/build.ts` 重新构建 |
 | `detect.ts`           | WopalSpace 自动检测：从 cwd 向上查找 `.wopal/.git` worktree marker                                |
 | `is-wopal-install.ts` | 安装路径判断：检查 `process.execPath` 是否在 `WOPAL_HOME/bin/` 下                                 |
 | `logo.ts`             | ellamaka ASCII 字模                                                                               |
@@ -39,7 +39,7 @@ maintenance: 仅在长期有效的品牌常量、检测规则、安装守卫或�
 - `detect.ts` 通过检测 `.wopal/.git` 是否为普通文件（worktree marker）判断 WopalSpace，停止条件为 home 目录或文件系统根。
 - `isWopalInstall()` 使用 `WOPAL_HOME` 环境变量（支持 `~/` 前缀），路径判断替代 channel 名前缀判断。
 - `packages/ellamaka-release/src/cli/build.ts` 是唯一构建入口，禁止直接运行上游构建脚本；构建参数通过 `--arch` 和 `--web-ui` 控制。
-- 新增品牌常量或修改 channel 命名后，同步更新 `../../docs/DESIGN.md` 的品牌身份章节。
+- 新增品牌常量或修改 channel 命名后，同步更新 `../../docs/DESIGN.md` 的 `## Brand and Release Packages` 章节。
 
 ## Testing
 

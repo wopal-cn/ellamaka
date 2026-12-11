@@ -1,43 +1,37 @@
 ---
 name: Ellamaka Documentation AGENT RULES
-description: Ellamaka 设计文档与 Plan 评审辅助文件的长期维护规则
-maintenance: 仅在文档规范、文档门禁命令或项目本地文档约定发生变化时维护；不记录一次性评审发现或 Plan 范围。维护本文件须遵循 space-master 的 agent-rules 维护规范。
+description: 进入 docs/ 目录读取或编辑文档时自动注入的文档治理护栏规则
+maintenance: 仅在文档规范、文档门禁命令或项目本地文档约定发生变化时维护；禁止照搬 dev-doc-master 模板或长篇指南。维护本文件须遵循 space-master 的 agent-rules 维护规范。
 ---
 
-# Agent Development Rules
+# Documentation Agent Rules
 
-## Canonical References
+本文件补充 `../AGENTS.md`，在任意 Agent 进入 `docs/` 目录工作时作为不可绕过的文档规则自动注入。
 
-- [项目规范](../AGENTS.md)
-- [DESIGN 索引](./DESIGN.md)
-- 文档约定（头部字段、标题与引用、目标态写法）由 `dev-doc-master` 技能拥有；照它执行，不要在此复述格式。
+## Authority and Skill Routing
 
-## Architecture and Directories
+- 创建、更新、模块拆分或审查 `DESIGN*.md`、`PRD*.md` 前必须加载 **`dev-doc-master`**。
+- 创建、批准、迁移或归档 `proposals/{proposed,implemented,rejected,archived}/{class}/` 下的提案前必须加载 **`dev-proposal`**。
+- 即使运行环境或子代理在未加载上述技能的情况下进入 `docs/`，以下所有规则依然无条件生效。
 
-docs 目录包含主 DESIGN、其索引的子设计，以及 GAPS 等临时评审材料。DESIGN.md 是完整文档索引和详细架构的唯一来源。
+## Non-Negotiable Documentation Rules
 
-AGENTS 可以保留帮助实施者找到正确模块的精简、稳定归属图；不能复制 DESIGN 的详细契约，也不能把临时 Plan 范围写成长期事实。
+- **现态真相与生效业务规则**：`DESIGN.md` 与 `DESIGN-<module>.md` 只描述已交付并经代码/测试验证的现态行为。未实施的方案归属 `proposals/proposed/<class>/yyyy-mm-dd-<slug>.md`（延期功能清单可归属 `docs/TODO.md`）。将生效业务规则、不变量、已知限制与完整失败结果直接收敛到 `## Business Rules and Failure Boundaries`（禁止另建独立的 `BUSINESS_RULES.md`）。
+- **防冲突布局**：保持主文档 `DESIGN.md` 精简，维护 `## Module Architecture` 表格（含 `Source Carrier` 路径前缀与子设计链接），**禁止在头部罗列 `Sub-DESIGNs` 或 `Sibling DESIGNs`**。每份 `DESIGN-*.md` 必须声明 `Parent: ./DESIGN.md` 并从主文档 `## References` 之外的正文链接（零孤儿子设计）。并行工作时只修改已授权模块的子设计，跨模块漂移上报协调者。
+- **全景覆盖与可读性**：子设计使用固定入口/出口锚点与领域 `##` 章节，覆盖触发者/事件、组件顺序、`must`/`may`/`must not` 约束、状态副作用以及完整失败/回滚与恢复路径。所有 `DESIGN*.md` 标题使用英文、正文简明精准；禁止照搬文件树、完整 CLI/API 枚举表、AI 推理过程或 `WIP`/`deprecated` 占位词。
+- **事实核对诚实**：命令、默认值、路径与错误码必须对照实时代码或实际运行结果核实；无法验证的声明必须显式标注为未验证并给出验证条件。
 
-## Development Commands
+## Verification Gate
 
-| Scenario          | Command                                                                                   | When         |
-| ----------------- | ----------------------------------------------------------------------------------------- | ------------ |
-| DESIGN 一致性检查 | python3 ../../../.wopal/skills/dev-doc-master/scripts/verify-docset.py . --main DESIGN.md | 修改文档集后 |
+在汇报任何文档任务完成前执行并要求输出 `RESULT: PASS`：
 
-## Implementation Rules
+- 文档集一致性：`python3 ../../../.wopal/skills/dev-doc-master/scripts/verify-docset.py . --main DESIGN.md --strict`（在 `docs/` 下执行）
+- 代码与文档同步（伴随代码改动时）：`python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main`（在仓库根执行）
 
-- 在拥有该决策的 DESIGN 中更新内容，并检查受影响的父级/兄弟链接是否矛盾。
-- DESIGN 写目标态；进度和实现任务归 Plan。Draft/Proposed 不构成已确定实现目标。
-- 核对覆盖时把 Active 目标与真实调用链、配置对照；不确定性明确记录，不用抽样代替完整检查。
-- GAPS 是临时评审/Plan 辅助：写当前差距、变更类型和代表代码入口。保留 task 引用，直到评审确认每个 gap 都有 Plan task；之后由用户删除 GAPS。
-- GAPS 按模块组织且让人易读；不写成实施步骤，也不借此扩张推测性架构。
-- 保留历史研究/archive；当前结论进入 Active DESIGN，一次性审计证据放隔离临时产物。
-- 用户明确指定的文档格式和生命周期优先于通用模板；单独核对其要求。
-- 主/子设计使用相对链接，改后检查文件路径和章节锚点。
+## Project-Specific Documentation Conventions
 
-## Testing
-
-- 修改设计文档集后运行可用的 docset 检查。用户指定的 GAPS 格式若不受通用检查器支持，需单独检查完整性和链接并说明限制。
+- 主/子设计间始终使用相对链接，编辑后核对文件路径与章节锚点。
+- 保留历史研究与已结案提案（`docs/research/`、`docs/proposals/{implemented,rejected,archived}/`）；一次性审计证据放隔离临时目录，不提交进正式文档。
 
 ## User-Supplied Rules
 

@@ -8,14 +8,14 @@ maintenance: Maintain only when a long-lived agent work boundary, command, or ga
 
 ## Canonical References
 
-- [DESIGN](docs/DESIGN.md) is the authority for target behavior and detailed architecture contracts; read sub-designs as the task requires — the document index lives in DESIGN.md.
+- [DESIGN](docs/DESIGN.md) is the authority for present-state behavior and detailed architecture contracts; read sub-designs as the task requires — the document index lives in DESIGN.md.
 - Docs rules: [docs/AGENTS.md](docs/AGENTS.md).
 - For every changed package or subdirectory, also follow its nearest `AGENTS.md`; local rules refine this project rulebook and never replace the parent Testing/TDD, safety, logging, or review requirements.
 - This file keeps the stable rules an agent must follow while implementing and verifying; detailed data models, flows, and APIs stay in their owning DESIGN, but a rule is not dropped here merely because a DESIGN also describes it.
 
 ## Architecture and Directories
 
-Ellamaka combines Runtime, a Server composition host, the private WopalSpace application service, and the official App BFF. The Server may mount Public Platform API and App-private BFF on one host; lower-level Runtime does not depend on either WopalSpace or the App BFF. Browser/Desktop use the public SDK for platform capabilities and an app-private generated client for official App projections, while Wopal CLI owns Product management. The target boundaries are in DESIGN; this filesystem map lists only paths that currently exist.
+Ellamaka combines Runtime, a Server composition host, the private WopalSpace application service, and the official App BFF. The Server may mount Public Platform API and App-private BFF on one host; lower-level Runtime does not depend on either WopalSpace or the App BFF. Browser/Desktop use the public SDK for platform capabilities and an app-private generated client for official App projections, while Wopal CLI owns Product management. The architectural boundaries are in DESIGN; this filesystem map lists only paths that currently exist.
 
 | Path                                                                                                                         | Module responsibility                                                                                                                                                                                | Local rules                           |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
@@ -29,7 +29,9 @@ Ellamaka combines Runtime, a Server composition host, the private WopalSpace app
 | packages/sdk/js/                                                                                                             | Public Runtime/WopalSpace contracts and generated client                                                                                                                                             | —                                     |
 | packages/ellamaka-app/                                                                                                       | Shared Browser/Desktop Onboarding and Workbench UI plus ownership of the Official App BFF contract/client                                                                                            | ./packages/ellamaka-app/AGENTS.md     |
 | packages/ellamaka-desktop/                                                                                                   | Electron shell and Server sidecar lifecycle                                                                                                                                                          | ./packages/ellamaka-desktop/AGENTS.md |
+| packages/ellamaka-brand/                                                                                                     | Brand constants, WopalSpace marker detection, and Wopal installation path guard                                                                                                                      | ./packages/ellamaka-brand/AGENTS.md   |
 | packages/ellamaka-release/                                                                                                   | CLI/Desktop product builds, identity, and release                                                                                                                                                    | ./packages/ellamaka-release/AGENTS.md |
+| packages/effect-drizzle-sqlite/                                                                                              | Vendored generic Drizzle + Effect + SQLite adapter                                                                                                                                                   | ./packages/effect-drizzle-sqlite/AGENTS.md |
 | packages/wopalspace/                                                                                                         | Private WopalSpace application service: Setup, Ontology, and base Space business, exposed only through the Public Platform SDK                                                                       | ./packages/wopalspace/AGENTS.md       |
 | packages/plugin/                                                                                                             | Public plugin contract (`@wopal/ellamaka-plugin`)                                                                                                                                                    | ./packages/plugin/AGENTS.md           |
 | scripts/                                                                                                                     | User-facing convenience scripts only: build, dev, release. Every script must be registered in `scripts/README.md`. CI gates, test harnesses, and other tooling belong to the package that owns them. | —                                     |
@@ -72,8 +74,9 @@ Run package-local tests from their owning package. Repository-root test commands
 | Integration tests   | `bun run test:integration`                                                                       | any failure                                      |
 | End-to-end tests    | `bun run test:e2e`                                                                               | any failure                                      |
 | Test isolation      | `bun run check:test-isolation`                                                                   | new violation                                    |
-| Build / package     | `./scripts/build.sh cli`, `./scripts/build.sh desktop`                                           | build or packaging failure                       |
-| Agent rules         | `python3 ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base origin/main` | an `AGENTS.md` in the diff fails the check       |
+| Build / package        | `./scripts/build.sh cli`, `./scripts/build.sh desktop`                                                                           | build or packaging failure                       |
+| Doc sync / consistency | `python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main` | DESIGN drifts from verified behavior or links break |
+| Agent rules            | `python3 ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base origin/main`                                 | an `AGENTS.md` in the diff fails the check       |
 
 Widen verification to the risk boundary instead of running the whole suite after every edit. Every change still needs the layer that can prove it; only the scope changes, and the full local replica runs once before delivery:
 
@@ -171,7 +174,7 @@ GUI, onboarding, and desktop-shell behavior verification entries. An agent can c
 
 Use the assembled `df-implement-review` skill for code-change review and `df-proposal-review` for Plan/proposal review. Report only defects introduced by the current diff with a concrete trigger, affected behavior, and evidence; omit pre-existing problems, style preferences, and checks already mechanically guaranteed by CI.
 
-Subdirectory `AGENTS.md` files inherit this review process and add only their local checkpoints. In particular, verify that changes preserve Ellamaka ownership boundaries, generated contract/client consistency, the canonical Testing/TDD inheritance chain, the owning package's test runner/layer rules, and any real host or packaged-artifact validation required by the changed boundary.
+Subdirectory `AGENTS.md` files inherit this review process and add only their local checkpoints. In particular, verify that changes preserve Ellamaka ownership boundaries, generated contract/client consistency, code ↔ tests ↔ owning `docs/DESIGN-<module>.md` synchronization on observable contract changes, the canonical Testing/TDD inheritance chain, the owning package's test runner/layer rules, and any real host or packaged-artifact validation required by the changed boundary.
 
 ## User-Supplied Rules
 

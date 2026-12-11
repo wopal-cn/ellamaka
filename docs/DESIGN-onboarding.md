@@ -1,284 +1,119 @@
 # Onboarding & Setup
 
 > **Status**: Active
-> **Updated**: 2026-11-25
+> **Updated**: 2026-12-10
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
-> **Sibling DESIGNs**:
->
-> - `./DESIGN-wopalspace.md` — Setup、Ontology、Space 业务边界
-> - `./DESIGN-ellamaka-sdk.md` — 统一公开 SDK 与 Server API
-> - `./DESIGN-desktop.md` — Desktop sidecar 与 Renderer 生命周期
-> - `./DESIGN-dsh-base.md` — DSH Preparation / Activation 与 Home 安全协议
+> **Scope**: First-run initialization gate, `@wopal/ellamaka-app` `/onboarding` wizard, `@wopal/wopalspace/setup` host service, Home binding, and pre-Workbench Core Preparation
 
 ## Overview and Scope
 
-Onboarding 是 WopalSpace Setup 唯一面向用户的形态：用户第一次配置产品时，所有交互都在 Web 界面完成，没有终端向导，也没有第二套 Setup 状态机。
+Ellamaka ships unified first-run initialization inside `@wopal/ellamaka-app` (`/onboarding`), backed by `@wopal/wopalspace/setup` mounted on the single Ellamaka Server (`@opencode/SetupHost`). Server-hosted entrypoints (`ellamaka serve`, `ellamaka web`, and Electron Desktop sidecar) share this server-side setup fact evaluation and recovery file (`$WOPAL_HOME/.setup/ellamaka.json`); native CLI commands (`ellamaka` TUI and `ellamaka run`) do not read Setup state (`packages/opencode/src/index.ts` `SERVER_COMMANDS = {"serve", "web"}`) — TUI falls back to preparing the Tools profile directly while `ellamaka run` stays permanently DSH-disabled.
 
-最需要注意的是边界：`wopal setup` 命令还在，但它只是启动器——启动或复用 `ellamaka serve`、把 host/port/password 交给该进程，然后打开 `/onboarding`；真正的初始化逻辑全部归 private WopalSpace 的 Setup 业务。
-
-本文讲前端归属、应用启动门（Application Startup Gate）、Setup 归属与产品边界。
-不存在 Terminal Setup 向导，也不存在 CLI 侧第二套 Setup planner/state machine。
-
-`wopal setup` 命令仍保留，但它只是 Onboarding 启动器：启动或复用 `ellamaka serve`，把用户指定的 host、port、password 等 Server 启动参数交给该进程，然后打开 `/onboarding`。真正的初始化交互全部在 Web UI 完成。
+This document specifies present-state frontend ownership, startup gating, Home resolution and lock semantics, setup execution flow, Core Preparation timing relative to Space initialization, and authentication/failure boundaries. Server transport details live in [DESIGN-ellamaka-sdk.md](./DESIGN-ellamaka-sdk.md), domain implementation in [DESIGN-wopalspace.md](./DESIGN-wopalspace.md), and Desktop sidecar coordination in [DESIGN-desktop.md](./DESIGN-desktop.md).
 
 ## Frontend Ownership
 
-Onboarding 与 Workbench 都属于同一个前端 package：
+GUI Onboarding and Setup live in `@wopal/ellamaka-app` (`packages/ellamaka-app/src/pages/onboarding/`), built over the shared UI primitives (`@wopal/ui`) and rendered inside the same Solid router (`AppInterface`) as Workbench (`/workbench`) and single-directory session views.
 
-```text
-@wopal/ellamaka-app
-  ├─ /onboarding   配置阶段
-  └─ /workbench    运行阶段
-```
-
-它们不是两个独立前端产品。应用根据 Setup state 和当前机器事实决定进入哪个页面；完成 Onboarding 后通过同一 SPA router 进入 Workbench。
-
-Setup 的状态机、single-flight、progress 与 cancel 能力全部由 private `@wopal/wopalspace/setup` 拥有；HTTP/SSE contract 进入统一 Ellamaka Server API；GUI 只使用 generated `@wopal/ellamaka-sdk` client（仓库内无独立 `@wopal/ellamaka-onboarding` 后端包）。
+- **Single frontend implementation**: Browser (`ellamaka serve` / `web`) and Electron Desktop render the identical `/onboarding` route from one codebase rather than maintaining separate Desktop-only wizard views.
+- **Bootstrap isolation**: Route policy (`packages/ellamaka-app/src/context/bootstrap-policy.ts`) classifies `/onboarding` as a bare pre-Home surface so global config (`shouldBootstrapGlobalConfig`) and directory-scoped instance queries (`shouldBootstrapInstance`) do not run before Setup completes Home initialization.
 
 ## Application Startup Gate
 
-Serve/Browser 与 Desktop 共用 `ellamaka-app` 的启动阶段判断。Server 可连接并完成认证后，应用通过 Setup inspect 读取当前 Host 的 Home 锁定状态和 Setup completion。读取期间只显示中性的启动界面，不挂载 Onboarding、Workbench 或其阶段专属 Provider，也不启动 Workbench 的 global config bootstrap。判断结果绑定当前 Server 身份，切换连接后重新读取并丢弃旧连接的迟到结果。
+At renderer startup, `StartupGate` (`packages/ellamaka-app/src/startup-gate.tsx`) queries `sdk.client.wopalSpace.setup.inspect()` (receiving `{ locked, completed }` facts derived from server-side setup state and Home lock):
 
-Home 未锁定或 Setup 未完成时直接进入 Onboarding；Setup 已完成时默认进入 Workbench。直接访问 `/workbench` 也遵循这一判断。用户显式进入 `/onboarding` 时允许重新执行当前 Host 的可见 Runtime Preparation，即使 Setup 已完成。Setup facts 不可读取时显示可重试的启动诊断，不推断为已完成或进入 Workbench。
-
-Server 的 Setup 完成事实与 Runtime readiness 分开。Setup 未完成时，Onboarding 在 Space 步骤之后显式触发 host preparation；完成 Setup 后，当前 Host 的同一激活所有者按请求的 profile 激活 DSH，无需重启。Setup 完成的冷启动由 Host 检查、准备并激活。Workbench DSH entry 等后端入口也须检查当前 Host 的 Setup 生命周期，不能通过直接请求提前激活。
-
-Preparation 只发布资源准备事实；Web 与 Tools 的 ready/degraded 由各自激活结果发布。幂等 preparation 保留已经激活的状态。浏览器与 Desktop 共享同一阶段判断，Desktop Main 只拥有窗口和 sidecar 生命周期。
+- **Blocked entry**: When `!locked || !completed`, routes outside `/onboarding` redirect to `/onboarding`, blocking access to `/workbench` and session views until initialization finishes.
+- **Completed entry**: When `locked && completed`, accessing `/startup` redirects to `/workbench`; leaving `/onboarding` triggers a fresh `inspect()` re-evaluation before unlocking main UI children.
+- **Standalone inspection fallback**: Failures while reading setup state display an explicit retry UI rather than silently bypassing Setup or falling back to an unlocked default Home.
 
 ## Setup Ownership
 
-private `@wopal/wopalspace/setup` 拥有：
-
-- `$WOPAL_HOME/.setup/ellamaka.json`；
-- 当前 Setup facts；
-- planner；
-- action execution；
-- operation single-flight；
-- progress / cancel；
-- completion 判断。
-
-Setup 只描述 WopalSpace application 初始化。Ellamaka CorePreparation 是 Runtime 自己的运行前置，不由 Onboarding planner 驱动，也不写入 Setup completion。
+`@wopal/wopalspace/setup` (`packages/wopalspace/src/setup/service.ts`) is the sole owner of installation facts, plan validation, single-flight action execution, credential writes, and recovery state persistence (`$WOPAL_HOME/.setup`). `@opencode/SetupHost` (`packages/opencode/src/wopal/setup-host.ts`) adapts Server-injected `OntologyService`, `SpaceService`, and `WopalHomeBinding` into `createSetupService` so Onboarding reuses the exact same Ontology and Space registries as Workbench and CLI.
 
 ## Product Boundary
 
-Onboarding 不安装或更新产品。
+Setup prepares shared product foundations (`WOPAL_HOME`, credentials, `wopal-space-ontology`, initial Space instance, and optional AI provider auth), while engine/runtime closure readiness stays decoupled:
 
-以下能力继续留在 Wopal CLI Product：
-
-- Wopal CLI install/update/repair；
-- external Ellamaka CLI install/update/repair；
-- Desktop stable/beta install/update/repair；
-- 产品 inventory 与 release resolution。
-
-能够进入 Onboarding，意味着当前承载它的 `ellamaka serve` 或 Desktop sidecar 已经存在。其他产品缺失时，Onboarding 可以展示事实和引导，但不能自行承担产品安装事务。
-
-## `wopal setup` Launcher
-
-`wopal setup` 只承担 Server/浏览器 launcher 职责：它不直接读取或解释 `$WOPAL_HOME/.setup/ellamaka.json`，不做 Terminal prompts，不扫描已安装产品，也不提前准备其他产品的 Core Runtime。
-
-目标调用链只有：
-
-```text
-wopal setup [host/port/password options]
-  -> start or reuse ellamaka serve with those host settings
-  -> open /onboarding
-  -> user completes Setup in ellamaka-app, including Core Runtime preparation after Space
-```
-
-如果可用的 `ellamaka serve` 产品不存在，`wopal setup` 返回清楚的产品缺失诊断并指向 Wopal CLI Product 安装能力；它自己不把“启动 Onboarding”扩展成产品安装流程。
-
-复用 Server 前核验管理身份、可连接的 endpoint、认证和用户显式指定的启动参数。参数不匹配时报告冲突，不静默忽略、不修改或终止已有 Server。无图形环境时输出可访问的 `/onboarding` URL；监听地址与浏览器地址分开，wildcard host 不能直接作为本机浏览器地址。
-
-`wopal setup` 传递的 host/port/password 只配置它启动的 Server。浏览器通过现有 Server credential 连接，launcher 打开的 URL 不携带真实密码或其可逆编码；当前认证行为遵循现有 Server auth 基线。
+- **Persisted setup vs. live facts**: `$WOPAL_HOME/.setup` stores only `version: 1`, `currentStep`, `steps`, `errors`, `completed`, `startedAt`, and `updatedAt`. Credentials never enter `.setup`; live machine facts (Home lock, files on disk, GitHub auth, Ontology/Space status, provider auth) always govern which goal still requires execution.
+- **Runtime gate non-persistence**: DSH Core Preparation readiness (`runtime-preparation`) is evaluated at runtime during navigation and never persisted into `.setup`.
+- **Single in-flight lock**: Only one `setup.execute` action runs per host process; concurrent execute requests fail with `SETUP_OPERATION_BUSY`.
 
 ## Home Selection and Lifecycle
 
-`WOPAL_HOME` 是 Home 的唯一持久化真相源。Onboarding 不维护另一份 Home registry、绑定文件或产品私有路径配置。
+`SetupHomeBinding` (`packages/wopalspace/src/setup/home-binding.ts`) resolves `WOPAL_HOME` and determines whether it is locked:
 
-正常使用模式下，Ellamaka Host 启动时读取当前用户的 `WOPAL_HOME`。Desktop 从 Finder/Dock 冷启动而没有继承 shell rc 时，宿主读取用户 login shell 环境补齐该值。若 `WOPAL_HOME` 已存在，Host 从启动起锁定该 Home；Onboarding 第一页显示路径但不允许改选。若变量不存在，Host 进入 Home 尚未确认的 bootstrap 状态：第一步允许用户输入或选择路径，确认成功后把该值持久化到当前用户的 shell/user environment，同时立即作为本次 Host 的 effective Home。持久化失败时 Home 保持未确认，后续 Setup 不开始。
-
-开发测试模式由 `WOPAL_DEV=1` 明确标识。`scripts/dev.sh` 的 `serve`、`desktop`、`tui` 入口都设置该标识。此模式下，若已有显式 `WOPAL_HOME` 且该 Home 已完成 Onboarding（`completed === true`），Host 启动时直接锁定该 Home 并按正常流程进入 Workbench；若 `WOPAL_HOME` 缺失或对应 Home 尚未完成 Onboarding（例如指向新目录或手动重置了 `.setup/ellamaka.json` 状态），则仍将其作为第一步的可编辑候选路径，用户选定/确认只更新当前开发进程树的 effective `WOPAL_HOME`，不修改用户 shell profile 或 user environment。
-
-`scripts/dev.sh` 的 Web 开发入口按后端实际启动状态输出 `/workbench` 或 `/onboarding` 入口；在 Home 未锁定前只执行健康检查并进入 Onboarding。Global Config bootstrap 从 Home 锁定后开始，由 Workbench 与 Runtime 按需读取该 Home 的配置。
-
-Home 一旦确认，在当前 Ellamaka Host 生命周期内不可切换。Foundation、GitHub、Ontology、Space、Core Preparation、Workbench 以及 Host 启动的子进程都消费同一个锁定值；页面刷新、重复 inspect、shell 环境变化或后续请求都不能重新解析 Home。需要改变正常使用模式的 Home 时，用户先修改持久 `WOPAL_HOME`，再重启 Host。
-
-Home 尚未确认时只允许读取 bootstrap facts 和执行 Home 选择；不得创建 Home、Runtime 私有目录、Setup state、Ontology、Space 或 DSH 资源。Home 确认后才进入普通 Setup planner/action 流程。
-
-Setup 恢复状态与 Runtime 私有状态分离。`$WOPAL_HOME/.setup/ellamaka.json` 只承载 Onboarding 恢复位置和 completion；`$WOPAL_HOME/ellamaka/**` 只属于 Ellamaka Runtime。Ontology 安装与随后 Home seed 完成之前，Setup 可以写 `.setup/ellamaka.json` 和 Ontology 自己的目录，但不得创建正式 `ellamaka/` Runtime 树。Ontology/Home seed 提交完成后，后续 Space instance preparation 与 Core Preparation 才可以按各自职责创建 Runtime 私有目录。
+- **Pre-lock selection**: When `WOPAL_HOME` is not yet locked at startup (`isWopalHomeLockedAtStartup`), `setup.home.select` (`packages/opencode/src/wopal/setup-host.ts`) validates that the path is absolute (`SETUP_HOME_INVALID`), persists the user shell managed block (`# >>> wopal home >>>`, skipped when `WOPAL_DEV=1`), and applies `wopal.rebindHome(path)` + `process.env.DSH_HOME` (directory writability is verified subsequently as a `foundation` fact, not during `select`). If persistence fails (`SETUP_HOME_PERSIST_FAILED`), Home stays unlocked and Setup does not start.
+- **Locked root & host-lifetime immutability**: Once confirmed (either at startup or via `setup.home.select`), Home is immutable for the lifetime of that Ellamaka Host (`SETUP_HOME_LOCKED` on re-select). Foundation, GitHub, Ontology, Space, Core Preparation, Workbench, and child processes consume the same locked value; page reloads, re-inspects, or shell env changes never re-resolve Home (changing Home requires updating persistent `WOPAL_HOME` and restarting the Host).
+- **Core foundations**: `fileFoundation` creates `WOPAL_HOME` if absent and checks writability; `fileHomeSeed` reads `<ontologyPath>/config/settings.jsonc` (`ellamaka` block), fills missing keys under `$WOPAL_HOME/config/settings.jsonc` non-destructively, and ensures the four empty capability roots `agents/`, `skills/`, `rules/`, and `commands/` exist.
 
 ## Initialization Flow
 
-Web Onboarding 的 application flow：
+`ONBOARDING_STEPS` (`packages/ellamaka-app/src/pages/onboarding/step-controller.ts`) organizes onboarding into four UI phases and seven sequential steps:
 
-```text
-inspect current facts
-  -> confirm/lock WOPAL_HOME when required
-  -> ensure WOPAL_HOME foundation
-  -> ensure GitHub identity (fork 模式必需)
-  -> ensure/reuse Ontology
-  -> seed Home base config
-       -> config/settings.jsonc 的 ellamaka 块
-  -> create Home capability roots (stub)
-  -> create/reconcile Space
-       -> .wopal materialized
-       -> prepare that Space instance plugin dependencies
-  -> prepare Core Runtime (host: closure / Home / profiles)
-  -> optional credential/provider bootstrap
-  -> re-inspect completion
-  -> complete
-```
+| Phase | Step ID | Setup Goal / Action | Notes |
+| --- | --- | --- | --- |
+| 1. Working Root | `system-check` | `foundation` | Confirm / bind `WOPAL_HOME` |
+| 2. Prerequisites | `github-auth` | `github` | Optional / skippable (`clone` mode skips; `fork` checks `gh` auth / token) |
+| 2. Prerequisites | `ontology-setup` | `ontology` | Install `wopal-space-ontology` (`fork` or `clone`) & seed Home settings/roots |
+| 3. Space & Runtime | `create-space` | `space` | Create initial Space (`isOptionalStep` becomes skippable when verified spaces exist) |
+| 3. Space & Runtime | `runtime-preparation` | `prepareRuntime()` | Triggers `POST /global/runtime/prepare` (gated before `ai-provider`/`done`) |
+| 3. Space & Runtime | `ai-provider` | `provider` | Optional API key / provider auth step |
+| 4. Launch | `done` | `setup.complete` | Revalidates plan fingerprint, marks `completed: true`, opens `/workbench` |
 
-顺序表达依赖，不要求所有 action 串行执行。
-
-### GitHub 身份与 Ontology 来源
-
-Ontology 有两种来源，选哪种由 GitHub 身份决定：
-
-- **fork（默认）**：origin 指向用户自己的 GitHub fork，upstream 指向 `wopal-cn`。用户的改动既能在本地运行，也能提回上游。
-- **clone**：直接克隆 upstream，个人使用，不与自己的 GitHub 账号建立关系。
-
-GitHub 身份探查排在 Ontology 之前，因为 fork 必须先有身份才能建。探查已经得到可用身份时，Onboarding 直接进入 Ontology 安装界面，不要求用户再次执行 GitHub 配置动作。
-
-Setup 可以从以下来源探查 GitHub 身份事实：
-
-1. 本机 `gh` 已登录，`gh api user` 能返回 login；探查这份持久登录态时忽略当前进程的 `GITHUB_TOKEN` / `GH_TOKEN`，避免环境变量遮蔽真实的 `gh` 登录状态；
-2. 承载 Ellamaka Server/sidecar 的 shell 环境已经提供 `GITHUB_TOKEN` 或 `GH_TOKEN`，并且该 token 经 GitHub `/user` 验证后能返回 login；这类继承凭证只读使用，不复制进 `$WOPAL_HOME`；
-3. `$WOPAL_HOME/.env` 已有 token，经 GitHub 验证通过后可作为兼容凭证来源。
-
-探查按本机 `gh` 持久登录、shell 环境 token、Home token 的顺序进行；某个 token 存在但验证失败时继续检查下一来源，不能让失效的高优先级 token 遮蔽后续仍有效的身份。
-
-Onboarding 的 Fork 用户路径以本机 `gh` 登录为准。`gh api user` 尚不可用时，界面引导用户安装/使用 GitHub CLI，运行 `gh auth login`，随后由用户触发重新探查；继承的 shell/Home token 可以作为服务端兼容凭证事实，但不会代替 GUI 的本机 gh 登录要求。用户若明确放弃 fork，则选择 clone 并继续，不要求 GitHub 登录。
-
-`$WOPAL_HOME/.env` 里存在一行 token 不算完成；该 token 若已失效，身份仍视为不可用。
-
-Ontology 模式的默认值和可选范围由身份决定：
-
-| 本机 gh 登录 | 默认  | 可选        |
-| ------------ | ----- | ----------- |
-| 可用         | fork  | fork、clone |
-| 不可用       | clone | 只有 clone  |
-
-未认证时界面不提供 fork 选项，避免把用户引到一个必然失败的路径。
-
-fork 过程中缺少权限、组织策略限制、同名仓库冲突或建 fork 失败时，失败归 Ontology 步骤所有。失败后 Onboarding 重新探查 GitHub 身份：身份仍可用时留在 Ontology 安装界面供用户重试 fork 或主动选择 clone；身份已经不可用时才回到 GitHub 登录引导。系统不静默降级成 clone，也不留下半个 fork。
-
-`completed` 的 application 最低含义是：Home foundation 合法、Home 配置含可用的 `ellamaka` 块、存在可读取 Ontology、存在可验证 assembly snapshot/worktree 的 Space，以及用户本次明确要求的初始化输入已经处理。
-
-产品 Runtime readiness 不写入 `completed`，产品安装状态也不是永久 completion gate。
-
-### Home 基础配置与能力根目录
-
-`foundation` 只准备 `$WOPAL_HOME` 根目录：确保它存在、可写。它不创建能力目录，不预建 `ellamaka/**`，不写任何初始配置。Setup 自己的恢复状态写在 `.setup/ellamaka.json`；Runtime 私有树只能在 Ontology/Home seed 完成后的 preparation 阶段按需创建。
-
-本体安装完成后，才写入 Home 的基础配置，位置在本体之后、Space 之前。
-
-`config/settings.jsonc` 的 `ellamaka` 块来自本体的 `config/settings.jsonc`。这个块是产品正常启动的前提：缺失时 Runtime 无法正常工作，所以它是本阶段的必要产物，不是可选项。
-
-合并语义：Home 尚无该块时整块写入；已有该块时只补缺失 key，`permission` 整块保留、不深合并，用户已有的其他顶层 key 保持不变。已有用户内容一律保留，重复进入只补缺、不覆盖。
-
-Home 能力装配是独立的一份设计，采用 `base.yml` 装配单，覆盖 Home 目录下多个 Space 共享的能力。这份设计尚未定稿，也不在本阶段实现。本阶段只保留该步骤的 stub：创建 `agents`、`skills`、`rules`、`commands` 四个空目录，供用户自行放置能力，不做任何能力物化。
+- **GitHub identity probe & credential hygiene (`packages/wopalspace/src/setup/github.ts`, `github-credentials.ts`)**: Probes strictly in order (1) local `gh api user` with `GITHUB_TOKEN`/`GH_TOKEN` stripped so stale shell tokens cannot mask real `gh` login, (2) inherited process `GITHUB_TOKEN`/`GH_TOKEN` (read-only, never copied into `$WOPAL_HOME`), and (3) `$WOPAL_HOME/.env` token. Verification failure falls through to the next source; an unverified token line in `.env` does not count as configured.
+- **Fork vs. clone & fork failure recovery (`ontology-options.ts`, `setup-flow.ts`)**: `fork` (origin = user fork, upstream = `wopal-cn`) is offered and defaulted only when local `gh` login is available; otherwise only `clone` is selectable. Fork failures (permissions, org policy, naming conflict, creation failure) belong to the Ontology step, re-derive visible steps from live facts (stale fork failures must never masquerade as auth failures), and never silently downgrade to `clone`; `github` enters the plan only on the `fork` path.
+- **Minimum `completed` definition & plan freshness**: `setup.complete` writes `completed: true` only when Home foundation is valid/writable, `$WOPAL_HOME/config/settings.jsonc` contains a usable `ellamaka` block, Ontology is readable, a verified assembly/worktree Space exists, and requested setup inputs have been handled (`SETUP_INCOMPLETE` otherwise). Runtime readiness and product installation never enter `completed`. Plan creation (`setup.plan`) generates a `fingerprint` from live facts, and both `setup.execute` and `setup.complete` reject stale plans (`SETUP_PLAN_STALE`).
 
 ## Core Preparation Timing
 
-Core Preparation 只有一份实现，属于 `@wopal/ellamaka-core`。它按 target 分为两类：
+Onboarding explicitly sequences host runtime preparation after initial Space creation:
 
-| target     | 内容                                                   | 频率            | 依赖                                        | 调用点                                 |
-| ---------- | ------------------------------------------------------ | --------------- | ------------------------------------------- | -------------------------------------- |
-| `instance` | 该 Space 的插件依赖                                    | 每个 Space 一次 | 该 Space 的 `.wopal`                        | `space.init` 内部，`.wopal` 物化完成后 |
-| `host`     | `dsh.closure`（依赖闭包）/ `dsh.home` / `dsh.profiles` | 每个 build 一次 | `WOPAL_HOME` 目录；后续版本可能需要本体资源 |
-
-`prepare` 是幂等的：目标已 READY 时直接返回，不重复下载或改写。因此 host preparation 只在第一个 Space 创建后真正执行一次，后续创建 Space 复用同一份结果。
-
-### host preparation 放在 Space 之后
-
-host preparation 排在 Space 之后，理由有两条。
-
-当前实现依赖 `WOPAL_HOME` 目录；后续准备过程可能需要本体资源。把调用点放在 Ontology 与 Space 都已就绪之后，可以为这类需求提供完整输入。
-
-排得越靠后，出错时需要回滚的状态越少。初始化走到这一步时，foundation、Ontology 与 Space 都已完成并各自提交；host preparation 失败只影响运行时这一项，不会让前序成果作废。
-
-因此 Onboarding 把它作为 Space 之后的一个独立步骤执行，并在此展示 `CorePreparationEvent` 的 `step` / `phase` / 已耗时；存在真实度量时才报告 current/total。
-
-### 调用时机由入口是否具备 Setup presentation 决定
-
-具备 Setup presentation 指该入口能把用户引导到 Web Onboarding。这条边界决定重活能否推迟到用户可见处执行。
-
-| 入口                             | Setup 未完成                                                 | Setup 已完成                                      |
-| -------------------------------- | ------------------------------------------------------------ | ------------------------------------------------- |
-| `wopal setup` / `ellamaka serve` | 不挂载 DSH；host preparation 在 Onboarding 的 Space 之后执行 | 启动时检查，需要时准备，然后挂载                  |
-| Desktop                          | 同 `serve`：sidecar 提供 HTTP 与 Onboarding，不预挂 DSH      | sidecar 检查 embedded build，需要时准备，然后挂载 |
-| TUI                              | 无 Setup presentation，启动时兜底准备 Tools profile          | 同左                                              |
-| `ellamaka run`                   | 固定 DSH-disabled，不做 Preparation                          | 同左                                              |
-| `run --attach`                   | 不创建本机 listener/instance，不执行 Preparation             | 同左                                              |
-
-### 兜底规则
-
-任何正式使用 DSH 能力的位置，都必须在用前检查该能力是否 READY；未 READY 则调用同一个 `prepare`。兜底不是第二套逻辑，只是同一函数的晚调用：
-
-| 兜底点                  | 检查对象                                                                    |
-| ----------------------- | --------------------------------------------------------------------------- |
-| 挂载 DSH Web / Tools 前 | 对应 profile 是否 prepared；否则不发布该能力并暴露 `PREPARING` / `DEGRADED` |
-| TUI 启动                | Tools profile；TUI 不消费 Web profile                                       |
-| Space Runtime 首次加载  | `inspect(instance)`，未 READY 则 fallback prepare                           |
-
-### 与 Setup 状态的边界
-
-Setup planner 不生成 Core Preparation 的 action，`$WOPAL_HOME/.setup/ellamaka.json` 也不记录 Core readiness。Runtime readiness 是每次从当前 Runtime 实时读取的事实。Onboarding 只负责在对应步骤内触发并呈现它。
-
-重新进入 Onboarding 时，即使 application Setup state 已经 `completed=true`，也不能据此跳过本次 Host 的 Runtime Preparation。只要当前 Onboarding 生命周期尚未确认 Runtime READY，就必须经过同一可见 preparation 步骤；它是幂等调用，已 READY 时立即复用结果。这样 Setup completion 永远不能被误当成当前进程的 Core/DSH readiness。
-
-DSH Home 的 closureVersion check、切换前备份和旧版本拒绝规则由 Runtime 拥有；Onboarding 不复制这些规则，也不检查或准备其他产品。
+1. **Space precedes runtime preparation**: Creating the first Space completes before `runtime-preparation` runs, keeping `create-space` unblocked even if closure downloads take time or fail cleanly to `degraded`.
+2. **Foreground visibility during Onboarding**: `OnboardingRoot` calls `sdk.global.runtime.prepare()` interactively on `runtime-preparation`, streaming/displaying progress rather than hiding first-run DSH closure preparation behind Workbench startup.
+3. **Fallback & idempotency**: `POST /global/runtime/prepare` is idempotent on `@wopal/ellamaka-core` — already-`READY` closures return immediately, and non-Onboarding headless/direct launches invoke the same single-flight controller on startup (see [DESIGN-dsh-base.md](./DESIGN-dsh-base.md#core-readiness-and-preparation)).
+4. **Independent completion state**: Setup completion (`completed: true` in `.setup`) unlocks Workbench even if DSH reports `degraded` or `disabled`, ensuring native Ellamaka functionality remains usable.
 
 ## Space Instance Preparation
 
-Space plugin dependency 只在 `.wopal` 已经物化之后才有明确输入。
+During the `space` goal, `@opencode/SetupHost` delegates `space.init({ name, root, type })` to the shared `SpaceService`, creating the Space directory, `.wopal` ontology sparse worktree, initial `.wopal` settings baseline, and Space registry entry before marking the Space verified.
 
-```text
-space.init
-  -> materialize .wopal
-  -> CorePreparation.prepare(instance(spaceRoot))
-       -> path-plugin dependencies
-       -> instance preflight
-```
+## Interfaces and Contracts
 
-如果 preparation 失败，Space 保持已物化状态，不回滚删除。Runtime 第一次真正加载 Space 时再次 `inspect(instance)`，必要时 fallback prepare。
+All setup endpoints are served under `@wopal/ellamaka-sdk` `wopalSpace.setup.*` routes mounted on the Ellamaka Server and consume `SetupClient` in `@wopal/ellamaka-app`:
 
-## API
+| Operation | Mechanism | Contract |
+| --- | --- | --- |
+| `setup.inspect` | Sync query | Returns live `SetupFacts`, satisfied `goals`, `state`, and `fingerprint` |
+| `setup.home.select` | Sync mutation | Validates & binds `WOPAL_HOME` when not yet startup-locked |
+| `setup.plan` | Sync mutation | Computes ordered `actions` & `fingerprint` for requested `SetupGoal[]` |
+| `setup.execute` | Async run + SSE | Starts one goal action (`foundation`/`github`/`ontology`/`space`/`provider`); rejects concurrent runs with `SETUP_OPERATION_BUSY` |
+| `setup.progress` / `.events` | Poll + SSE replay | Streams progress events (`sequence`, `phase`, redacted `message`) and terminal snapshot |
+| `setup.cancel` | Sync signal | Signals `AbortController` on active setup run |
+| `setup.complete` | Sync mutation | Verifies plan goals satisfied, writes `.setup` `completed: true` |
+| `global.runtime.prepare` | Sync / single-flight | Prepares host DSH runtime closure (`ready`, `degraded`, or `disabled`) |
 
-Onboarding 只通过运行中的 Ellamaka Server API 工作：
+## Data and State Model
 
-```text
-ellamaka-app /onboarding
-  -> @wopal/ellamaka-sdk/http
-  -> Ellamaka Server
-  -> private @wopal/wopalspace/setup
-```
+| Artifact / State | Owner | Persistence & Contents |
+| --- | --- | --- |
+| `$WOPAL_HOME/.setup` | `@wopal/wopalspace/setup` | Recovery cursor (`version: 1`, `currentStep`, `steps`, `errors`, `completed`, timestamps) |
+| `$WOPAL_HOME/.env` | `fileCredentials` | `GITHUB_TOKEN` (atomic locked write, redacted in logs/events) |
+| `$WOPAL_HOME/ellamaka/data/auth.json` | `fileCredentials` | Provider API keys (`{ type: "api", key }`, cross-process locked atomic write) |
+| `$WOPAL_HOME/config/settings.jsonc` | `fileHomeSeed` + Settings | Seeded from `<ontologyPath>/config/settings.jsonc` `ellamaka` block on first install |
+| `$WOPAL_HOME/{agents,skills,rules,commands}` | `fileHomeSeed` | User-owned shared capability root directories |
 
-`@wopal/ellamaka-sdk/local` 仍可服务 Wopal CLI 的 Ontology/Space trusted-local operations，但**不提供另一种 Setup presentation**。
-
-## State and Progress
-
-`$WOPAL_HOME/.setup/ellamaka.json` 只记录 application Setup 流程；产品 Core readiness 每次从当前 Runtime/CorePreparation 实时读取。
-
-Setup progress 只表达 Onboarding application actions。Runtime 自己的 DSH/Core Preparation progress 可以作为独立健康事实展示，但 Setup 不复制 Core 的 run state，也不把 Core step 变成 Setup action。
-
-GUI 页面负责展示进度、收集输入和导航，不负责定义哪些底层 Core step 应该执行。
+In-memory `plans` and finished `runs` maps inside `createSetupService` retain at most `MAX_RETAINED = 64` entries for short-lived reconnects inside the active host process.
 
 ## Authentication
 
-Onboarding API 不维护独立认证实现。它与 Workbench、Runtime、WopalSpace API 共用 Ellamaka Server 认证。
+Onboarding shares the single Ellamaka Server authentication boundary (`Basic` / session cookie when Server auth is enabled) with Workbench and WopalSpace APIs, without introducing separate onboarding credentials or per-Space IAM. Secret tokens submitted for GitHub or AI providers are passed directly to `fileCredentials` under file locks, excluded from `.setup`, and scrubbed via `redactSecret` from all progress events, logs, and `PublicError` responses.
 
 ## Business Rules and Failure Boundaries
 
-1. Onboarding 是唯一 Setup 用户形态；不存在 Terminal Setup 向导。
-2. `wopal setup` 只是 `ellamaka serve + /onboarding` 的便利入口，不实现 Setup 业务。
-3. Onboarding 与 Workbench 是同一个 `@wopal/ellamaka-app` 的不同阶段页面。
-4. Onboarding backend 业务归 `@wopal/wopalspace/setup` 与统一 Server API，不形成独立 backend domain。
-5. Setup 不负责产品安装/update，也不枚举或预热其他产品；`ellamaka serve` 不可用时只给出明确缺失诊断。
-6. 哪个 Runtime 产品启动，就由哪个产品准备自己的 Core Runtime；Setup completion 与 Core readiness 严格分离，Setup facts 不可读时阻止进入 Workbench。
-7. Home 未确认锁定前禁止创建 `$WOPAL_HOME`、Runtime 私有目录或 Setup 状态；正常模式环境持久化失败保持未锁定并失败关闭。
-8. Space plugin dependencies 在 `.wopal` 物化后准备，不提前猜测；失败保留已物化 Space 并交由首次激活 fallback 补齐。
-9. DSH Home 版本检查与备份不属于 Setup，所有入口都必须遵守 Runtime 保护。
+1. `StartupGate` strictly blocks access to `/workbench` and directory session routes whenever `!locked || !completed`; inspection errors show an explicit retry view instead of bypassing Setup.
+2. Live filesystem, auth, Ontology, and Space facts always outrank persisted `.setup` step markers; manual cleanup or partial interruption resumes cleanly at `resolveSetupStep(facts)`.
+3. Every `setup.execute` / `setup.complete` verifies plan existence and fingerprint freshness, failing closed with `SETUP_PLAN_NOT_FOUND` or `SETUP_PLAN_STALE` on external drift.
+4. Credential writes (`setGithubToken`, `setProviderKey`) lock target files across processes and fail closed if existing `.env` or `auth.json` is corrupt or unreadable (`SETUP_HOME_CONFIG_FAILED`), never overwriting unparseable user files.
+5. `runtime-preparation` failure (`degraded`) reports diagnostics without blocking user completion of Setup or native Workbench access.

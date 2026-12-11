@@ -8,14 +8,14 @@ maintenance: 仅当长期有效的 Agent 工作边界、命令或门禁改变时
 
 ## Canonical References
 
-- [DESIGN](docs/DESIGN.md) 是目标态与详细架构契约的权威来源；子设计按任务需要阅读，完整索引由 DESIGN.md 维护。
+- [DESIGN](docs/DESIGN.md) 是现态行为与详细架构契约的权威来源；子设计按任务需要阅读，完整索引由 DESIGN.md 维护。
 - 文档规则：[docs/AGENTS.md](docs/AGENTS.md)。
 - 改动任何 package 或子目录时，都必须同时遵循距离该路径最近的 `AGENTS.md`；下级规范只细化本项目规则，不能替代父级 Testing/TDD、安全、日志或评审要求。
 - 本文件保留实施与验证时必须照做的稳定规则；详细数据模型、流程和接口以对应 DESIGN 为准，但本文件的规则不因 DESIGN 有描述而省略。
 
 ## Architecture and Directories
 
-Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和官方 App BFF 组成。Server 可在同一宿主挂载 Public Platform API 与 App-private BFF；底层 Runtime 不依赖 WopalSpace 或 App BFF。Browser/Desktop 的平台能力通过公开 SDK，官方 App 投影通过 app-private generated client；Wopal CLI 拥有 Product 管理。目标边界见 DESIGN；当前 filesystem map 只列已存在路径。
+Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和官方 App BFF 组成。Server 可在同一宿主挂载 Public Platform API 与 App-private BFF；底层 Runtime 不依赖 WopalSpace 或 App BFF。Browser/Desktop 的平台能力通过公开 SDK，官方 App 投影通过 app-private generated client；Wopal CLI 拥有 Product 管理。架构边界见 DESIGN；当前 filesystem map 只列已存在路径。
 
 | 路径                                                                                                                         | 模块职责                                                                                                                           | 本地规则                              |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
@@ -29,7 +29,9 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | packages/sdk/js/                                                                                                             | 公开 Runtime/WopalSpace contract 与生成 client                                                                                     | —                                     |
 | packages/ellamaka-app/                                                                                                       | Browser/Desktop 共用的 Onboarding/Workbench 界面，以及 Official App BFF contract/client 的 owner                                   | ./packages/ellamaka-app/AGENTS.md     |
 | packages/ellamaka-desktop/                                                                                                   | Electron 原生壳层与 Server sidecar 生命周期                                                                                        | ./packages/ellamaka-desktop/AGENTS.md |
+| packages/ellamaka-brand/                                                                                                     | 品牌常量、WopalSpace 标记检测与 Wopal 安装路径守卫                                                                                 | ./packages/ellamaka-brand/AGENTS.md   |
 | packages/ellamaka-release/                                                                                                   | CLI/Desktop 产品构建、identity 与发布                                                                                              | ./packages/ellamaka-release/AGENTS.md |
+| packages/effect-drizzle-sqlite/                                                                                              | 通用 Drizzle + Effect + SQLite 适配器                                                                                              | ./packages/effect-drizzle-sqlite/AGENTS.md |
 | packages/wopalspace/                                                                                                         | private WopalSpace 应用服务：Setup、Ontology 与基础 Space 业务，对外只经 Public Platform SDK 暴露                                  | ./packages/wopalspace/AGENTS.md       |
 | packages/plugin/                                                                                                             | 公开插件 contract（`@wopal/ellamaka-plugin`）                                                                                      | ./packages/plugin/AGENTS.md           |
 | scripts/                                                                                                                     | 只放面向用户的便利脚本：构建、开发、发布。每个脚本必须在 `scripts/README.md` 登记。CI 门禁、测试工具等代码归属于拥有它的 package。 | —                                     |
@@ -72,8 +74,9 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | 集成测试      | `bun run test:integration`                                                                       | 任一失败                            |
 | 端到端测试    | `bun run test:e2e`                                                                               | 任一失败                            |
 | 测试隔离      | `bun run check:test-isolation`                                                                   | 新增违规                            |
-| 构建与打包    | `./scripts/build.sh cli`、`./scripts/build.sh desktop`                                           | 构建或打包失败                      |
-| 守则一致性    | `python3 ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base origin/main` | diff 中任一 `AGENTS.md` 校验失败    |
+| 构建与打包    | `./scripts/build.sh cli`、`./scripts/build.sh desktop`                                                                               | 构建或打包失败                      |
+| 文档一致性    | `python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main` | DESIGN 与已验证行为漂移或链接失效   |
+| 守则一致性    | `python3 ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base origin/main`                                     | diff 中任一 `AGENTS.md` 校验失败    |
 
 验证范围按风险边界放大，不要每次改动都跑全量套件。每次变更仍必须跑能证明它的那一层，变的只是范围；完整本地副本在交付前跑一次：
 
@@ -163,7 +166,7 @@ GUI、Onboarding 与 Desktop 壳层行为的验证入口。Agent 可用 CDP 检�
 
 代码变更评审使用空间已装配的 `df-implement-review`；Plan / 提案评审使用 `df-proposal-review`。只报告当前 diff 引入、具有明确触发条件、受影响行为和证据的缺陷；不要把既有问题、风格偏好或已经由 CI 机械保证的事项当成评审缺陷。
 
-下级 `AGENTS.md` 继承本评审流程，只补充本地专项检查。至少核对：Ellamaka owner 边界没有被打破；generated contract/client 保持一致；canonical Testing/TDD 继承链仍然可见；使用的是所属 package 的正确测试 runner/层级；改动边界要求的真实宿主或制品验证没有被源码态检查替代。
+下级 `AGENTS.md` 继承本评审流程，只补充本地专项检查。至少核对：Ellamaka owner 边界没有被打破；generated contract/client 保持一致；可观察契约变更时代码 ↔ 测试 ↔ 所属 `docs/DESIGN-<module>.md` 保持同步；canonical Testing/TDD 继承链仍然可见；使用的是所属 package 的正确测试 runner/层级；改动边界要求的真实宿主或制品验证没有被源码态检查替代。
 
 ## User-Supplied Rules
 
