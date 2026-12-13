@@ -181,7 +181,10 @@ export function createRegistryProbe(
     Bun.spawnSync(command, { stdout: "pipe", stderr: "pipe" }),
 ): (name: string, version: string) => boolean {
   return (name, version) => {
-    const proc = probe(["npm", "view", `${name}@${version}`, "version", "--registry", registry])
+    // `--prefer-online` revalidates the registry document instead of trusting
+    // a cached packument: a release gate that reads a stale cache can report a
+    // version that already exists as unpublished, or the reverse.
+    const proc = probe(["npm", "view", `${name}@${version}`, "version", "--registry", registry, "--prefer-online"])
     if (proc.exitCode === 0) return true
     const error = new TextDecoder().decode(proc.stderr)
     if (/\bE404\b/.test(error)) return false
@@ -206,7 +209,16 @@ export function createRegistryTarballFetcher(options: {
     mkdirSync(options.stagingDir, { recursive: true })
     const tarballPath = join(options.stagingDir, tarballFileName(name, version))
     options.runtime.run(
-      ["npm", "pack", `${name}@${version}`, "--registry", registry, "--pack-destination", options.stagingDir],
+      [
+        "npm",
+        "pack",
+        `${name}@${version}`,
+        "--registry",
+        registry,
+        "--pack-destination",
+        options.stagingDir,
+        "--prefer-online",
+      ],
       { cwd: options.stagingDir },
     )
     try {

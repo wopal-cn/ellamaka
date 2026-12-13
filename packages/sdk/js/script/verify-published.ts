@@ -7,7 +7,7 @@
  * Usage:
  *   bun script/verify-published.ts --version <version> [--registry <url>]
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { repoRoot } from "./repo-root"
@@ -32,6 +32,10 @@ try {
     join(consumer, "package.json"),
     JSON.stringify({ name: "ellamaka-published-consumer", private: true, type: "module" }, null, 2) + "\n",
   )
+  // A private cache, primed online. The host cache may predate the release and
+  // `npm install` trusts it for registry resolution, so a freshly published
+  // version looks missing (ETARGET) for as long as that cache lives.
+  const cache = join(root, "npm-cache")
   const install = Bun.spawnSync(
     [
       "npm",
@@ -39,13 +43,26 @@ try {
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
+      "--prefer-online",
+      "--cache",
+      cache,
       "--registry",
       registry,
       "@wopal/ellamaka-sdk@" + version,
     ],
     { cwd: consumer, stdout: "inherit", stderr: "inherit" },
   )
-  if (install.exitCode !== 0) throw new Error("npm install of the published SDK failed: " + install.exitCode)
+  if (install.exitCode !== 0) {
+    throw new Error(
+      "npm install of the published SDK failed: " +
+        install.exitCode +
+        " — if npm reports that the version does not exist, the version may not be on this registry yet " +
+        "(publishing is asynchronous) rather than missing from this build",
+    )
+  }
+  const installed = JSON.parse(readFileSync(join(consumer, "node_modules/@wopal/ellamaka-sdk/package.json"), "utf8"))
+  if (installed.version !== version)
+    throw new Error(`installed ${installed.version}, expected the requested ${version}`)
   const probe = Bun.spawnSync(
     [
       process.execPath,

@@ -1,7 +1,7 @@
 # Ellamaka — Distribution
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-13
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -114,7 +114,13 @@ Removing a committed defective release (`scripts/withdraw-release.sh` -> `.githu
 | --- | --- | --- |
 | `@wopal/wopalspace` | `packages/wopalspace` | Private workspace package; never published |
 | `@wopal/ellamaka-sdk` | `packages/sdk/js` | Sole public SDK (`./http`, self-contained `./local`, `openapi.json`), independent SemVer |
-| `@wopal/ellamaka-plugin` | `packages/plugin` | Public plugin author contract (`version: "2.1.1"`); fallback dep resolution notes `InstallationVersionBase` alignment gap |
+| `@wopal/ellamaka-plugin` | `packages/plugin` | Public plugin author contract, independent SemVer that may advance separately from the SDK; fallback dep resolution notes `InstallationVersionBase` alignment gap |
+
+### Registry Probes and Release Outcome
+
+The publish plan decides per package by asking the registry whether `<name>@<version>` already exists. Both that probe and the published-tarball download force an online revalidation (`--prefer-online`): the host npm cache can predate a just-published version, and trusting it makes a released version look unpublished or a stale one look current. The post-release verification installs with a throwaway private cache for the same reason, and asserts the installed manifest version equals the requested one instead of assuming the install resolved it.
+
+`release-npm.sh --no-watch` skips only the wait. When the triggered workflow has already finished, its conclusion decides the exit code; while it is still running, the script reports the release outcome as unverified and prints the `gh run watch` command rather than implying the packages reached the registry.
 
 ## Archived Version Compatibility
 

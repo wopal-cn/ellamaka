@@ -112,8 +112,10 @@ fi
 git -C "$REPO_ROOT" tag -a "$TAG" -m "Release $TAG"
 $NO_PUSH && { echo "Created $TAG locally"; exit 0; }
 git -C "$REPO_ROOT" push origin main "$TAG"
-$NO_WATCH && { echo "Pushed $TAG"; exit 0; }
-if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then echo "Pushed $TAG; gh unavailable"; exit 0; fi
+if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
+  echo "Pushed $TAG; gh unavailable, so the workflow outcome is unverified."
+  exit 0
+fi
 HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 RUN_ID=""
 for _ in $(seq 1 20); do
@@ -122,4 +124,19 @@ for _ in $(seq 1 20); do
   sleep 3
 done
 [ -n "$RUN_ID" ] || die "pushed $TAG but workflow run not found"
+if $NO_WATCH; then
+  # --no-watch skips the wait, never the truth: a run that already finished
+  # failed must fail here, and one still running must be reported as
+  # unverified instead of implying the packages reached the registry.
+  read -r state conclusion <<<"$(gh run view "$RUN_ID" -R wopal-cn/ellamaka --json status,conclusion -q '[.status, (.conclusion // "-")] | @tsv')"
+  if [ "$state" = "completed" ]; then
+    [ "$conclusion" = "success" ] || die "workflow $WORKFLOW concluded $conclusion for $TAG (run $RUN_ID)"
+    echo "Pushed $TAG; workflow $WORKFLOW succeeded (run $RUN_ID)."
+    exit 0
+  fi
+  echo "Pushed $TAG; workflow $WORKFLOW is still $state (run $RUN_ID)."
+  echo "Release outcome is UNVERIFIED — check the run before announcing the version:"
+  echo "  gh run watch $RUN_ID -R wopal-cn/ellamaka --exit-status"
+  exit 0
+fi
 gh run watch "$RUN_ID" -R wopal-cn/ellamaka --exit-status

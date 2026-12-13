@@ -356,7 +356,9 @@ describe("createRegistryTarballFetcher", () => {
       "--registry",
       registry,
     ])
-    expect(runtime.commands[0]?.[5]).toBe("--pack-destination")
+    expect(runtime.commands[0]).toContain("--pack-destination")
+    // A stale packument cache would fetch nothing new right after a release.
+    expect(runtime.commands[0]).toContain("--prefer-online")
   })
 
   test("fails closed when the registry does not produce a tarball", () => {

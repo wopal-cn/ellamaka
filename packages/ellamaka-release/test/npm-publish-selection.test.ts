@@ -67,3 +67,15 @@ test("registry errors fail closed instead of looking like an unpublished version
   }))
   expect(missing(sdk, "3.0.0")).toBe(false)
 })
+
+test("the registry probe revalidates instead of trusting a cached packument", () => {
+  // Right after a release the host cache still says the version is missing;
+  // a probe that reads it would re-publish or skip wrongly.
+  const commands: string[][] = []
+  const probe = createRegistryProbe("https://registry.example/", (command) => {
+    commands.push(command)
+    return { exitCode: 0, stderr: new Uint8Array() }
+  })
+  probe(sdk, "3.0.0")
+  expect(commands[0]).toContain("--prefer-online")
+})
