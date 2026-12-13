@@ -246,8 +246,14 @@ describe("publish", () => {
     // The probe runs before the build/pack, so another release can publish the
     // same immutable version in between; the resulting conflict is not a
     // failure — the version is on the registry and this run still succeeds.
-    // Versions derive from the independent SDK anchor.
-    const version = readSdkVersion(repoRoot)
+    // Each package publishes its own manifest version: the SDK owns the
+    // independent release line and the Plugin may advance on its own, so a
+    // shared version here would encode an accident rather than the contract.
+    const versions = new Map(
+      loadPublishTargets(repoRoot).map((target) => [target.manifest.name, target.manifest.version]),
+    )
+    const sdk = `@wopal/ellamaka-sdk@${versions.get("@wopal/ellamaka-sdk")}`
+    const plugin = `@wopal/ellamaka-plugin@${versions.get("@wopal/ellamaka-plugin")}`
     const probes: string[] = []
     const record = recorder({
       probe: (name, version) => {
@@ -259,12 +265,7 @@ describe("publish", () => {
     })
 
     expect(runBoth([], record.deps)).toBe(0)
-    expect(probes).toEqual([
-      `@wopal/ellamaka-sdk@${version}`,
-      `@wopal/ellamaka-plugin@${version}`,
-      `@wopal/ellamaka-sdk@${version}`,
-      `@wopal/ellamaka-plugin@${version}`,
-    ])
+    expect(probes).toEqual([sdk, plugin, sdk, plugin])
     expect(record.err).toEqual([])
     expect(record.out.join("\n")).toMatch(/published concurrently/i)
   })
