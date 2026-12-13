@@ -484,7 +484,7 @@
     },
     "packages/sdk/js": {
       "name": "@wopal/ellamaka-sdk",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
         "cross-spawn": "catalog:",
       },
