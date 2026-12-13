@@ -1,7 +1,7 @@
 # WopalSpace Application Domain
 
 > **Status**: Active
-> **Updated**: 2026-12-12
+> **Updated**: 2026-12-13
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -16,7 +16,7 @@
 | `setup` | First-run Home lock/bootstrap, setup inspection, single-flight plan/execute/progress/cancel, `.setup` recovery state, GitHub/provider credential locking |
 | `ontology` | Ontology install (`clone`/`fork`), registry, local Git/source-chain inspection (`inspect`), remote fetch/PR lookup (`refresh`), quarantined sync (`preview`/`apply`), and capability pool enumeration |
 | `space` | Space resolution, listing, initialization/repair, `.wopal` sparse worktree assembly, sandboxed file queries/search/scan, sync, and capability selection (`include`/`exclude`/archetype) |
-| `df` | Flow Graph delivery-node accounting: `.wopal-space/flow-graph.json` domain validation, four operations, single-file revision, atomic replace, and a Graph-only cross-process lock |
+| `df` | Flow Graph delivery-node accounting: `.wopal-space/flow-graph.json` domain validation, four operations, single-file revision, atomic replace, and a Graph-only cross-process lock ([decision](./proposals/implemented/architecture/2026-12-02-unify-development-flow.md)) |
 | `issue` | Read-only GitHub Issue queries over registered project remotes, with shared credential/request infrastructure at the package root |
 | `plan` | Read-only `wopal-plan/v1` Plan document parsing and query over registered projects and `.wopal` |
 | `proposal` | Read-only project, ontology, and product Proposal queries with commit/content source versions |
