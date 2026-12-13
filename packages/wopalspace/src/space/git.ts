@@ -36,7 +36,18 @@ function runSystemGit(cwd: string, args: readonly string[], env?: Readonly<Recor
 
 function captureSystemGit(cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): RawGitResult {
   try {
-    return { ok: true, stdout: runSystemGit(cwd, args, env), stderr: "" }
+    return {
+      ok: true,
+      stdout: execFileSync("git", [...args], {
+        cwd,
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+        timeout: 30_000,
+        maxBuffer: BUFFER,
+        ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
+      }),
+      stderr: "",
+    }
   } catch (error) {
     return {
       ok: false,

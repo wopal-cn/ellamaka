@@ -9,6 +9,7 @@ import { toApiError, type ApiError } from "../wopal-space-errors"
 import { Config } from "@/config/config"
 import { WopalSpaceHostService } from "@/wopal/wopal-space-host"
 import { SetupHostService } from "@/wopal/setup-host"
+import { createQueryHandlers } from "./wopal-space-query"
 import { completeDshSetup } from "@/workbench/dsh-mount-registry"
 import {} from "../groups/wopal-space"
 
@@ -30,6 +31,7 @@ export const wopalSpaceHandlers = HttpApiBuilder.group(RootHttpApi, "wopal-space
   Effect.gen(function* () {
     const host = yield* WopalSpaceHostService.Service
     const setup = yield* SetupHostService.Service
+    const query = createQueryHandlers(host.queries)
 
     const listOntologies = Effect.fn("WopalSpaceHttpApi.ontology.list")(function* () {
       return yield* attemptAsync(() => host.ontology.list())
@@ -250,6 +252,78 @@ export const wopalSpaceHandlers = HttpApiBuilder.group(RootHttpApi, "wopal-space
       )
     })
 
+    // --- Development flow and read-only queries ----------------------------
+
+    const dfCreate = Effect.fn("WopalSpaceHttpApi.df.create")(function* (ctx: {
+      params: { name: string }
+      payload: Parameters<typeof query.dfCreate>[1]
+    }) {
+      return yield* attempt(() => query.dfCreate(ctx.params.name, ctx.payload))
+    })
+
+    const dfUpdate = Effect.fn("WopalSpaceHttpApi.df.update")(function* (ctx: {
+      params: { name: string }
+      payload: Parameters<typeof query.dfUpdate>[1]
+    }) {
+      return yield* attempt(() => query.dfUpdate(ctx.params.name, ctx.payload))
+    })
+
+    const dfRemove = Effect.fn("WopalSpaceHttpApi.df.remove")(function* (ctx: {
+      params: { name: string }
+      payload: Parameters<typeof query.dfRemove>[1]
+    }) {
+      return yield* attempt(() => query.dfRemove(ctx.params.name, ctx.payload))
+    })
+
+    const dfStatus = Effect.fn("WopalSpaceHttpApi.df.status")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.dfStatus>[1]
+    }) {
+      return yield* attempt(() => query.dfStatus(ctx.params.name, ctx.query))
+    })
+
+    const listIssues = Effect.fn("WopalSpaceHttpApi.issue.list")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.listIssues>[1]
+    }) {
+      return yield* attemptAsync(() => query.listIssues(ctx.params.name, ctx.query))
+    })
+
+    const viewIssue = Effect.fn("WopalSpaceHttpApi.issue.view")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.viewIssue>[1]
+    }) {
+      return yield* attemptAsync(() => query.viewIssue(ctx.params.name, ctx.query))
+    })
+
+    const listPlans = Effect.fn("WopalSpaceHttpApi.plan.list")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.listPlans>[1]
+    }) {
+      return yield* attempt(() => query.listPlans(ctx.params.name, ctx.query))
+    })
+
+    const viewPlan = Effect.fn("WopalSpaceHttpApi.plan.view")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.viewPlan>[1]
+    }) {
+      return yield* attempt(() => query.viewPlan(ctx.params.name, ctx.query))
+    })
+
+    const listProposals = Effect.fn("WopalSpaceHttpApi.proposal.list")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.listProposals>[1]
+    }) {
+      return yield* attempt(() => query.listProposals(ctx.params.name, ctx.query))
+    })
+
+    const viewProposal = Effect.fn("WopalSpaceHttpApi.proposal.view")(function* (ctx: {
+      params: { name: string }
+      query: Parameters<typeof query.viewProposal>[1]
+    }) {
+      return yield* attempt(() => query.viewProposal(ctx.params.name, ctx.query))
+    })
+
     return handlers
       .handle("listOntologies", listOntologies)
       .handle("installOntology", installOntology)
@@ -269,6 +343,16 @@ export const wopalSpaceHandlers = HttpApiBuilder.group(RootHttpApi, "wopal-space
       .handle("syncSpace", syncSpace)
       .handle("addSpaceCapabilities", addSpaceCapabilities)
       .handle("removeSpaceCapabilities", removeSpaceCapabilities)
+      .handle("dfCreate", dfCreate)
+      .handle("dfUpdate", dfUpdate)
+      .handle("dfRemove", dfRemove)
+      .handle("dfStatus", dfStatus)
+      .handle("listIssues", listIssues)
+      .handle("viewIssue", viewIssue)
+      .handle("listPlans", listPlans)
+      .handle("viewPlan", viewPlan)
+      .handle("listProposals", listProposals)
+      .handle("viewProposal", viewProposal)
       .handle("setupInspect", setupInspect)
       .handle("setupHomeSelect", setupHomeSelect)
       .handle("setupPlan", setupPlan)

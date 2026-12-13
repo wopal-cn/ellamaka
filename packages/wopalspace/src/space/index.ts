@@ -48,7 +48,7 @@ export { readSpaceRegistry, registeredSpaces, requireRegisteredSpace, spaceRegis
 export { resolveRegisteredSpace } from "./resolve"
 export { spaceByName, listSpaces, ontologyPathForSpace } from "./lookup"
 export { listSpaceFiles, readSpaceFile } from "./files"
-export { listSpaceProjects } from "./projects"
+export { listSpaceProjectIdentities, listSpaceProjects } from "./projects"
 export { searchSpace } from "./search"
 export { scanSpace } from "./scan"
 export { readSpaceStatus } from "./status"

@@ -44,6 +44,8 @@ function hostLayer(spaces: TestSpace[], overrides: HostOverrides = {}) {
   return Layer.succeed(WopalSpaceHostService.Service, {
     host: { wopalHome: "/unused" },
     rebindHome: () => {},
+    // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- these tests never exercise the public query surface
+    queries: {} as never,
     // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- WopalSpace host double omits methods not used by projection
     ontology: {} as never,
     findSpace: () => undefined,

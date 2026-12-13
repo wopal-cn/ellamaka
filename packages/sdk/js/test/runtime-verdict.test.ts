@@ -1,0 +1,44 @@
+import { describe, expect, test } from "bun:test"
+import { assertRuntimeProbe } from "../script/runtime-verdict"
+
+const passed = {
+  created: "0c0d48ed-7292-491d-b4ce-0f881171cab1",
+  plans: 1,
+  hasPlan: true,
+  planDocument: true,
+  proposals: 1,
+  proposalVersion: "content",
+  issued: 1,
+  issueTitle: "Controlled issue",
+  matched: true,
+  spaces: 1,
+  removed: 0,
+}
+const verdict = (value: Record<string, unknown>) => JSON.stringify(value)
+
+describe("runtime verdict", () => {
+  test("accepts a complete result", () => {
+    expect(() => assertRuntimeProbe("probe", verdict(passed))).not.toThrow()
+  })
+
+  test("rejects a failed Issue read even when everything else looks right", () => {
+    // The exact shape a broken GitHub path produces: `issued: -1`.
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, issued: -1 }))).toThrow(/controlled issue/)
+  })
+
+  test("rejects a missing Issue title", () => {
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, issueTitle: null }))).toThrow(/issue detail/)
+  })
+
+  test("rejects a result that dropped the legacy smoke", () => {
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, spaces: -1 }))).toThrow(/space\.list/)
+  })
+
+  test("rejects an unreadable proposal version", () => {
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, proposalVersion: null }))).toThrow(/source version/)
+  })
+
+  test("rejects output that is not a verdict at all", () => {
+    expect(() => assertRuntimeProbe("probe", "plain text")).toThrow(/JSON verdict/)
+  })
+})

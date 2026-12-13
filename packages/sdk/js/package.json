@@ -20,7 +20,8 @@
     "build": "tsc && bun ./script/build-examples.ts && bun ./script/bundle-local-worker.ts",
     "generate": "bun ./script/build.ts",
     "verify:local": "bun ./script/verify-local.ts",
-    "typecheck:examples": "tsgo --noEmit -p tsconfig.examples.json"
+    "typecheck:examples": "tsgo --noEmit -p tsconfig.examples.json",
+    "verify:published": "bun ./script/verify-published.ts"
   },
   "exports": {
     ".": "./src/index.ts",

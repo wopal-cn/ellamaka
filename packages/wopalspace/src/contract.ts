@@ -1,6 +1,15 @@
 import { Schema } from "effect"
 
-export const applicationDomains = ["setup", "ontology", "space", "product-settings"] as const
+export const applicationDomains = [
+  "setup",
+  "ontology",
+  "space",
+  "df",
+  "issue",
+  "plan",
+  "proposal",
+  "product-settings",
+] as const
 
 export type ApplicationDomain = (typeof applicationDomains)[number]
 
@@ -39,6 +48,11 @@ const spaceOperations = [
   "space.capability.remove",
 ] as const
 
+const dfOperations = ["df.create", "df.update", "df.remove", "df.status"] as const
+const issueOperations = ["issue.list", "issue.view"] as const
+const planOperations = ["plan.list", "plan.view"] as const
+const proposalOperations = ["proposal.list", "proposal.view"] as const
+
 /**
  * The canonical public operation catalog. Product Settings has a narrow
  * internal writer and no public operation of its own.
@@ -47,6 +61,10 @@ export const publicOperationCatalog = {
   setup: setupOperations,
   ontology: ontologyOperations,
   space: spaceOperations,
+  df: dfOperations,
+  issue: issueOperations,
+  plan: planOperations,
+  proposal: proposalOperations,
   "product-settings": [],
 } as const satisfies Record<ApplicationDomain, readonly string[]>
 
@@ -54,11 +72,19 @@ export type PublicOperation =
   | (typeof setupOperations)[number]
   | (typeof ontologyOperations)[number]
   | (typeof spaceOperations)[number]
+  | (typeof dfOperations)[number]
+  | (typeof issueOperations)[number]
+  | (typeof planOperations)[number]
+  | (typeof proposalOperations)[number]
 
 export const publicOperationNames = [
   ...setupOperations,
   ...ontologyOperations,
   ...spaceOperations,
+  ...dfOperations,
+  ...issueOperations,
+  ...planOperations,
+  ...proposalOperations,
 ] as const satisfies readonly PublicOperation[]
 
 export const publicOperationSchema = Schema.Literals(publicOperationNames)

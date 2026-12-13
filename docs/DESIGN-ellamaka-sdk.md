@@ -1,17 +1,17 @@
 # Ellamaka SDK — Unified Public API and Client Transport
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-13
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
-> **Scope**: `@wopal/ellamaka-sdk` public HttpApi contract, OpenAPI 3.1 generation, generated v2 client, HTTP/trusted-local transports, Plugin client compatibility, and npm publication boundaries
+> **Scope**: `@wopal/ellamaka-sdk` 的公开 HttpApi 契约、OpenAPI 3.1 生成、v2 生成客户端、HTTP 与受信本地两种传输、插件客户端兼容，以及 npm 发布边界。
 
 ## Overview and Scope
 
-`@wopal/ellamaka-sdk` is Ellamaka's sole public service SDK, providing a single generated `EllamakaClient` contract over both **Ellamaka Runtime** APIs (`global`, `session`, `pty`, `provider`, `event`, etc.) and **WopalSpace** APIs (`wopalSpace.setup`, `wopalSpace.ontology`, `wopalSpace.space`). Official Workbench/Onboarding-specific projections live in a separate **Official App BFF** composition inside the Server (`packages/ellamaka-app/src/bff/gen`) and are excluded from the public SDK and its SemVer.
+`@wopal/ellamaka-sdk` 是 Ellamaka 唯一对外发布的服务 SDK，以同一份生成的 `EllamakaClient` 契约同时覆盖 **Ellamaka Runtime** 接口（`global`、`session`、`pty`、`provider`、`event` 等）与 **WopalSpace** 接口（`wopalSpace.setup`、`wopalSpace.ontology`、`wopalSpace.space`，其下再含 `df`、`issue`、`plan`、`proposal` 子客户端）。官方 Workbench/Onboarding 专用的投影不属于公共 SDK，它们由 Server 内部的 **Official App BFF** 组合（`packages/ellamaka-app/src/bff/gen`）单独承载，也不进入公共 SDK 的 SemVer 承诺。
 
-This document specifies SDK/BFF ownership boundaries, canonical OpenAPI 3.1 generation, all public entrypoints, HTTP vs `/local` Worker transports, `PluginInput.client` compatibility, versioning, and publication constraints. Complete WopalSpace endpoint business semantics reside in [DESIGN-wopalspace.md](./DESIGN-wopalspace.md#public-operations).
+本文规定 SDK 与 BFF 的归属边界、canonical OpenAPI 3.1 的生成方式、全部公开入口、HTTP 与 `/local` Worker 两种传输、`PluginInput.client` 兼容、版本策略与发布约束。WopalSpace 端点的完整业务语义位于 [DESIGN-wopalspace.md](./DESIGN-wopalspace.md#public-operations)。
 
 ## Ownership Boundary
 
@@ -26,75 +26,79 @@ Ellamaka Runtime schemas/services       private @wopal/wopalspace
 Runtime + WopalSpace facts ──▶ Official App BFF HttpApi ──▶ ellamaka-app private client
 ```
 
-- Lower Runtime modules carry zero dependency on `@wopal/wopalspace`.
-- Server composition mounts both Public Platform HttpApi and Official App BFF HttpApi on one authenticated HTTP listener without calling back into itself over HTTP/SDK loops.
-- `@wopal/wopalspace` stays private and unpublished; `@wopal/ellamaka-sdk/local` bundles required application primitives into a self-contained Worker build for Wopal CLI.
+- 底层 Runtime 模块对 `@wopal/wopalspace` 保持零依赖。
+- Server 组合根在同一个带认证的 HTTP 监听上同时挂载 Public Platform HttpApi 与 Official App BFF HttpApi，不通过 HTTP 或 SDK 回路回调自身。
+- `@wopal/wopalspace` 保持私有、不发布；`@wopal/ellamaka-sdk/local` 把所需的应用层基础能力打包进一个自包含的 Worker 构建，供 Wopal CLI 使用。
 
 ## Canonical Contract, API Families, and BFF Boundary
 
 ### OpenCode Lineage & Client Consistency
 
-Ellamaka branded symbols (`EllamakaClient`, `createEllamakaClient`, `createEllamakaServer`, `createEllamakaTui`, `createEllamaka`) form the canonical v2 surface (legacy OpenCode symbols remain pure aliases without a second generated codebase). Every endpoint schema originates from Effect `Schema` + `HttpApiEndpoint`/`HttpApiGroup` definitions, regenerating `v2/gen/types.gen.ts`, `v2/gen/client/types.gen.ts` (SseFn patch in `script/build.ts`), and `v2/gen/sdk.gen.ts` all-or-nothing. Partial or stale regeneration causes silent field drops in runtime parameter mapping with no error or log; verify every payload change by full regeneration (`./packages/sdk/js/script/build.ts`) and confirming the field appears in both generated types and runtime mappers.
+Ellamaka 品牌符号（`EllamakaClient`、`createEllamakaClient`、`createEllamakaServer`、`createEllamakaTui`、`createEllamaka`）构成 canonical v2 表面，旧 OpenCode 符号只是纯别名，不再维护第二套生成代码。每个端点 schema 都源自 Effect `Schema` 与 `HttpApiEndpoint`/`HttpApiGroup` 定义，并据此全量重生成 `v2/gen/types.gen.ts`、`v2/gen/client/types.gen.ts`（`script/build.ts` 中打 `SseFn` 补丁）与 `v2/gen/sdk.gen.ts`，三者为全有或全无的整体。部分生成或过期生成会让运行时参数映射静默丢字段，既不报错也不写日志；因此每次 payload 变化都必须整份重生成（`./packages/sdk/js/script/build.ts`），并确认该字段同时出现在生成的类型与运行时参数映射中。
 
 ### API Families
 
-| API Family | Canonical Owner | Publication Scope |
+| API Family | 归属方 | 发布范围 |
 | --- | --- | --- |
-| `global`, `health`, `control`, `session`, `message`, `agent`, `pty`, `provider`, `tool`, `event` | Ellamaka Runtime | Public Platform SDK |
-| `wopalSpace.setup`, `wopalSpace.ontology`, `wopalSpace.space` | `@wopal/wopalspace` | Public Platform SDK (`/http`; `/local` excludes Setup/Runtime) |
-| Workbench tree, creation locations, session provision, DSH embed URL | `@wopal/ellamaka-app` BFF | App-private only (`GET /doc` tagged internal, never exported in SDK) |
+| `global`、`health`、`control`、`session`、`message`、`agent`、`pty`、`provider`、`tool`、`event` | Ellamaka Runtime | 公共平台 SDK |
+| `wopalSpace.setup`、`wopalSpace.ontology`、`wopalSpace.space`（含 `df`、`issue`、`plan`、`proposal`） | `@wopal/wopalspace` | 公共平台 SDK（`/http`；`/local` 不含 Setup/Runtime） |
+| Workbench 树、创建位置、会话供给、DSH 嵌入 URL | `@wopal/ellamaka-app` BFF | 仅 App 私有（`GET /doc` 中标记为 internal，永不导出到 SDK） |
 
 ### Session Settings & Message Acceptance
 
-Sessions persist selected model, per-model reasoning effort levels, and per-session sandbox preferences atomically on creation and partial update (`packages/opencode/src/session/session.ts`, `projectors.ts`, `httpapi/handlers/session.ts`). `session.promptAsync` returns `204` after durable user message storage while assistant generation runs asynchronously, allowing idempotent lookup verification on disconnect. `provider.refreshWopal()` (`POST /provider/wopal/refresh`) exposes saved Gateway catalog refresh status/diagnostics while leaving UI connection probing to the BFF/Workbench layer.
+会话在创建与部分更新时原子地持久化所选模型、按模型区分的 reasoning effort 级别以及按会话生效的沙箱偏好（`packages/opencode/src/session/session.ts`、`projectors.ts`、`httpapi/handlers/session.ts`）。`session.promptAsync` 在用户消息持久化落盘后即返回 `204`，助手生成过程异步进行，因此断连后可用幂等查询核对结果。`provider.refreshWopal()`（`POST /provider/wopal/refresh`）暴露已保存 Gateway 目录的刷新状态与诊断信息，UI 层的连接探测仍留在 BFF/Workbench 层。
 
 ## Official App BFF Boundary
 
-Official App BFF serves UI-specific compositions (Session Tree navigation, creation locations, combined session creation, DSH iframe URL retrieval) without duplicating core domain state machines or holding reusable WopalSpace/Runtime capabilities hostage from the public SDK. Running Servers expose both surfaces under `GET /doc` clearly tagged, enforced by the same Server Basic/cookie authentication boundary rather than documentation visibility.
+Official App BFF 承载 UI 专用组合（Session Tree 导航、创建位置、合并式会话创建、DSH iframe URL 获取），既不复制核心领域状态机，也不把可复用的 WopalSpace/Runtime 能力扣在公共 SDK 之外。运行中的 Server 在 `GET /doc` 下把两个表面并列暴露并清楚标记，由同一套 Server Basic/cookie 认证边界守护，而不是靠文档可见性来做隔离。
 
 ## Plugin Client Compatibility
 
-`@wopal/ellamaka-plugin` injects `PluginInput.client`, preserving backward-compatible `{ path, query, body }` operation wrappers adapted directly onto the single canonical generated client (retaining non-enumerable `_client.getConfig()` for installed legacy plugins while new plugins use `PluginInput.serverFetch`, `serverUrl`, and `serverHeaders`). In-process host contexts without a network listener pass `http://opencode.internal` as `serverUrl`, dispatching via `serverFetch` rather than hardcoded ports or external network calls.
+`@wopal/ellamaka-plugin` 注入 `PluginInput.client`，保留向后兼容的 `{ path, query, body }` 操作包装形式，并直接适配到唯一一份 canonical 生成客户端之上（对已安装的旧插件仍保留不可枚举的 `_client.getConfig()`；新插件改用 `PluginInput.serverFetch`、`serverUrl` 与 `serverHeaders`）。没有网络监听的在进程内宿主上下文使用 `http://opencode.internal` 作为 `serverUrl`，经 `serverFetch` 派发，而不是硬编码端口或发起外部网络调用。
 
 ## Interfaces and Contracts
 
 ### Public Entrypoints
 
-`packages/sdk/js/package.json` publishes 13 explicit entrypoints without import-time side effects:
+`packages/sdk/js/package.json` 发布 13 个显式入口，导入时不产生任何副作用：
 
-| Entrypoint | Purpose |
+| Entrypoint | 用途 |
 | --- | --- |
-| `.` | Core public SDK exports, generated client/types, factories |
-| `./http` | Thin HTTP/SSE/WS connector targeting an existing Ellamaka Server (`./v2/client`) |
-| `./local` | Self-contained trusted-local WopalSpace Worker (`wopalSpace.ontology` / `wopalSpace.space`) |
-| `./client`, `./server` | V1/top-level client & server host lifecycle helpers |
-| `./v2`, `./v2/client`, `./v2/server` | Canonical v2 namespace, client helpers, and server host wrapper |
-| `./v2/gen/sdk`, `./v2/gen/types`, `./v2/gen/client` | Generated v2 SDK operations, TypeScript contracts, and client runtime primitives |
-| `./openapi`, `./openapi.json` | Canonical Public Platform OpenAPI 3.1 document (code module and raw JSON) |
+| `.` | 核心公共 SDK 导出、生成客户端/类型与工厂函数 |
+| `./http` | 指向已运行 Ellamaka Server 的轻量 HTTP/SSE/WS 连接器（`./v2/client`） |
+| `./local` | 自包含的受信本地 WopalSpace Worker（`wopalSpace.ontology` / `wopalSpace.space`，含开发流程与只读查询操作） |
+| `./client`、`./server` | V1/顶层客户端与服务端宿主生命周期辅助 |
+| `./v2`、`./v2/client`、`./v2/server` | canonical v2 命名空间、客户端辅助与服务端宿主包装 |
+| `./v2/gen/sdk`、`./v2/gen/types`、`./v2/gen/client` | 生成的 v2 SDK 操作、TypeScript 契约与客户端运行时原语 |
+| `./openapi`、`./openapi.json` | canonical 公共平台 OpenAPI 3.1 文档（代码模块与原始 JSON） |
 
-Root imports never start a Worker, launch Server/DSH runtimes, or probe user directories.
+根导入永远不启动 Worker、不拉起 Server/DSH 运行时、也不探测用户目录。
 
 ### Transports & Discovery
 
-- **HTTP Transport (`./http`)**: Connects browser Workbench, Desktop Renderer, and remote CLI/agents to a live Server (`http(s)` / `SSE` / `WS`); callers cannot override Server-locked `WOPAL_HOME` or DSH closure identity via request parameters. Setup runs exclusively via Web `/onboarding` over HTTP, and local TUI threads dispatch `app.fetch(Request)` across internal Worker RPCs using identical generated shapes.
-- **Local WopalSpace Transport (`./local`)**: Exposes WopalSpace application operations (`ontology.*`, `space.*` including self-contained local instance dependency preparation) inside an isolated Worker RPC wrapper without TCP listeners or unpublished runtime npm dependencies. Setup and full Runtime endpoints reject calls on `/local`.
-- **Contract Discovery**: Running Servers expose `GET /doc` (Public Platform + tagged App BFF), npm releases bundle `@wopal/ellamaka-sdk/openapi.json` (Public Platform subset canonicalized to match `/doc`), and source-tree contract exports enable conflict checking and client regeneration cleanly.
+- **HTTP 传输（`./http`）**：让浏览器 Workbench、Desktop Renderer 以及远程 CLI/Agent 连接到运行中的 Server（`http(s)` / `SSE` / `WS`）；调用方不能通过请求参数改写 Server 锁定的 `WOPAL_HOME` 或 DSH 闭包身份。Setup 只经 Web `/onboarding` 走 HTTP 执行；本地 TUI 线程通过内部 Worker RPC 派发 `app.fetch(Request)`，使用完全相同的生成形状。
+- **本地 WopalSpace 传输（`./local`）**：在隔离的 Worker RPC 包装内暴露 WopalSpace 应用操作（`ontology.*`、`space.*`，含自包含本地实例依赖的准备），不监听 TCP，也不引入未发布的运行时 npm 依赖。Setup 与完整 Runtime 端点在 `/local` 上一律拒绝调用。
+- **契约发现**：运行中的 Server 暴露 `GET /doc`（公共平台 + 带标记的 App BFF）；npm 发布包内附带 `@wopal/ellamaka-sdk/openapi.json`（公共平台子集，与 `/doc` 保持一致）；源码树内的契约导出使冲突检查与客户端重生成可以干净地进行。
+- **开发流程契约**：`df.*`、`issue.*`、`plan.*`、`proposal.*` 共十个操作。OpenAPI 分开表示字段可省略与显式 `null`，数值查询参数在 SDK 中传数字。三个写操作在 OpenAPI 中要求请求体，在生成 SDK 中要求对应字段；调用时仍把路径变量和请求体字段一起传入一个对象，SDK 负责拆开传输。模式与行为见 [WopalSpace 公开操作](./DESIGN-wopalspace.md#public-operations)。
+- **调用说明**：这十个操作的文档包含字段含义与示例，以及按 HTTP 状态组织的业务错误码和恢复说明。请求无法解码时返回 400，响应体为 `{ name: "BadRequest", data: { message, kind } }`，没有执行写操作。SDK 默认把它放在 `result.error` 中；用 `"name" in error && error.name === "BadRequest"` 区分后读取 `error.data.message`。业务拒绝时按 `error.code` 分支，再读 `message` 或 `suggestion`。列表返回 HTTP 200 时仍要检查 `failures`；`graphStatus` 单独说明关联交付能否读取。
 
 ## Authentication, Versioning, and Publication
 
-- **Authentication**: Uses Ellamaka Server's single host authentication boundary cleanly across Runtime and WopalSpace HTTP routes, without separate per-resource IAM or an independent onboarding auth stack. Local Worker transport assumes trusted host invocation while preserving path confinement and secret redaction.
-- **Versioning**: `@wopal/ellamaka-sdk` follows one independent SemVer line (`PATCH` non-breaking fixes, `MINOR` backward-compatible operations/optional fields, `MAJOR` breaking route/input/auth changes), decoupled from Ellamaka CLI/Desktop/Wopal CLI product versions and DSH `closureVersion`.
-- **Publication & Cross-Project Dev**: Independent npm release pipeline verifies side-effect-free exports, full `openapi.json`, compiled `/local` self-contained bundle, `npm pack`, and clean external install (`verify:local` in `packages/sdk/js/script/verify-local.ts`), which builds and executes both a clean Node consumer and a real Node Single Executable Application (`--experimental-sea-config` -> `sea-prep.blob` -> `postject` `NODE_SEA`), failing release on any non-zero exit or unexpected output. Cross-project local integration builds publish-shaped SDK overlays without committing permanent `file:`/`link:` dependencies to manifests or lockfiles.
+- **认证**：统一使用 Ellamaka Server 的单一宿主认证边界，跨 Runtime 与 WopalSpace 的 HTTP 路由一致生效，不另建按资源划分的 IAM，也不另建独立的 onboarding 认证栈。本地 Worker 传输假定调用方是受信宿主，同时保留路径约束与密钥脱敏。
+- **版本**：`@wopal/ellamaka-sdk` 走一条独立的 SemVer 版本线（`PATCH` 为不破坏兼容的修复，`MINOR` 为向后兼容的新操作或可选字段，`MAJOR` 为路由/输入/认证的破坏性变更），与 Ellamaka CLI/Desktop/Wopal CLI 的产品版本以及 DSH 的 `closureVersion` 解耦。
+- **发布与跨项目开发**：独立 npm 发布流水线校验零副作用导出、完整 `openapi.json`、编译后的 `/local` 自包含产物、`npm pack`，以及干净的外部安装（`packages/sdk/js/script/verify-local.ts` 的 `verify:local`）；该检查会同时构建并运行一个干净的 Node 消费者与一个真实的 Node 单可执行应用（`--experimental-sea-config` → `sea-prep.blob` → `postject` 注入 `NODE_SEA`），两个消费者执行同一段运行时探针并逐项断言其结论：创建、Plan 列表与详情、Proposal 列表与来源版本、Issue 列表与详情、`df.status` 关联、旧 `space.list` 冒烟与移除，任一字段不符即判定发布失败（含 Issue 查询失败）。同一轮运行还会把打包好的 tarball 安装到源码树之外，并针对该安装目录调用 `script/consumer-probe.ts`：从消费者自己的 `node_modules` 解析生成客户端，经本地 Worker 与真实 HTTP Server 驱动那十个开发流程/查询操作，断言完整的 Flow Graph 生命周期、活跃交付关联、非法 patch 整体拒绝且零写入，以及本地 Worker 与 HTTP 在同一份 Graph 上互不丢更新。两入口用同一 revision 并发提交，只有一方成功，另一方返回 `DF_REVISION_CONFLICT` 或 `DF_LOCK_BUSY`。落败方重读后只替换原请求的 revision 再重试；两端完整快照必须一致，并同时保留两次写入。`script/verify-published.ts` 对从 npm registry 安装的精确版本运行同一探针，因此发布前与发布后的证据共用同一个入口。
+- **消费探针隔离**：探针为 Worker、HTTP、Node 和 SEA 构造白名单环境，仅继承可执行文件搜索路径，并将受控 `gh` 放在首位。`HOME`、`WOPAL_HOME` 和 `GH_CONFIG_DIR` 指向本轮临时目录。运行时之间只交接临时目录路径，不把宿主环境或凭据写入磁盘，也不访问真实 GitHub。
+- **跨项目本地集成**：跨项目本地集成会构建发布形状的 SDK 叠加层，而不往 manifest 或 lockfile 里提交常驻的 `file:`/`link:` 依赖。
 
 ## Data and State Model
 
-- SDK artifacts are stateless generated clients and self-contained Worker code (`packages/sdk/js/dist/` + `openapi.json`), carrying zero persistent runtime databases of their own.
-- Local Worker invocations accept explicit host context (`HostContext: { wopalHome, directory? }`) per invocation without caching mutated global state across callers.
+- SDK 产物是生成的无状态客户端与自包含 Worker 代码（`packages/sdk/js/dist/` + `openapi.json`），自身不携带任何持久化运行时数据库。
+- 本地 Worker 每次调用都接收显式宿主上下文（`HostContext: { wopalHome, directory? }`），不在调用方之间缓存被改写过的全局状态。
 
 ## Business Rules and Failure Boundaries
 
-1. `@wopal/ellamaka-sdk` is the sole external platform SDK; root imports execute zero runtime side effects.
-2. Public OpenAPI (`openapi.json`) matches the Public Platform subset of live `GET /doc`; App BFF schemas never enter public SDK exports or SemVer compatibility commitments.
-3. `/http` and `/local` share identical generated DTOs/error unions (`SETUP_*`, `ONTOLOGY_*`, `SPACE_*`); `/local` rejects Setup and Runtime operations cleanly before business execution and bundles zero unpublished private runtime dependencies.
-4. `createEllamakaServer` / `createEllamakaTui` host helpers separate process lifecycle cleanly from transport and business schemas.
-5. `PluginInput.client` preserves legacy wrapper parameters backed by canonical generated operations rather than reintroducing dual DTO definitions; removed operations fail explicitly rather than faking success.
+1. `@wopal/ellamaka-sdk` 是唯一的外部平台 SDK；根导入执行零运行时副作用。
+2. 公共 OpenAPI（`openapi.json`）与运行中 `GET /doc` 的公共平台子集一致；App BFF 的 schema 永不进入公共 SDK 导出或 SemVer 兼容承诺。
+3. `/http` 与 `/local` 共享完全相同的生成 DTO 与错误联合（`SETUP_*`、`ONTOLOGY_*`、`SPACE_*`）；`/local` 在执行任何业务逻辑之前就干净地拒绝 Setup 与 Runtime 操作，且不打包任何未发布的私有运行时依赖。
+4. `createEllamakaServer` / `createEllamakaTui` 宿主辅助把进程生命周期与传输、业务 schema 干净分离。
+5. `PluginInput.client` 沿用旧包装参数，但背后由 canonical 生成操作支撑，不重新引入双套 DTO 定义；被移除的操作会显式失败，而不是伪装成功。

@@ -36,6 +36,7 @@ type OpenApiSchema = {
   anyOf?: OpenApiSchema[]
   description?: string
   enum?: Array<string | boolean>
+  examples?: unknown[]
   items?: OpenApiSchema
   maximum?: number
   minimum?: number
@@ -71,7 +72,50 @@ const QueryParameterSchemas: Record<string, OpenApiSchema> = {
   "GET /api/session start": { type: "number" },
   "GET /api/session roots": QueryBooleanOpenApi,
   "GET /api/session/{sessionID}/message limit": { type: "number" },
+  "GET /wopal-space/spaces/{name}/issues limit": { type: "integer", minimum: 1, maximum: 100 },
+  "GET /wopal-space/spaces/{name}/issues/view number": { type: "integer", minimum: 1 },
+  "GET /wopal-space/spaces/{name}/plans offset": { type: "integer", minimum: 0 },
+  "GET /wopal-space/spaces/{name}/plans limit": { type: "integer", minimum: 1, maximum: 100 },
+  "GET /wopal-space/spaces/{name}/proposals offset": { type: "integer", minimum: 0 },
+  "GET /wopal-space/spaces/{name}/proposals limit": { type: "integer", minimum: 1, maximum: 100 },
 }
+
+/**
+ * Development-flow and read-only query operations keep their explicit `null`
+ * types. The legacy global strip would otherwise turn genuine `null` (unset
+ * revision, worktree, conclusions) into required strings for this contract.
+ */
+/**
+ * Node patches are closed objects in the public contract: an unknown key is a
+ * caller error, not extension space. The schema keeps unknown keys visible at
+ * decode time so the domain can reject the whole transaction, which means the
+ * generated `additionalProperties: false` must be restored here.
+ */
+function restoreClosedObject(schema: OpenApiSchema | undefined): void {
+  if (!schema) return
+  if (schema.type === "object" && schema.properties && schema.additionalProperties === undefined)
+    schema.additionalProperties = false
+  for (const value of Object.values(schema.properties ?? {})) restoreClosedObject(value)
+  if (schema.items) restoreClosedObject(schema.items)
+  for (const value of schema.anyOf ?? []) restoreClosedObject(value)
+  for (const value of schema.oneOf ?? []) restoreClosedObject(value)
+  for (const value of schema.allOf ?? []) restoreClosedObject(value)
+  if (schema.additionalProperties && typeof schema.additionalProperties === "object")
+    restoreClosedObject(schema.additionalProperties)
+}
+
+const FlowAndQueryRoutes = new Set([
+  "POST /wopal-space/spaces/{name}/df/create",
+  "POST /wopal-space/spaces/{name}/df/update",
+  "POST /wopal-space/spaces/{name}/df/remove",
+  "GET /wopal-space/spaces/{name}/df/status",
+  "GET /wopal-space/spaces/{name}/issues",
+  "GET /wopal-space/spaces/{name}/issues/view",
+  "GET /wopal-space/spaces/{name}/plans",
+  "GET /wopal-space/spaces/{name}/plans/view",
+  "GET /wopal-space/spaces/{name}/proposals",
+  "GET /wopal-space/spaces/{name}/proposals/view",
+])
 
 const LegacyComponentDescriptions: Record<string, string> = {
   LogLevel: "Log level",
@@ -107,12 +151,17 @@ function matchLegacyOpenApi(input: Record<string, unknown>) {
       const operation = item[method]
       if (!operation) continue
       const isV2Api = isV2ApiPath(path)
+      const isFlowQuery = FlowAndQueryRoutes.has(`${method.toUpperCase()} ${path}`)
       if (operation.requestBody) {
         // The legacy OpenAPI surface never marked request bodies as required.
         // Keep that SDK surface stable while the HttpApi spec is tightened.
-        delete operation.requestBody.required
+        if (!isFlowQuery) delete operation.requestBody.required
         const body = operation.requestBody.content?.["application/json"]
-        if (body?.schema) body.schema = stripOptionalNull(structuredClone(body.schema))
+        if (body?.schema && !isFlowQuery) body.schema = stripOptionalNull(structuredClone(body.schema))
+        // Nested `anyOf: [nullable, null]` collapses to a duplicate union the
+        // generator emits as `T | null | null`; flatten it for this contract.
+        if (body?.schema && isFlowQuery) body.schema = flattenNullableUnions(body.schema)
+        if (body?.schema && isFlowQuery) restoreClosedObject(body.schema)
         if (path === "/experimental/workspace" && method === "post") {
           // Workspace creation fields `branch` and `extra` are Schema.NullOr —
           // genuinely nullable, not just optional. Re-add the null that the
@@ -140,7 +189,10 @@ function matchLegacyOpenApi(input: Record<string, unknown>) {
       }
       for (const response of Object.values(operation.responses ?? {})) {
         for (const content of Object.values(response.content ?? {})) {
-          if (content.schema) content.schema = stripOptionalNull(structuredClone(content.schema))
+          if (content.schema)
+            content.schema = isFlowQuery
+              ? flattenNullableUnions(content.schema)
+              : stripOptionalNull(structuredClone(content.schema))
         }
       }
       if (!isV2Api) {
@@ -150,6 +202,16 @@ function matchLegacyOpenApi(input: Record<string, unknown>) {
         delete operation.security
         delete operation.responses?.["401"]
         normalizeLegacyErrorResponses(operation)
+        // Flow/query 400s combine domain errors with the middleware's decode error.
+        // Keep the domain arm and describe the actual non-/api wire body.
+        const badRequest = operation.responses?.["400"]?.content?.["application/json"]?.schema
+        if (isFlowQuery && badRequest?.anyOf) {
+          badRequest.anyOf = badRequest.anyOf.map((schema) =>
+            schema.$ref === "#/components/schemas/InvalidRequestError"
+              ? { $ref: "#/components/schemas/BadRequestError" }
+              : schema,
+          )
+        }
       }
       normalizeLegacyOperation(operation, path, method)
       if ((path === "/event" || path === "/global/event") && method === "get") {
@@ -173,6 +235,33 @@ function matchLegacyOpenApi(input: Record<string, unknown>) {
   }
   deleteUnusedLegacyErrorComponents(spec)
   return input
+}
+
+function flattenNullableUnions(schema: OpenApiSchema): OpenApiSchema {
+  // Effect emits annotations on refined numeric fields in a separate allOf part.
+  const metadata = schema.allOf?.length === 1 ? schema.allOf[0] : undefined
+  if (metadata && Object.keys(metadata).every((key) => key === "description" || key === "examples")) {
+    delete schema.allOf
+    Object.assign(schema, metadata)
+  }
+  const union = schema.anyOf ?? schema.oneOf
+  if (union) {
+    const flattened = union.flatMap((item) => {
+      const inner = item.anyOf ?? item.oneOf
+      if (inner && Object.keys(item).every((key) => key === "anyOf" || key === "oneOf")) return inner
+      return [item]
+    })
+    const unique = flattened.filter(
+      (item, index) => flattened.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(item)) === index,
+    )
+    if (schema.anyOf) schema.anyOf = unique.map(flattenNullableUnions)
+    if (schema.oneOf) schema.oneOf = unique.map(flattenNullableUnions)
+  }
+  if (schema.properties) {
+    for (const [key, value] of Object.entries(schema.properties)) schema.properties[key] = flattenNullableUnions(value)
+  }
+  if (schema.items) schema.items = flattenNullableUnions(schema.items)
+  return schema
 }
 
 function isV2ApiPath(path: string) {
@@ -518,7 +607,12 @@ function normalizeParameter(param: OpenApiParameter, route: string) {
   if (param.in === "query") {
     const override = QueryParameterSchemas[`${route} ${param.name}`]
     if (override) {
-      param.schema = override
+      const { description, examples } = stripOptionalNull(param.schema)
+      param.schema = {
+        ...override,
+        ...(description && { description }),
+        ...(examples?.length && { examples: examples.map(Number) }),
+      }
       return
     }
   }

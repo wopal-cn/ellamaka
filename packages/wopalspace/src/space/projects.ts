@@ -121,11 +121,10 @@ function collectProjects(
 }
 
 /**
- * Registered projects: Git repositories under the Space root's `projects/`
- * directory, each with the linked worktrees that live under
- * `.worktrees/`. Read-only; nothing outside the root is followed.
+ * Discover registered project identities without running Git. Read-only;
+ * nothing outside the Space root is followed.
  */
-export function listSpaceProjects(root: string, git: GitRunner): SpaceProjectsResult {
+export function listSpaceProjectIdentities(root: string): SpaceProject[] {
   const resolvedRoot = realOrUndefined(root)
   if (resolvedRoot === undefined) {
     throw new SpaceServiceError({
@@ -137,6 +136,12 @@ export function listSpaceProjects(root: string, git: GitRunner): SpaceProjectsRe
   const found: SpaceProject[] = []
   const projectsRoot = join(resolvedRoot, "projects")
   if (existsSync(projectsRoot)) collectProjects(resolvedRoot, projectsRoot, "projects", found, 0)
+  return found.sort((a, b) => a.path.localeCompare(b.path))
+}
+
+export function listSpaceProjects(root: string, git: GitRunner): SpaceProjectsResult {
+  const found = listSpaceProjectIdentities(root)
+  const resolvedRoot = realpathSync(root)
   const items = found
     .map((project) => ({
       ...project,

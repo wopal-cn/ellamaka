@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { githubLoginEnvironment } from "../github-credentials"
+import { githubTokenHeaders, runGithubCli, type GhRunner } from "../github-request"
 import { githubIdentity } from "./contributions"
 import { OntologyServiceError, type ForkProvisioner, type PullRequestQuery, type PullRequestSnapshot } from "./types"
 
@@ -108,19 +108,9 @@ export function createGitHubPullRequestQuery(
 
 export const githubPullRequestQuery = createGitHubPullRequestQuery()
 
-/** One `gh` invocation boundary; tests inject this instead of running GitHub. */
-export type GhRunner = (args: readonly string[], cwd: string) => Promise<string>
+export type { GhRunner } from "../github-request"
 
-const runGh: GhRunner = async (args, cwd) => {
-  const { stdout } = await execFileAsync("gh", [...args], {
-    cwd,
-    encoding: "utf8",
-    timeout: 60_000,
-    maxBuffer: MAX_BUFFER,
-    env: githubLoginEnvironment(),
-  })
-  return stdout
-}
+const runGh: GhRunner = runGithubCli
 
 interface GitHubParentView {
   readonly full_name?: unknown
@@ -227,13 +217,7 @@ export function createGitHubForkProvisioner(options: GitHubForkProvisionerOption
     }
   }
 
-  function tokenHeaders(token: string): Record<string, string> {
-    return {
-      Authorization: "Bearer " + token,
-      Accept: "application/vnd.github+json",
-      "User-Agent": "wopal-ontology",
-    }
-  }
+  const tokenHeaders = githubTokenHeaders
 
   async function httpLogin(token: string): Promise<string> {
     const response = await fetcher("https://api.github.com/user", { headers: tokenHeaders(token) })

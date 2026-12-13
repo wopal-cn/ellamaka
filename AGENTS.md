@@ -176,6 +176,8 @@ Use the assembled `df-implement-review` skill for code-change review and `df-pro
 
 Subdirectory `AGENTS.md` files inherit this review process and add only their local checkpoints. In particular, verify that changes preserve Ellamaka ownership boundaries, generated contract/client consistency, code ↔ tests ↔ owning `docs/DESIGN-<module>.md` synchronization on observable contract changes, the canonical Testing/TDD inheritance chain, the owning package's test runner/layer rules, and any real host or packaged-artifact validation required by the changed boundary.
 
+For public API changes, read the generated documentation as a caller: check that examples state their prerequisites, fields explain their business meaning, and failures tell callers how to recover.
+
 ## User-Supplied Rules
 
 - Regenerate the JS SDK with `./packages/sdk/js/script/build.ts`.

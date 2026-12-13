@@ -1,8 +1,12 @@
 import { Global } from "@wopal/ellamaka-core/global"
 import { Context, Effect, Layer } from "effect"
 import {
+  createGithubRequest,
   createOntologyService,
+  createPublicQueries,
   createSpaceService,
+  spaceByName,
+  type PublicQueries,
   type ForkProvisioner,
   type HostContext,
   type OntologyService,
@@ -30,6 +34,8 @@ export interface WopalSpaceHost {
   readonly host: HostContext
   readonly ontology: OntologyService
   readonly space: SpaceService
+  /** Read-only development-flow and entity queries over registered Spaces. */
+  readonly queries: PublicQueries
   /** Registered Space facts by stable name; read-only, no Runtime bootstrap. */
   readonly findSpace: (name: string) => RegisteredSpace | undefined
   /** Internal bootstrap seam: rebase this process before any Setup write. */
@@ -86,6 +92,12 @@ const prepare = async (
 export interface WopalSpaceHostOverrides {
   /** Test seam for fork mode; production uses the authenticated gh adapter. */
   readonly fork?: ForkProvisioner
+  /**
+   * Test seam for GitHub reads. Production always builds the real authenticated
+   * adapter; tests supply a deterministic remote that never reads host
+   * credentials or performs real network requests.
+   */
+  readonly github?: (wopalHome: string) => (path: string, cwd: string) => Promise<unknown>
   /** Test-only trusted host context; production still resolves Global.Path.wopalHome. */
   readonly host?: HostContext
   /** Test-only Git runner for isolated Space operations without host gitconfig dependency. */
@@ -102,7 +114,16 @@ const make = (overrides: WopalSpaceHostOverrides = {}) =>
         prepareInstance: (input) => prepare(host.wopalHome, input),
         inspectPreparation: (input) => preparationFacts(host.wopalHome, input.spacePath),
       })
-      return { host, ontology, space }
+      const queries = createPublicQueries({
+        resolveSpace: (name) => {
+          const registered = spaceByName(host.wopalHome, name)
+          return { name: registered.name, root: registered.path, branch: registered.branch }
+        },
+        ...(overrides.spaceGit ? { git: overrides.spaceGit } : {}),
+        wopalHome: host.wopalHome,
+        request: overrides.github ? overrides.github(host.wopalHome) : createGithubRequest({ wopalHome: host.wopalHome }),
+      })
+      return { host, ontology, space, queries }
     }
     let current = build(overrides.host ?? { wopalHome: Global.Path.wopalHome })
     return Service.of({
@@ -114,6 +135,9 @@ const make = (overrides: WopalSpaceHostOverrides = {}) =>
       },
       get space() {
         return current.space
+      },
+      get queries() {
+        return current.queries
       },
       findSpace: (name: string) => current.space.list().items.find((item) => item.name === name),
       rebindHome(path: string) {

@@ -18,7 +18,7 @@
 | `build.sh`            | 构建 CLI / Desktop                       |
 | `release-cli.sh`      | CLI 一步发布（推断 → bump → tag → push） |
 | `release-desktop.sh`  | Desktop 一步发布                         |
-| `release-npm.sh`      | SDK / Plugin 独立 npm 发布               |
+| `release-npm.sh`      | SDK / Plugin 独立 npm 发布（预览 / `--confirm` 正式发布） |
 | `withdraw-release.sh` | 整版撤回已发布版本                       |
 | `dev.sh`              | 本地开发服务器（tui / serve / desktop）  |
 | `scalar-doc.ts`       | Scalar API 文档与调试                    |
@@ -73,9 +73,12 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 
 ```bash
 ./scripts/release-npm.sh [--package <name>]... [--patch|--minor|--major] [--dry-run] [--no-push] [--no-watch] [version]
+./scripts/release-npm.sh --package @wopal/ellamaka-sdk --minor --dry-run                 # 预览目标版本、tag 与范围
+./scripts/release-npm.sh --package @wopal/ellamaka-sdk --minor --confirm --yes           # 非交互终端正式发布
+./scripts/release-npm.sh --package @wopal/ellamaka-sdk --minor --confirm                 # 交互终端人工确认后发布
 ```
 
-`@wopal/ellamaka-sdk` 与 `@wopal/ellamaka-plugin` 各自使用 manifest 版本，默认选中两包，也可重复 `--package` 指定完整包名。当前发布入口只开放 stable `X.Y.Z`；默认 `--patch`，单包可显式给版本。Plugin 依赖的 SDK 版本必须已经发布，或与 Plugin 同次发布；正式执行只允许 clean `main` 且必须与 `origin/main` 对齐。
+`@wopal/ellamaka-sdk` 与 `@wopal/ellamaka-plugin` 各自使用 manifest 版本，默认选中两包，也可重复 `--package` 指定完整包名。当前发布入口只开放 stable `X.Y.Z`；默认 `--patch`，单包可显式给版本。不带 `--confirm` 时一律按 `--dry-run` 只打印发布计划；`--confirm` 才会真正发布，其中非交互终端必须加 `--yes`，交互终端可用 `--confirm` 并人工确认。Plugin 依赖的 SDK 版本必须已经发布，或与 Plugin 同次发布；正式执行只允许 clean `main` 且必须与 `origin/main` 对齐。
 
 流程：仅 bump 选中包 → npm publish preflight 与 clean-install → commit → 带包名和各自版本的 `ellamaka-npm-v...` tag → push → `publish-ellamaka-npm.yml`。独立 workflow 在 publish 前运行 publisher 回归测试、真实 pack，并在源码树外执行 clean-install smoke；npm OIDC trusted publisher 需授权该 workflow 文件。
 

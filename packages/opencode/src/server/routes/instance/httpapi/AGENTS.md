@@ -1,7 +1,7 @@
 ---
 name: httpapi route rules
 description: Effect HttpApi route patterns for instance endpoints, including streaming HTTP responses
-maintenance: Maintain only when a long-lived HttpApi route pattern or streaming response contract changes; never record one-off route fixes. Maintaining this file must follow the agent-rules maintenance specification in space-master.
+maintenance: Maintain only when a long-lived HttpApi route pattern or public API documentation contract changes; never record one-off route fixes. Maintaining this file must follow the agent-rules maintenance specification in space-master.
 ---
 
 # HttpApi Route Patterns
@@ -45,3 +45,5 @@ Use `Effect.provideService(...)` in middleware only for request-derived context,
 Public JSON errors should be explicit `Schema.ErrorClass` contracts declared on each endpoint. Use built-in `HttpApiError.*` classes only when their empty/tagged body is the intended wire shape; for SDK-visible errors with messages, define an API error schema such as `ApiNotFoundError` and fail with that exact declared error. Keep domain and storage services free of HttpApi types, and translate expected domain errors at the handler boundary.
 
 When adding middleware, declare endpoint-contract middleware on the owning `HttpApiGroup` and provide its implementation layer at the assembly boundary in `server.ts`. Keep router middleware for truly raw fallback routes or global transport policy.
+
+For each new public endpoint, describe the operation, its prerequisites and side effects, and each path/query parameter and public payload field in the owning HttpApi/Effect Schema. Supply concrete, schema-valid examples that satisfy domain prerequisites. Document stable business error codes under their actual HTTP statuses, including recovery and any failures returned inside a successful response. Preserve required bodies and explicit nulls in the generated contract. Extend `test/server/httpapi-server-openapi.test.ts` for mechanically checkable requirements; verify example and error semantics in review.

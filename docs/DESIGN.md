@@ -1,13 +1,13 @@
 # Ellamaka
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-11
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 
 ## Project Role
 
-Ellamaka 是 WopalSpace 的底层执行引擎、Server Host 与官方 GUI Host，围绕 OpenCode 定制演进。它拥有 Core/DSH 双核心宿主、Agent、Session、PTY、Tool 与运行时配置语义；同仓内 private `@wopal/wopalspace` 拥有 Setup、Ontology 与 Space 应用服务，`@wopal/ellamaka-app` 拥有 `/onboarding` 与 `/workbench` 界面及其私有 App BFF；Product 安装升级、Evolution 与 Skill 生命周期由 Wopal CLI 拥有。
+Ellamaka 是 WopalSpace 的底层执行引擎、Server Host 与官方 GUI Host，围绕 OpenCode 定制演进。它拥有 Core/DSH 双核心宿主、Agent、Session、PTY、Tool 与运行时配置语义；同仓内 private `@wopal/wopalspace` 拥有 Setup、Ontology、Space 应用服务，以及开发流程记账与只读 Issue/Plan/Proposal 查询，`@wopal/ellamaka-app` 拥有 `/onboarding` 与 `/workbench` 界面及其私有 App BFF；Product 安装升级、Evolution 与 Skill 生命周期由 Wopal CLI 拥有。
 
 依赖方向固定为 **WopalSpace → Ellamaka**：底层 Runtime domain（`ellamaka-core`、Session、Agent、PTY、Tool）不反向引入 WopalSpace 或 App BFF。对外仅发布一个平台服务 SDK（`@wopal/ellamaka-sdk`）与一个插件契约包（`@wopal/ellamaka-plugin`），私有 App BFF 契约只供 `@wopal/ellamaka-app` 内部生成客户端消费。
 
@@ -33,7 +33,7 @@ Ellamaka 是 WopalSpace 的底层执行引擎、Server Host 与官方 GUI Host�
 | Logging Architecture | 角色分域日志路由、保留修剪、`TRACE` 类别注册与脱敏边界 | `packages/ellamaka-core/src/util/log.ts`, `packages/ellamaka-core/src/effect/logger.ts`, `packages/ellamaka-cordis/src/log-bridge.ts`, `packages/opencode/src/cli/log-level.ts` | [DESIGN-logging.md](./DESIGN-logging.md) |
 | Onboarding & Setup | `/onboarding` 初始化流程、`wopal setup` 启动器与 Home 绑定生命周期 | `packages/wopalspace/src/setup/`, `packages/ellamaka-app/src/pages/onboarding/` | [DESIGN-onboarding.md](./DESIGN-onboarding.md) |
 | Quality Gates | lint、格式化、CSS 门禁、测试隔离基座与 TISO 规则、收缩基线、提交钩子与夜间 CI | `packages/opencode/script/lint-gate/`, `packages/opencode/script/format/`, `packages/opencode/script/test-isolation/`, `packages/ellamaka-core/test/lib/`, `packages/ellamaka-app/script/check-test-order-isolation.ts`, `.oxlintrc.json`, `.prettierignore`, `.ci/oxlint-baseline.json`, `.ci/test-isolation-baseline.json`, `.husky/pre-commit`, `.github/workflows/ci.yml`, `packages/opencode/script/ci-local.sh` | [DESIGN-quality-gates.md](./DESIGN-quality-gates.md) |
-| WopalSpace Application Domain | private `@wopal/wopalspace` 的 Setup、Ontology 与 Space 业务实现 | `packages/wopalspace/src/` | [DESIGN-wopalspace.md](./DESIGN-wopalspace.md) |
+| WopalSpace Application Domain | private `@wopal/wopalspace` 的 Setup、Ontology、Space 业务实现，以及开发流程与只读查询 | `packages/wopalspace/src/` | [DESIGN-wopalspace.md](./DESIGN-wopalspace.md) |
 | Ontology Synchronization | Ontology source-chain 状态模型、同步事务与 history reconciliation | `packages/wopalspace/src/ontology/sync.ts` | [DESIGN-wopalspace-ontology-sync.md](./DESIGN-wopalspace-ontology-sync.md) |
 | Workbench UI & App BFF | Official Workbench、Chat 时间线、模型选择、PTY 客户端管理与 App BFF | `packages/ellamaka-app/src/pages/workbench/`, `packages/ellamaka-app/src/pages/session/`, `packages/ellamaka-app/src/context/local.tsx`, `packages/ellamaka-app/src/context/model-variant.ts`, `packages/opencode/src/server/routes/instance/httpapi/groups/workbench.ts`, `packages/ellamaka-app/src/components/settings-gateway.tsx`, `packages/ellamaka-app/src/components/prompt-input.tsx`, `packages/ellamaka-app/src/components/prompt-input/`, `packages/ellamaka-core/src/session-settings.ts`, `packages/opencode/src/cli/cmd/tui/` | [DESIGN-workbench.md](./DESIGN-workbench.md) |
 

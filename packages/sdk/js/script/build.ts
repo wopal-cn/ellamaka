@@ -6,6 +6,7 @@ process.chdir(dir)
 
 import { $ } from "bun"
 import path from "path"
+import ts from "typescript"
 
 import { createClient } from "@hey-api/openapi-ts"
 import { normalizeGeneratedUnions } from "./normalize-unions"
@@ -51,6 +52,40 @@ await createClient({
 // Remove redundant union members emitted by the generator while preserving their meaning.
 const typesPath = "./src/v2/gen/types.gen.ts"
 await Bun.write(typesPath, normalizeGeneratedUnions(await Bun.file(typesPath).text()))
+
+// @hey-api/openapi-ts 0.90.10 checks each flat body property's own `required`
+// instead of the enclosing object's list. Use the correctly generated Data
+// types for these new operations, leaving legacy calls and serialization alone.
+const sdkPath = "./src/v2/gen/sdk.gen.ts"
+const sdkSource = await Bun.file(sdkPath).text()
+const sdkFile = ts.createSourceFile(sdkPath, sdkSource, ts.ScriptTarget.Latest, true)
+const df = sdkFile.statements.find(
+  (statement): statement is ts.ClassDeclaration => ts.isClassDeclaration(statement) && statement.name?.text === "Df",
+)
+const methods = ["create", "update", "remove"] as const
+const inputs = methods.map((method) => `WopalSpaceSpaceDf${method[0].toUpperCase()}${method.slice(1)}Data`)
+const edits = methods.map((method, index) => {
+  const declaration = df?.members.find(
+    (member): member is ts.MethodDeclaration =>
+      ts.isMethodDeclaration(member) && member.name.getText(sdkFile) === method,
+  )
+  const params = declaration?.parameters[0]
+  if (!params?.type || params.name.getText(sdkFile) !== "parameters" || !ts.isTypeLiteralNode(params.type)) {
+    throw new Error(`Flat DF input patch did not apply to ${method}; @hey-api/openapi-ts output may have changed`)
+  }
+  const type = inputs[index]
+  return {
+    start: params.type.getStart(sdkFile),
+    end: params.type.end,
+    replacement: `${type}["path"] & ${type}["body"]`,
+  }
+})
+let patchedSdk = sdkSource
+for (const { start, end, replacement } of edits.sort((a, b) => b.start - a.start)) {
+  patchedSdk = patchedSdk.slice(0, start) + replacement + patchedSdk.slice(end)
+}
+const importLine = `import type { ${inputs.join(", ")} } from "./types.gen.js"\n`
+await Bun.write(sdkPath, patchedSdk.replace(/^(\/\/[^\n]+\n)/, `$1\n${importLine}`))
 
 // Patch a @hey-api/openapi-ts codegen bug: SseFn incorrectly passes the
 // endpoint's TError into the second generic of ServerSentEventsResult, which

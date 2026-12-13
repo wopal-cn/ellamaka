@@ -53,6 +53,7 @@ export {
 export {
   SpaceServiceError,
   createSpaceService,
+  spaceByName,
   spaceErrorCodes,
   type RegisteredOntology,
   type RegisteredSpace,
@@ -132,3 +133,34 @@ export {
   type SetupState,
   type SetupStepStatus,
 } from "./setup"
+
+export {
+  FlowError,
+  createFlowService,
+  validateFlowIdentities,
+  validateGraph,
+  validateTransition,
+  type FlowDelivery,
+  type FlowErrorCode,
+  type FlowGraph,
+  type FlowNode,
+  type FlowResult,
+  type FlowSource,
+  type FlowStatus,
+  type FlowWorktree,
+} from "./df"
+
+export { IssueError } from "./issue/query"
+export type { RepositoryIdentity } from "./issue/repository"
+export { GithubRequestError, createGithubRequest } from "./github-request"
+export { PlanError, parsePlan } from "./plan/parse"
+export type { ParsedPlan, PlanTask } from "./plan/parse"
+export { ProposalError } from "./proposal/parse"
+export {
+  createPublicQueries,
+  type ActiveDelivery,
+  type GraphAssociation,
+  type GraphStatus,
+  type PublicQueryOptions,
+} from "./query/compose"
+export type { PublicQueries, QuerySpace } from "./query/compose"

@@ -19,7 +19,7 @@ maintenance: Maintain this file only when long-lived implementation, testing, de
 
 ### Source organization
 
-- Split `src/` by business domain first. The stable owners are Setup, Ontology, Space, and Product Settings. When a domain grows beyond one cohesive file into multiple responsibilities, converge it under the corresponding `src/<domain>/`; do not create empty directory layers merely for symmetry.
+- Split `src/` by business domain first. The stable owners are Setup, Ontology, Space, Development Flow, Issue, Plan, Proposal, and Product Settings. When a domain grows beyond one cohesive file into multiple responsibilities, converge it under the corresponding `src/<domain>/`; do not create empty directory layers merely for symmetry.
 - Do not duplicate business logic by caller such as Web, CLI, or Desktop, and do not organize the package root into cross-cutting technical buckets such as `services/`, `models/`, or `adapters/`. A source path should make the business owner obvious.
 - Each domain owns its domain types, rules, services, and domain-specific adapters/helpers. Domains depend on one another only through explicit exported contracts/services; deep imports into another domain's internals are forbidden.
 - Keep `src/index.ts` as the package export boundary only. It must not own business workflows, I/O, bootstrap, resource lifecycles, or complex state decisions.
@@ -57,6 +57,7 @@ Use the repository's existing tooling; do not create a separate test framework f
 - Do not expose arbitrary filesystem, Git, Shell, or process execution. Every low-level capability must be constrained by a concrete business operation and limited to the scope it owns.
 - Resolve every path from trusted host context, then normalize, realpath-check, and enforce the operation's business boundary. Caller input must not replace the host root or broaden access.
 - Query/inspect operations remain read-only: they must not create Runtime instances, start background work, or cause hidden persistent side effects.
+- DF bookkeeping is not workflow execution: it validates delivery facts and owns only `flow-graph.json`; it never runs Git, review, correction, Issue writes, or document migration. Query operations read authoritative owners and are linked only at the public composition boundary, never by making Issue/Plan/Proposal depend on DF.
 - Write operations with preview/apply semantics must share the same decision logic. Preview performs zero writes; apply rereads and validates critical facts before the first persistent mutation.
 - Multi-step writes define explicit commit, cancellation, and recovery boundaries. Failures return explainable state and must not leave an ambiguous half-completed result.
 - Existing user files, unrelated dirty changes, and persisted state are protected by default. An operation may modify only the touch-set it explicitly owns.
@@ -94,6 +95,8 @@ Inherit the review process and defect-report boundary from `../../AGENTS.md`; th
 - Check that query/import paths do not introduce hidden side effects, Runtime bootstrap, network access, or process activity.
 - Check that paths remain confined by trusted host roots and business boundaries, including realpath/symlink escape cases.
 - Check that preview and apply share decision logic and that pre-write revalidation, partial success, cancel/retry, and failure recovery remain explainable.
+- Check that DF validates the complete candidate snapshot without mutating it, keeps the Graph-only lock from ever touching Git, and exposes no Git/workflow write surface.
+- Check that query operations stay read-only under isolated fixtures: no fetch, checkout, runtime start, or sparse change.
 - Check that user content, dirty changes, persisted state, and secrets remain within their protected boundaries.
 - Check that tests use the correct layer and isolated fixtures, and that new tests cannot be silently omitted by package-local or root runners.
 

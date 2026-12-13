@@ -14,6 +14,8 @@ function testHost(spaces: Array<{ id: string; name: string; path: string }>, pro
   return {
     host: { wopalHome: "/unused" },
     rebindHome: () => {},
+    // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- these tests never exercise the public query surface
+    queries: {} as never,
     // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- the provisioner never queries ontology
     ontology: {} as never,
     findSpace: () => undefined,

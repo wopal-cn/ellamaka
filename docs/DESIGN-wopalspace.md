@@ -1,11 +1,11 @@
 # WopalSpace Application Domain
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-12
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
-> **Scope**: Internal `@wopal/wopalspace` application domain covering Setup, Ontology, Space, and narrow Product Settings mutations
+> **Scope**: Internal `@wopal/wopalspace` application domain covering Setup, Ontology, Space, development-flow accounting, read-only Issue/Plan/Proposal queries, and narrow Product Settings mutations
 
 ## Overview and Scope
 
@@ -16,11 +16,16 @@
 | `setup` | First-run Home lock/bootstrap, setup inspection, single-flight plan/execute/progress/cancel, `.setup` recovery state, GitHub/provider credential locking |
 | `ontology` | Ontology install (`clone`/`fork`), registry, local Git/source-chain inspection (`inspect`), remote fetch/PR lookup (`refresh`), quarantined sync (`preview`/`apply`), and capability pool enumeration |
 | `space` | Space resolution, listing, initialization/repair, `.wopal` sparse worktree assembly, sandboxed file queries/search/scan, sync, and capability selection (`include`/`exclude`/archetype) |
+| `df` | Flow Graph delivery-node accounting: `.wopal-space/flow-graph.json` domain validation, four operations, single-file revision, atomic replace, and a Graph-only cross-process lock |
+| `issue` | Read-only GitHub Issue queries over registered project remotes, with shared credential/request infrastructure at the package root |
+| `plan` | Read-only `wopal-plan/v1` Plan document parsing and query over registered projects and `.wopal` |
+| `proposal` | Read-only project, ontology, and product Proposal queries with commit/content source versions |
 | `product-settings` | Schema-validated writes to `$WOPAL_HOME/config/settings.jsonc` (`wopal.dsh.web.enabled` toggle and whole-object `wopal.gateway` configuration updates) |
 
 Non-goals explicitly excluded from `@wopal/wopalspace`:
 - Product package installation, repair, and cross-product inventory (owned by Wopal CLI Product);
 - Ontology evolution authoring/submission/worktree workflows (owned by Wopal CLI + `ontology-evolution` skills);
+- Development-workflow execution: Task progress, Git operations, review/approval automation, Issue/Plan/Proposal writes, and history migration stay with the Agent and the skills;
 - Ellamaka Runtime internals (`Session`, `Agent`, `PTY`, `Tool`, `CorePreparation` DSH mechanics);
 - Arbitrary multi-key Config Plane editing or unrestricted filesystem/shell execution APIs.
 
@@ -50,9 +55,10 @@ Non-goals explicitly excluded from `@wopal/wopalspace`:
 ### Compatibility Contract
 
 WopalSpace public operations uphold:
-- Stable `:name` registry keys (`displayName` is presentation-only) and uniform `{ items, total }` lists;
-- Uniform `PublicError` (`code`, `message`, optional redacted `suggestion`) mapped directly in `HttpApiEndpoint`;
-- Zero mutation on read-only operations (`inspect`, `list`, `search`, `status`, `scan`, `plan`, `capability.list`) — zero implicit network fetches, runtime instances, file repairs, or registry writes;
+- Stable `:name` registry keys (`displayName` is presentation-only); Setup/Ontology/Space/Plan/Proposal lists keep `{ items, total }`, Plan/Proposal add `offset`/`limit`/`hasMore` plus aggregate `failures`, and Issue lists use `{ items, nextCursor, failures }` cursor pagination;
+- Six development-flow queries attach `graphStatus` (`ok` | `missing` | `corrupted`), an optional `graphError` when corrupted, and `activeDeliveries` per record, all read from one Flow Graph snapshot;
+- Uniform `PublicError` (`code`, `message`, optional redacted `suggestion`) mapped directly in `HttpApiEndpoint`, including `DF_*`, `ISSUE_*`, `PLAN_*`, and `PROPOSAL_*` codes with the proposal's 400/403/404/409/500 classification;
+- Zero mutation on read-only operations (`inspect`, `list`, `search`, `status`, `scan`, `plan`, `capability.list`, all six query operations) — zero implicit network fetches, runtime instances, file repairs, registry writes, Git checkouts, or sparse changes;
 - Pre-write fact re-validation across every mutating transaction, preview/apply parity, realpath confinement inside registered Space roots, Git target validation, and strict secret redaction across plans, events, logs, and errors.
 
 ### Product Settings
@@ -100,6 +106,25 @@ Detailed onboarding UI sequencing and recovery rules live in [DESIGN-onboarding.
 | `space.status` / `space.sync` | `GET .../status` & `POST .../sync` | Reports live assembly/sparse/preparation facts; syncs shared ontology updates safely (`confirm: false` preview, `confirm: true` apply) |
 | `space.capability.add` / `.remove` | `POST\|DELETE .../capabilities` | Previews or applies capability assembly changes (`--local` Space `include`/`exclude` vs archetype defaults; adopts untracked Space assets cleanly). Optional `section` (open string, default `"ellamaka"`) applies exclusively to `plugin` selections and fails with `PublicError` (`capabilitySpecInvalid`) on non-plugin refs (`packages/wopalspace/src/space/capability.ts`). |
 
+### Development Flow and Query Endpoints
+
+All paths share the `/wopal-space/spaces/:name` prefix.
+
+| Operation | Method & Path | Semantics |
+| --- | --- | --- |
+| `df.create` | `POST .../df/create` | Creates one `pending` delivery node; an identical repeated create returns the current snapshot with `alreadyExists`, and an immutable-identity clash is `DF_NODE_CONFLICT` |
+| `df.update` | `POST .../df/update` | Applies the non-empty `node.patch`/`edge.add`/`edge.remove`/`group.set`/`group.remove` union atomically against one revision; omitting a field keeps it, explicit `null` clears it, `planIds` replaces as a whole set; a patch carrying a non-patchable key rejects the whole transaction with `DF_REFERENCE_INVALID` instead of applying the remaining fields |
+| `df.remove` | `POST .../df/remove` | Removes a `completed` (done-only) or `abandoned` (no outgoing-edge) node with its incident edges and group membership |
+| `df.status` | `GET .../df/status` | Returns the current snapshot plus matched and unsatisfied node ids; a missing file is an empty snapshot with `revision: null` |
+| `issue.list` / `.view` | `GET .../issues` & `.../issues/view` | Read-only GitHub Issue queries over registered project remotes, deduplicated across SSH/HTTPS; PRs excluded; cursor bound to scope and filters; failures keep their real category (`ISSUE_NOT_FOUND`, `ISSUE_REPO_NOT_FOUND`, `ISSUE_AUTH_REQUIRED`, `ISSUE_REMOTE_FAILED`) regardless of whether a fallback credential exists; proxy authentication failures are `ISSUE_REMOTE_FAILED`, not `ISSUE_AUTH_REQUIRED` |
+| `plan.list` / `.view` | `GET .../plans` & `.../plans/view` | Read-only `wopal-plan/v1` documents from registered projects and `.wopal` direct files plus `done/`; legacy files are skipped in list and rejected on view |
+| `proposal.list` / `.view` | `GET .../proposals` & `.../proposals/view` | Read-only project, ontology, and product Proposals with `commit`/`content` source versions; explicit branches only from verified isolated worktrees; identity is decided from candidate paths before any document is parsed, so a corrupt sibling cannot hide a duplicate identity; the default and all-products queries keep successful items and report each unavailable scope in `failures`; an explicit project, ontology, or `productId` scope returns its stable error |
+
+The four `df.*` operations are the only writes in this group. They take a Graph-only exclusive lock, re-read and compare the whole `revision`, validate the complete candidate snapshot, and atomically replace the file; a busy lock is `DF_LOCK_BUSY` and is never force-taken. No operation touches Git, reviews, Issues, or documents.
+
+Six query operations read one Flow Graph snapshot per call and attach `activeDeliveries` (non-`done` nodes) plus `graphStatus`; a corrupted graph still returns entity results with `graphStatus: "corrupted"` and `graphError`. The composition layer lives at the Server boundary, so Issue/Plan/Proposal never depend on DF.
+
+
 ## Setup, Core Preparation, and Domain Semantics
 
 ### Setup Host Separation & Preparation
@@ -125,6 +150,7 @@ Space identity rests on the Space registry, root path, `space/<name>` branch, `.
 | `$WOPAL_HOME/config/settings.jsonc` | Host settings + `product-settings` | Canonical JSONC for `wopal.dsh.web.enabled`, `wopal.gateway`, `wopal.execution.*` |
 | Ontology registry & repo | `@wopal/wopalspace/ontology` | Local registry JSON + actual Git repo (`origin` / `upstream`) |
 | Space registry & `<space>/.wopal` | `@wopal/wopalspace/space` | Space registry + sparse worktree + `.wopal-space/space-meta.json` |
+| `<space>/.wopal-space/flow-graph.json` | `@wopal/wopalspace/df` | Single local runtime snapshot (`wopal-flow-graph/v1`); whole-snapshot `revision`, Graph-only lock and atomic temp files under `flow-graph.json.*`; not committed to Git |
 | Setup active plan/run cache | `createSetupService` memory | Single in-flight lock + bounded `MAX_RETAINED = 64` history |
 
 ## Business Rules and Failure Boundaries
@@ -133,5 +159,9 @@ Space identity rests on the Space registry, root path, `space/<name>` branch, `.
 2. Core Runtime (`Session`/`Agent`/`PTY`/`Tool`) maintains zero reverse dependency on `@wopal/wopalspace`.
 3. Every mutating setup action requires a locked Home (`SETUP_HOME_UNCONFIRMED` otherwise) and valid plan fingerprint (`SETUP_PLAN_STALE` on external drift); once locked, Home cannot be re-selected in-process (`SETUP_HOME_LOCKED`), failed persistence keeps Home unlocked (`SETUP_HOME_PERSIST_FAILED`), and `setup.complete` fails closed on unmet goals (`SETUP_INCOMPLETE`) or state-file write errors (`SETUP_STATE_WRITE_FAILED`).
 4. Read-only operations (`inspect`, `list`, `search`, `scan`, `status`, `capability.list`, preview sync) never perform network fetches, Git mutations, or implicit repairs.
-5. `realpath` confinement rejects any Space file/project escape beyond the registered Space root; secrets are scrubbed across all errors, progress streams, and state snapshots.
+5. `realpath` confinement rejects any Space file/project escape beyond the registered Space root; `.wopal-space` and `flow-graph.json` are resolved through symlinks before any read or replace, a graph location outside the Space and a dangling graph symlink are both `DF_REFERENCE_INVALID`, and a Proposal scope root is validated before any Git call; secrets are scrubbed across all errors, progress streams, and state snapshots.
 6. Multi-repo Space capability operations report independent commit outcomes transparently on partial failure without corrupting assembly state or deleting untracked user files.
+7. DF marks delivery facts only. It never executes Git, review, correction, or cleanup; a Git success followed by a Graph write failure is reconciled by the caller after rereading the real result, never by re-integrating.
+8. DF state rules are enforced on the complete candidate snapshot: immutable identity, legal transitions, cleared conclusions whenever reviewed scope changes, `done` lock, `direct` forbidding plan ids, and `plan` requiring at least one before `implementing`; validation never mutates a stored snapshot.
+9. Worktree identity is a real-path fact: the reference must resolve to a real directory (a regular file is `DF_REFERENCE_INVALID`), with no escape from the Space root, no project or ontology identity alias, no overlapping active directories, and no same-project duplicate branch; DF validates only and never creates or switches a Git worktree.
+10. Query operations read authoritative owners separately and link them at the Server composition boundary; they never create a second project/plan/proposal authority, take a Git lock, fetch, or check out. One unscannable scope reports its own failure instead of aborting the aggregation, and an unscannable scope is never reported as a missing document.

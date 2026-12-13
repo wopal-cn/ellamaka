@@ -1,5 +1,14 @@
 import { Schema } from "effect"
-import { OntologyServiceError, SetupServiceError, SpaceServiceError, redactSecret } from "@wopal/wopalspace"
+import {
+  FlowError,
+  IssueError,
+  OntologyServiceError,
+  PlanError,
+  ProposalError,
+  SetupServiceError,
+  SpaceServiceError,
+  redactSecret,
+} from "@wopal/wopalspace"
 
 const PublicErrorFields = { code: Schema.String, message: Schema.String, suggestion: Schema.optional(Schema.String) }
 export class WopalSpaceRequestError extends Schema.ErrorClass<WopalSpaceRequestError>("WopalSpaceRequestError")(
@@ -36,8 +45,25 @@ export type ApiError =
   | InstanceType<typeof WopalSpaceConflictError>
   | InstanceType<typeof WopalSpaceOperationError>
 
-const NOT_FOUND = new Set(["SPACE_NOT_FOUND", "SPACE_ONTOLOGY_NOT_FOUND", "ONTOLOGY_NOT_FOUND", "SPACE_META_MISSING"])
-const FORBIDDEN = new Set(["SPACE_PATH_ESCAPE", "ONTOLOGY_PATH_ESCAPE", "PATH_TRAVERSAL_DETECTED"])
+const NOT_FOUND = new Set([
+  "SPACE_NOT_FOUND",
+  "SPACE_ONTOLOGY_NOT_FOUND",
+  "ONTOLOGY_NOT_FOUND",
+  "SPACE_META_MISSING",
+  "DF_NODE_NOT_FOUND",
+  "ISSUE_NOT_FOUND",
+  "ISSUE_REPO_NOT_FOUND",
+  "PLAN_NOT_FOUND",
+  "PROPOSAL_NOT_FOUND",
+])
+const FORBIDDEN = new Set([
+  "SPACE_PATH_ESCAPE",
+  "ONTOLOGY_PATH_ESCAPE",
+  "PATH_TRAVERSAL_DETECTED",
+  "ISSUE_AUTH_REQUIRED",
+  "PLAN_PATH_ESCAPE",
+  "PROPOSAL_PATH_ESCAPE",
+])
 const CONFLICT = new Set([
   "SPACE_NAME_EXISTS",
   "SPACE_PATH_REGISTERED",
@@ -55,6 +81,16 @@ const CONFLICT = new Set([
   "ONTOLOGY_SOURCE_CONFLICT",
   "ONTOLOGY_TOPOLOGY_CONFLICT",
   "ONTOLOGY_REGISTRY_CHANGED",
+  "DF_GRAPH_INVALID",
+  "DF_NODE_CONFLICT",
+  "DF_TRANSITION_INVALID",
+  "DF_DEPENDENCY_UNSATISFIED",
+  "DF_WORKTREE_CONFLICT",
+  "DF_LOCK_BUSY",
+  "DF_REVISION_CONFLICT",
+  "ISSUE_REPO_AMBIGUOUS",
+  "PLAN_AMBIGUOUS",
+  "PROPOSAL_AMBIGUOUS",
 ])
 const SETUP_NOT_FOUND = new Set(["SETUP_PLAN_NOT_FOUND", "SETUP_RUN_NOT_FOUND", "SETUP_ACTION_NOT_FOUND"])
 const SETUP_CONFLICT = new Set([
@@ -65,6 +101,15 @@ const SETUP_CONFLICT = new Set([
   "SETUP_INCOMPLETE",
   "SETUP_OPERATION_CANCELLED",
   "SETUP_ACTION_DEPENDENCY_PENDING",
+])
+const QUERY_REQUEST = new Set([
+  "DF_REFERENCE_INVALID",
+  "DF_CONFIRM_REQUIRED",
+  "ISSUE_SCOPE_INVALID",
+  "PLAN_SCOPE_INVALID",
+  "PLAN_LEGACY_FORMAT_UNSUPPORTED",
+  "PLAN_FORMAT_UNSUPPORTED",
+  "PROPOSAL_SCOPE_INVALID",
 ])
 const SETUP_REQUEST = new Set([
   "SETUP_HOME_INVALID",
@@ -102,7 +147,21 @@ const HOST_FAILURE = new Set([
   "SPACE_CAPABILITY_PARTIAL_COMMIT",
   "ASSEMBLY_SCHEMA_INVALID",
   "ASSEMBLY_ARCHETYPE_INVALID",
+  "DF_WRITE_FAILED",
+  "ISSUE_REMOTE_FAILED",
+  "PLAN_FORMAT_INVALID",
+  "PROPOSAL_FORMAT_INVALID",
 ])
+function isKnownDomainError(error: unknown): error is { code: string; message: string; suggestion?: string } {
+  return (
+    error instanceof OntologyServiceError ||
+    error instanceof SpaceServiceError ||
+    error instanceof FlowError ||
+    error instanceof IssueError ||
+    error instanceof PlanError ||
+    error instanceof ProposalError
+  )
+}
 const CREDENTIALS = /https?:\/\/[^/\s@]+@/gi
 function sanitize(message: string) {
   return redactSecret(message.replace(CREDENTIALS, (match) => (match.startsWith("https") ? "https://" : "http://")))
@@ -119,16 +178,17 @@ export function toApiError(error: unknown): ApiError {
     if (SETUP_HOST_FAILURE.has(error.code)) return new WopalSpaceOperationError(fields)
     return new WopalSpaceRequestError(fields)
   }
-  const known = error instanceof OntologyServiceError || error instanceof SpaceServiceError
+  const known = isKnownDomainError(error)
   const code = known ? error.code : "WOPALSPACE_OPERATION_FAILED"
   const message = sanitize(known ? error.message : error instanceof Error ? error.message : String(error))
-  const suggestion = known && error.suggestion ? sanitize(error.suggestion) : undefined
+  const suggestion = known && "suggestion" in error && error.suggestion ? sanitize(error.suggestion) : undefined
   const fields = { code, message, ...(suggestion ? { suggestion } : {}) }
   if (NOT_FOUND.has(code)) return new WopalSpaceNotFoundError(fields)
   if (FORBIDDEN.has(code)) return new WopalSpaceForbiddenError(fields)
   if (CONFLICT.has(code) || SETUP_CONFLICT.has(code)) return new WopalSpaceConflictError(fields)
-  if (SETUP_REQUEST.has(code)) return new WopalSpaceRequestError(fields)
+  if (SETUP_REQUEST.has(code) || QUERY_REQUEST.has(code)) return new WopalSpaceRequestError(fields)
   if (HOST_FAILURE.has(code)) return new WopalSpaceOperationError(fields)
+  if (!known) return new WopalSpaceOperationError(fields)
   return new WopalSpaceRequestError(fields)
 }
 export * as WopalSpaceErrorsModule from "./wopal-space-errors"

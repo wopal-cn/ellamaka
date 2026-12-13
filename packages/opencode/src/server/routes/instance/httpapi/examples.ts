@@ -1,6 +1,8 @@
 /** Schema-derived illustrative examples. No runtime state or credentials are read. */
 type Schema = {
   $ref?: string
+  description?: string
+  examples?: unknown[]
   const?: unknown
   enum?: unknown[]
   anyOf?: Schema[]
@@ -20,7 +22,14 @@ type Schema = {
 type Media = { schema?: Schema; example?: unknown }
 type Operation = {
   operationId?: string
-  parameters?: { name: string; in: string; required?: boolean; schema?: Schema; example?: unknown }[]
+  parameters?: {
+    name: string
+    in: string
+    required?: boolean
+    description?: string
+    schema?: Schema
+    example?: unknown
+  }[]
   requestBody?: { content?: Record<string, Media> }
   responses?: Record<string, { content?: Record<string, Media> }>
   [key: string]: unknown
@@ -44,6 +53,7 @@ const sdkExamples: Record<string, string> = {
 
 function sample(schema: Schema, document: Document, depth = 0): unknown {
   if (depth > 20) throw new Error("recursive required example schema")
+  if (schema.examples?.length) return schema.examples[0]
   if (schema.$ref) {
     const prefix = "#/components/schemas/"
     if (!schema.$ref.startsWith(prefix)) throw new Error(`unsupported example reference ${schema.$ref}`)
@@ -88,7 +98,14 @@ export function addOperationExamples(document: Document, path: string, method: s
     if (!parameter.schema) continue
     const value = sample(parameter.schema, document)
     parameter.example = value
-    if (!parameter.required) continue
+    if (parameter.schema.description && parameter.schema.examples?.length) {
+      parameter.description = parameter.schema.description
+    }
+    const scopeForView =
+      parameter.name === "projectId" &&
+      (operation.operationId === "wopalSpace.space.issue.view" ||
+        operation.operationId === "wopalSpace.space.proposal.view")
+    if (!parameter.required && !scopeForView) continue
     if (parameter.in === "path")
       requestPath = requestPath.replace(`{${parameter.name}}`, encodeURIComponent(String(value)))
     if (parameter.in === "query") query.set(parameter.name, String(value))

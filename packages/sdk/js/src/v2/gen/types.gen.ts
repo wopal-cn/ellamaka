@@ -5852,6 +5852,2406 @@ export type WopalSpaceSetupCompleteResponses = {
 
 export type WopalSpaceSetupCompleteResponse = WopalSpaceSetupCompleteResponses[keyof WopalSpaceSetupCompleteResponses]
 
+export type WopalSpaceSpaceDfCreateData = {
+  body: {
+    /**
+     * UUID identifying one delivery in this Space.
+     */
+    id: string
+    /**
+     * Registered project ID such as projects/app, or .wopal for the ontology.
+     */
+    projectId: string
+    /**
+     * Human-readable title of the delivery.
+     */
+    title: string
+    /**
+     * Whether this delivery is direct or governed by a Plan.
+     */
+    workflowMode: "direct" | "plan"
+    /**
+     * Immutable authority for the delivery.
+     */
+    source: {
+      /**
+       * Source category; .wopal requires proposal and Plan deliveries cannot use request.
+       */
+      kind: "proposal" | "issue" | "request"
+      /**
+       * Source identity: proposal:<projectId>:<proposalName>, issue:github.com/<owner>/<repo>#<number>, or request:<id>.
+       */
+      locator: string
+    }
+    /**
+     * Optional initial target branch; omitted or null means not selected yet.
+     */
+    targetBranch?: string | null
+    /**
+     * Optional initial Plan links; direct delivery cannot link Plans.
+     */
+    planIds?: Array<string>
+    /**
+     * Current revision from df.status; use null only to create the first node.
+     */
+    expectedRevision: string | null
+    /**
+     * Must be true to write; false is rejected and is not a preview.
+     */
+    confirm: boolean
+  }
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: never
+  url: "/wopal-space/spaces/{name}/df/create"
+}
+
+export type WopalSpaceSpaceDfCreateErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `DF_CONFIRM_REQUIRED`: confirm must be true.
+   * - `DF_REFERENCE_INVALID`: A field, path or Graph reference is invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * WopalSpaceForbiddenError
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `DF_NODE_CONFLICT`: The UUID is bound to a different immutable identity, or a Plan is already linked to an active delivery in the same project.
+   * - `DF_WORKTREE_CONFLICT`: Existing active deliveries conflict on a worktree or branch. A new node does not claim a worktree.
+   * - `DF_GRAPH_INVALID`: The existing Graph cannot be read or is invalid; inspect it before attempting a write.
+   * - `DF_REVISION_CONFLICT`: The revision is stale; reread status before retrying.
+   * - `DF_LOCK_BUSY`: Another writer owns the lock; retry against a fresh snapshot.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `DF_WRITE_FAILED`: The Graph could not be saved or locked.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceDfCreateError = WopalSpaceSpaceDfCreateErrors[keyof WopalSpaceSpaceDfCreateErrors]
+
+export type WopalSpaceSpaceDfCreateResponses = {
+  /**
+   * Flow node created or already present
+   */
+  200: {
+    /**
+     * Complete Graph snapshot for the registered Space.
+     */
+    graph: {
+      /**
+       * Graph format identifier.
+       */
+      schema: "wopal-flow-graph/v1"
+      /**
+       * Registered Space name, not a filesystem path.
+       */
+      space: string
+      /**
+       * Opaque revision of the returned snapshot; null before the Graph exists.
+       */
+      revision: string | null
+      /**
+       * All delivery nodes, independent of any status query filter.
+       */
+      nodes: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Registered project ID such as projects/app, or .wopal for the ontology.
+         */
+        projectId: string
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Immutable authority for the delivery.
+         */
+        source: {
+          /**
+           * Source category; .wopal requires proposal and Plan deliveries cannot use request.
+           */
+          kind: "proposal" | "issue" | "request"
+          /**
+           * Source identity: proposal:<projectId>:<proposalName>, issue:github.com/<owner>/<repo>#<number>, or request:<id>.
+           */
+          locator: string
+        }
+        /**
+         * Linked Plan names without .md; empty for direct delivery.
+         */
+        planIds: Array<string>
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+        /**
+         * Worktree identity; null before assignment.
+         */
+        worktree: {
+          /**
+           * Space-relative path of the registered project or its isolated worktree.
+           */
+          relativePath: string
+          /**
+           * Branch checked out in this worktree.
+           */
+          branch: string
+          /**
+           * Git object ID used as the delivery baseline.
+           */
+          baseCommit: string
+        } | null
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Exact commit under review, or null before review starts.
+         */
+        reviewCommit: string | null
+        /**
+         * Review verdict, or null when not recorded.
+         */
+        reviewResult: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * User acceptance verdict, or null when not recorded.
+         */
+        userAcceptance: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * Final delivery outcome, or null before it is recorded.
+         */
+        delivery: {
+          /**
+           * How the delivery concluded.
+           */
+          outcome: "merged" | "pr" | "no-change"
+          /**
+           * Landed Git commit SHA (40 hex characters). Required for merged, optional or null for pr, and omitted or null for no-change.
+           */
+          landedCommit?: string | null
+          /**
+           * Pull request URL; required for a pr outcome.
+           */
+          prUrl?: string
+          /**
+           * Optional explanation of the delivery outcome.
+           */
+          note?: string
+        } | null
+      }>
+      /**
+       * Directed prerequisite links.
+       */
+      edges: Array<{
+        /**
+         * UUID of the prerequisite delivery.
+         */
+        from: string
+        /**
+         * UUID of the delivery that depends on the prerequisite.
+         */
+        to: string
+        /**
+         * Why the dependent delivery must wait.
+         */
+        reason: string
+      }>
+      /**
+       * Named delivery groups.
+       */
+      groups: Array<{
+        /**
+         * Group identifier within this Graph.
+         */
+        id: string
+        /**
+         * Display title of the group.
+         */
+        title: string
+        /**
+         * Shared outcome of the member deliveries.
+         */
+        goal: string
+        /**
+         * Deliveries in the group; membership does not imply any dependency edge.
+         */
+        members: Array<{
+          /**
+           * UUID identifying one delivery in this Space.
+           */
+          nodeId: string
+          /**
+           * What this member contributes to the group goal.
+           */
+          responsibility: string
+        }>
+      }>
+    }
+    /**
+     * Opaque revision of the returned snapshot; null before the Graph exists.
+     */
+    revision: string | null
+    /**
+     * UUID identifying one delivery in this Space.
+     */
+    nodeId: string
+    /**
+     * True when the immutable identity already existed and nothing was written.
+     */
+    alreadyExists: boolean
+  }
+}
+
+export type WopalSpaceSpaceDfCreateResponse = WopalSpaceSpaceDfCreateResponses[keyof WopalSpaceSpaceDfCreateResponses]
+
+export type WopalSpaceSpaceDfUpdateData = {
+  body: {
+    /**
+     * Revision from df.status or the last successful write; null only for an uninitialized Graph.
+     */
+    expectedRevision: string | null
+    /**
+     * Non-empty atomic batch of node, edge or group changes; each node can be patched once.
+     */
+    changes: Array<
+      | {
+          /**
+           * Change mutable fields on one existing delivery.
+           */
+          op: "node.patch"
+          /**
+           * UUID identifying one delivery in this Space.
+           */
+          id: string
+          /**
+           * Mutable node fields. Omitted fields are unchanged; explicit null clears only nullable fields.
+           */
+          patch: {
+            /**
+             * Replacement title; omit to leave unchanged.
+             */
+            title?: string
+            /**
+             * Set or clear the target branch; omit to leave unchanged.
+             */
+            targetBranch?: string | null
+            /**
+             * Set or clear worktree identity; omit to leave unchanged.
+             */
+            worktree?: {
+              /**
+               * Space-relative path of the registered project or its isolated worktree.
+               */
+              relativePath: string
+              /**
+               * Branch checked out in this worktree.
+               */
+              branch: string
+              /**
+               * Git object ID used as the delivery baseline.
+               */
+              baseCommit: string
+            } | null
+            /**
+             * Replace the full linked Plan list; omit to leave unchanged.
+             */
+            planIds?: Array<string>
+            /**
+             * New delivery stage; must follow the allowed transitions.
+             */
+            status?: "pending" | "implementing" | "validating" | "done"
+            /**
+             * Set or clear the reviewed commit; omit to leave unchanged.
+             */
+            reviewCommit?: string | null
+            /**
+             * Set or clear the review verdict; omit to leave unchanged.
+             */
+            reviewResult?: {
+              /**
+               * Recorded verdict.
+               */
+              status: "passed" | "failed"
+              /**
+               * Optional explanation or evidence reference.
+               */
+              note?: string
+            } | null
+            /**
+             * Set or clear the acceptance verdict; omit to leave unchanged.
+             */
+            userAcceptance?: {
+              /**
+               * Recorded verdict.
+               */
+              status: "passed" | "failed"
+              /**
+               * Optional explanation or evidence reference.
+               */
+              note?: string
+            } | null
+            /**
+             * Set or clear the final outcome; omit to leave unchanged.
+             */
+            delivery?: {
+              /**
+               * How the delivery concluded.
+               */
+              outcome: "merged" | "pr" | "no-change"
+              /**
+               * Landed Git commit SHA (40 hex characters). Required for merged, optional or null for pr, and omitted or null for no-change.
+               */
+              landedCommit?: string | null
+              /**
+               * Pull request URL; required for a pr outcome.
+               */
+              prUrl?: string
+              /**
+               * Optional explanation of the delivery outcome.
+               */
+              note?: string
+            } | null
+          }
+        }
+      | {
+          /**
+           * Add a prerequisite edge.
+           */
+          op: "edge.add"
+          /**
+           * UUID of the prerequisite delivery.
+           */
+          from: string
+          /**
+           * UUID of the delivery that depends on the prerequisite.
+           */
+          to: string
+          /**
+           * Why the dependent delivery must wait.
+           */
+          reason: string
+        }
+      | {
+          /**
+           * Remove an existing prerequisite edge.
+           */
+          op: "edge.remove"
+          /**
+           * UUID of the prerequisite delivery.
+           */
+          from: string
+          /**
+           * UUID of the delivery that depends on the prerequisite.
+           */
+          to: string
+        }
+      | {
+          /**
+           * Create a group or replace its full contents by ID.
+           */
+          op: "group.set"
+          /**
+           * Complete group definition, including every member.
+           */
+          group: {
+            /**
+             * Group identifier within this Graph.
+             */
+            id: string
+            /**
+             * Display title of the group.
+             */
+            title: string
+            /**
+             * Shared outcome of the member deliveries.
+             */
+            goal: string
+            /**
+             * Deliveries in the group; membership does not imply any dependency edge.
+             */
+            members: Array<{
+              /**
+               * UUID identifying one delivery in this Space.
+               */
+              nodeId: string
+              /**
+               * What this member contributes to the group goal.
+               */
+              responsibility: string
+            }>
+          }
+        }
+      | {
+          /**
+           * Remove a group without removing its deliveries.
+           */
+          op: "group.remove"
+          /**
+           * Group identifier within this Graph.
+           */
+          id: string
+        }
+    >
+    /**
+     * Must be true to write; false is rejected and is not a preview.
+     */
+    confirm: boolean
+  }
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: never
+  url: "/wopal-space/spaces/{name}/df/update"
+}
+
+export type WopalSpaceSpaceDfUpdateErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `DF_CONFIRM_REQUIRED`: confirm must be true.
+   * - `DF_REFERENCE_INVALID`: A field, path or Graph reference is invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * WopalSpaceForbiddenError
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   * - `DF_NODE_NOT_FOUND`: The patch names a missing node.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `DF_NODE_CONFLICT`: One node is patched twice in the batch, or a Plan is already linked to an active delivery in the same project.
+   * - `DF_TRANSITION_INVALID`: The state transition or its required evidence is invalid.
+   * - `DF_DEPENDENCY_UNSATISFIED`: A dependent node cannot advance before its prerequisites are done.
+   * - `DF_WORKTREE_CONFLICT`: Another delivery occupies the same worktree or branch.
+   * - `DF_GRAPH_INVALID`: The existing Graph cannot be read or is invalid; inspect it before attempting a write.
+   * - `DF_REVISION_CONFLICT`: The revision is stale; reread status before retrying.
+   * - `DF_LOCK_BUSY`: Another writer owns the lock; retry against a fresh snapshot.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `DF_WRITE_FAILED`: The Graph could not be saved or locked.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceDfUpdateError = WopalSpaceSpaceDfUpdateErrors[keyof WopalSpaceSpaceDfUpdateErrors]
+
+export type WopalSpaceSpaceDfUpdateResponses = {
+  /**
+   * Flow graph after the change
+   */
+  200: {
+    /**
+     * Complete Graph snapshot for the registered Space.
+     */
+    graph: {
+      /**
+       * Graph format identifier.
+       */
+      schema: "wopal-flow-graph/v1"
+      /**
+       * Registered Space name, not a filesystem path.
+       */
+      space: string
+      /**
+       * Opaque revision of the returned snapshot; null before the Graph exists.
+       */
+      revision: string | null
+      /**
+       * All delivery nodes, independent of any status query filter.
+       */
+      nodes: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Registered project ID such as projects/app, or .wopal for the ontology.
+         */
+        projectId: string
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Immutable authority for the delivery.
+         */
+        source: {
+          /**
+           * Source category; .wopal requires proposal and Plan deliveries cannot use request.
+           */
+          kind: "proposal" | "issue" | "request"
+          /**
+           * Source identity: proposal:<projectId>:<proposalName>, issue:github.com/<owner>/<repo>#<number>, or request:<id>.
+           */
+          locator: string
+        }
+        /**
+         * Linked Plan names without .md; empty for direct delivery.
+         */
+        planIds: Array<string>
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+        /**
+         * Worktree identity; null before assignment.
+         */
+        worktree: {
+          /**
+           * Space-relative path of the registered project or its isolated worktree.
+           */
+          relativePath: string
+          /**
+           * Branch checked out in this worktree.
+           */
+          branch: string
+          /**
+           * Git object ID used as the delivery baseline.
+           */
+          baseCommit: string
+        } | null
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Exact commit under review, or null before review starts.
+         */
+        reviewCommit: string | null
+        /**
+         * Review verdict, or null when not recorded.
+         */
+        reviewResult: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * User acceptance verdict, or null when not recorded.
+         */
+        userAcceptance: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * Final delivery outcome, or null before it is recorded.
+         */
+        delivery: {
+          /**
+           * How the delivery concluded.
+           */
+          outcome: "merged" | "pr" | "no-change"
+          /**
+           * Landed Git commit SHA (40 hex characters). Required for merged, optional or null for pr, and omitted or null for no-change.
+           */
+          landedCommit?: string | null
+          /**
+           * Pull request URL; required for a pr outcome.
+           */
+          prUrl?: string
+          /**
+           * Optional explanation of the delivery outcome.
+           */
+          note?: string
+        } | null
+      }>
+      /**
+       * Directed prerequisite links.
+       */
+      edges: Array<{
+        /**
+         * UUID of the prerequisite delivery.
+         */
+        from: string
+        /**
+         * UUID of the delivery that depends on the prerequisite.
+         */
+        to: string
+        /**
+         * Why the dependent delivery must wait.
+         */
+        reason: string
+      }>
+      /**
+       * Named delivery groups.
+       */
+      groups: Array<{
+        /**
+         * Group identifier within this Graph.
+         */
+        id: string
+        /**
+         * Display title of the group.
+         */
+        title: string
+        /**
+         * Shared outcome of the member deliveries.
+         */
+        goal: string
+        /**
+         * Deliveries in the group; membership does not imply any dependency edge.
+         */
+        members: Array<{
+          /**
+           * UUID identifying one delivery in this Space.
+           */
+          nodeId: string
+          /**
+           * What this member contributes to the group goal.
+           */
+          responsibility: string
+        }>
+      }>
+    }
+    /**
+     * Opaque revision of the returned snapshot; null before the Graph exists.
+     */
+    revision: string | null
+    /**
+     * True when the patch changed the Graph and produced a new revision.
+     */
+    changed: boolean
+  }
+}
+
+export type WopalSpaceSpaceDfUpdateResponse = WopalSpaceSpaceDfUpdateResponses[keyof WopalSpaceSpaceDfUpdateResponses]
+
+export type WopalSpaceSpaceDfRemoveData = {
+  body: {
+    /**
+     * UUID identifying one delivery in this Space.
+     */
+    id: string
+    /**
+     * Revision from df.status or the last successful write; null only for an uninitialized Graph.
+     */
+    expectedRevision: string | null
+    /**
+     * Use completed for a done node, or abandoned for an active node without dependants.
+     */
+    reason: "completed" | "abandoned"
+    /**
+     * Must be true to write; false is rejected and is not a preview.
+     */
+    confirm: boolean
+  }
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: never
+  url: "/wopal-space/spaces/{name}/df/remove"
+}
+
+export type WopalSpaceSpaceDfRemoveErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `DF_CONFIRM_REQUIRED`: confirm must be true.
+   * - `DF_REFERENCE_INVALID`: A field, path or Graph reference is invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * WopalSpaceForbiddenError
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   * - `DF_NODE_NOT_FOUND`: No node with the supplied UUID exists.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `DF_TRANSITION_INVALID`: The removal reason does not match the node stage.
+   * - `DF_DEPENDENCY_UNSATISFIED`: An abandoned node still has dependants.
+   * - `DF_GRAPH_INVALID`: The existing Graph cannot be read or is invalid; inspect it before attempting a write.
+   * - `DF_REVISION_CONFLICT`: The revision is stale; reread status before retrying.
+   * - `DF_LOCK_BUSY`: Another writer owns the lock; retry against a fresh snapshot.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `DF_WRITE_FAILED`: The Graph could not be saved or locked.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceDfRemoveError = WopalSpaceSpaceDfRemoveErrors[keyof WopalSpaceSpaceDfRemoveErrors]
+
+export type WopalSpaceSpaceDfRemoveResponses = {
+  /**
+   * Flow graph after removal
+   */
+  200: {
+    /**
+     * Complete Graph snapshot for the registered Space.
+     */
+    graph: {
+      /**
+       * Graph format identifier.
+       */
+      schema: "wopal-flow-graph/v1"
+      /**
+       * Registered Space name, not a filesystem path.
+       */
+      space: string
+      /**
+       * Opaque revision of the returned snapshot; null before the Graph exists.
+       */
+      revision: string | null
+      /**
+       * All delivery nodes, independent of any status query filter.
+       */
+      nodes: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Registered project ID such as projects/app, or .wopal for the ontology.
+         */
+        projectId: string
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Immutable authority for the delivery.
+         */
+        source: {
+          /**
+           * Source category; .wopal requires proposal and Plan deliveries cannot use request.
+           */
+          kind: "proposal" | "issue" | "request"
+          /**
+           * Source identity: proposal:<projectId>:<proposalName>, issue:github.com/<owner>/<repo>#<number>, or request:<id>.
+           */
+          locator: string
+        }
+        /**
+         * Linked Plan names without .md; empty for direct delivery.
+         */
+        planIds: Array<string>
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+        /**
+         * Worktree identity; null before assignment.
+         */
+        worktree: {
+          /**
+           * Space-relative path of the registered project or its isolated worktree.
+           */
+          relativePath: string
+          /**
+           * Branch checked out in this worktree.
+           */
+          branch: string
+          /**
+           * Git object ID used as the delivery baseline.
+           */
+          baseCommit: string
+        } | null
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Exact commit under review, or null before review starts.
+         */
+        reviewCommit: string | null
+        /**
+         * Review verdict, or null when not recorded.
+         */
+        reviewResult: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * User acceptance verdict, or null when not recorded.
+         */
+        userAcceptance: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * Final delivery outcome, or null before it is recorded.
+         */
+        delivery: {
+          /**
+           * How the delivery concluded.
+           */
+          outcome: "merged" | "pr" | "no-change"
+          /**
+           * Landed Git commit SHA (40 hex characters). Required for merged, optional or null for pr, and omitted or null for no-change.
+           */
+          landedCommit?: string | null
+          /**
+           * Pull request URL; required for a pr outcome.
+           */
+          prUrl?: string
+          /**
+           * Optional explanation of the delivery outcome.
+           */
+          note?: string
+        } | null
+      }>
+      /**
+       * Directed prerequisite links.
+       */
+      edges: Array<{
+        /**
+         * UUID of the prerequisite delivery.
+         */
+        from: string
+        /**
+         * UUID of the delivery that depends on the prerequisite.
+         */
+        to: string
+        /**
+         * Why the dependent delivery must wait.
+         */
+        reason: string
+      }>
+      /**
+       * Named delivery groups.
+       */
+      groups: Array<{
+        /**
+         * Group identifier within this Graph.
+         */
+        id: string
+        /**
+         * Display title of the group.
+         */
+        title: string
+        /**
+         * Shared outcome of the member deliveries.
+         */
+        goal: string
+        /**
+         * Deliveries in the group; membership does not imply any dependency edge.
+         */
+        members: Array<{
+          /**
+           * UUID identifying one delivery in this Space.
+           */
+          nodeId: string
+          /**
+           * What this member contributes to the group goal.
+           */
+          responsibility: string
+        }>
+      }>
+    }
+    /**
+     * Opaque revision of the returned snapshot; null before the Graph exists.
+     */
+    revision: string | null
+    /**
+     * UUID of the removed delivery.
+     */
+    removedNodeId: string
+  }
+}
+
+export type WopalSpaceSpaceDfRemoveResponse = WopalSpaceSpaceDfRemoveResponses[keyof WopalSpaceSpaceDfRemoveResponses]
+
+export type WopalSpaceSpaceDfStatusData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: {
+    /**
+     * UUID identifying one delivery in this Space.
+     */
+    nodeId?: string
+    /**
+     * Registered project ID such as projects/app, or .wopal for the ontology.
+     */
+    projectId?: string
+    /**
+     * Current delivery stage.
+     */
+    status?: "pending" | "implementing" | "validating" | "done"
+  }
+  url: "/wopal-space/spaces/{name}/df/status"
+}
+
+export type WopalSpaceSpaceDfStatusErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `DF_REFERENCE_INVALID`: The Graph location is inaccessible or escapes the Space.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * WopalSpaceForbiddenError
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `DF_GRAPH_INVALID`: The existing Graph cannot be read or is invalid; inspect it before attempting a write.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceDfStatusError = WopalSpaceSpaceDfStatusErrors[keyof WopalSpaceSpaceDfStatusErrors]
+
+export type WopalSpaceSpaceDfStatusResponses = {
+  /**
+   * Current flow graph
+   */
+  200: {
+    /**
+     * Complete Graph snapshot for the registered Space.
+     */
+    graph: {
+      /**
+       * Graph format identifier.
+       */
+      schema: "wopal-flow-graph/v1"
+      /**
+       * Registered Space name, not a filesystem path.
+       */
+      space: string
+      /**
+       * Opaque revision of the returned snapshot; null before the Graph exists.
+       */
+      revision: string | null
+      /**
+       * All delivery nodes, independent of any status query filter.
+       */
+      nodes: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Registered project ID such as projects/app, or .wopal for the ontology.
+         */
+        projectId: string
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Immutable authority for the delivery.
+         */
+        source: {
+          /**
+           * Source category; .wopal requires proposal and Plan deliveries cannot use request.
+           */
+          kind: "proposal" | "issue" | "request"
+          /**
+           * Source identity: proposal:<projectId>:<proposalName>, issue:github.com/<owner>/<repo>#<number>, or request:<id>.
+           */
+          locator: string
+        }
+        /**
+         * Linked Plan names without .md; empty for direct delivery.
+         */
+        planIds: Array<string>
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+        /**
+         * Worktree identity; null before assignment.
+         */
+        worktree: {
+          /**
+           * Space-relative path of the registered project or its isolated worktree.
+           */
+          relativePath: string
+          /**
+           * Branch checked out in this worktree.
+           */
+          branch: string
+          /**
+           * Git object ID used as the delivery baseline.
+           */
+          baseCommit: string
+        } | null
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Exact commit under review, or null before review starts.
+         */
+        reviewCommit: string | null
+        /**
+         * Review verdict, or null when not recorded.
+         */
+        reviewResult: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * User acceptance verdict, or null when not recorded.
+         */
+        userAcceptance: {
+          /**
+           * Recorded verdict.
+           */
+          status: "passed" | "failed"
+          /**
+           * Optional explanation or evidence reference.
+           */
+          note?: string
+        } | null
+        /**
+         * Final delivery outcome, or null before it is recorded.
+         */
+        delivery: {
+          /**
+           * How the delivery concluded.
+           */
+          outcome: "merged" | "pr" | "no-change"
+          /**
+           * Landed Git commit SHA (40 hex characters). Required for merged, optional or null for pr, and omitted or null for no-change.
+           */
+          landedCommit?: string | null
+          /**
+           * Pull request URL; required for a pr outcome.
+           */
+          prUrl?: string
+          /**
+           * Optional explanation of the delivery outcome.
+           */
+          note?: string
+        } | null
+      }>
+      /**
+       * Directed prerequisite links.
+       */
+      edges: Array<{
+        /**
+         * UUID of the prerequisite delivery.
+         */
+        from: string
+        /**
+         * UUID of the delivery that depends on the prerequisite.
+         */
+        to: string
+        /**
+         * Why the dependent delivery must wait.
+         */
+        reason: string
+      }>
+      /**
+       * Named delivery groups.
+       */
+      groups: Array<{
+        /**
+         * Group identifier within this Graph.
+         */
+        id: string
+        /**
+         * Display title of the group.
+         */
+        title: string
+        /**
+         * Shared outcome of the member deliveries.
+         */
+        goal: string
+        /**
+         * Deliveries in the group; membership does not imply any dependency edge.
+         */
+        members: Array<{
+          /**
+           * UUID identifying one delivery in this Space.
+           */
+          nodeId: string
+          /**
+           * What this member contributes to the group goal.
+           */
+          responsibility: string
+        }>
+      }>
+    }
+    /**
+     * Opaque revision of the returned snapshot; null before the Graph exists.
+     */
+    revision: string | null
+    /**
+     * UUIDs of deliveries matching every supplied filter.
+     */
+    matchedNodeIds: Array<string>
+    /**
+     * Matched deliveries with at least one prerequisite not yet done.
+     */
+    unsatisfiedNodeIds: Array<string>
+  }
+}
+
+export type WopalSpaceSpaceDfStatusResponse = WopalSpaceSpaceDfStatusResponses[keyof WopalSpaceSpaceDfStatusResponses]
+
+export type WopalSpaceSpaceIssueListData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: {
+    /**
+     * Registered project ID such as projects/app; .wopal is not supported for Issue queries.
+     */
+    projectId?: string
+    /**
+     * Registered GitHub repository identity as github.com/<owner>/<repo>, without a scheme.
+     */
+    repository?: string
+    /**
+     * Issue state filter; defaults to open.
+     */
+    state?: "open" | "closed" | "all"
+    /**
+     * Opaque nextCursor from the previous response; repeat the same scope, state and limit.
+     */
+    cursor?: string
+    /**
+     * Maximum items per page, 1–100; defaults to 50.
+     */
+    limit?: number
+  }
+  url: "/wopal-space/spaces/{name}/issues"
+}
+
+export type WopalSpaceSpaceIssueListErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `ISSUE_SCOPE_INVALID`: The requested scope, filters, cursor or Issue number are invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * - `ISSUE_AUTH_REQUIRED`: The host needs working GitHub credentials for the requested repository.
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   * - `ISSUE_REPO_NOT_FOUND`: The project or its GitHub repository cannot be resolved.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `ISSUE_REPO_AMBIGUOUS`: The project does not resolve to a unique GitHub repository; specify a repository.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `ISSUE_REMOTE_FAILED`: The GitHub request failed or returned invalid data.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceIssueListError = WopalSpaceSpaceIssueListErrors[keyof WopalSpaceSpaceIssueListErrors]
+
+export type WopalSpaceSpaceIssueListResponses = {
+  /**
+   * Registered GitHub issues
+   */
+  200: {
+    /**
+     * Issue page across deduplicated GitHub repositories.
+     */
+    items: Array<{
+      /**
+       * Canonical repository that owns the Issue.
+       */
+      repository: {
+        /**
+         * GitHub host for this repository.
+         */
+        host: "github.com"
+        /**
+         * GitHub account or organization owning the repository.
+         */
+        owner: string
+        /**
+         * GitHub repository name.
+         */
+        repo: string
+      }
+      /**
+       * Registered projects that resolve to this repository.
+       */
+      projectIds: Array<string>
+      /**
+       * Issue number within the repository.
+       */
+      number: number
+      /**
+       * Issue title from GitHub.
+       */
+      title: string
+      /**
+       * Current GitHub Issue state.
+       */
+      state: string
+      /**
+       * GitHub label names.
+       */
+      labels: Array<string>
+      /**
+       * Last update timestamp reported by GitHub.
+       */
+      updatedAt: string
+      /**
+       * Browser URL of the GitHub Issue.
+       */
+      url: string
+      /**
+       * Non-done Flow Graph deliveries linked to this entity.
+       */
+      activeDeliveries: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+      }>
+    }>
+    /**
+     * Opaque cursor for the same scope, filters, and page size; null when exhausted.
+     */
+    nextCursor: string | null
+    /**
+     * Per-scope failures returned alongside successful items; inspect even on HTTP 200.
+     */
+    failures: Array<{
+      /**
+       * Kind of scope that could not be read.
+       */
+      scope: "project" | "product" | "repository" | "document"
+      /**
+       * Identifier or Space-relative path of the failed scope.
+       */
+      target: string
+      /**
+       * Failure for this scope; other results remain usable.
+       */
+      error: {
+        /**
+         * Stable code for the reported failure.
+         */
+        code: string
+        /**
+         * Human-readable diagnostic, not a branching key.
+         */
+        message: string
+        /**
+         * Optional recovery hint.
+         */
+        suggestion?: string
+      }
+    }>
+    /**
+     * Whether delivery links could be resolved; missing or corrupted leaves entity results unlinked.
+     */
+    graphStatus: "ok" | "missing" | "corrupted"
+    /**
+     * Diagnostic when the Graph could not be read.
+     */
+    graphError?: {
+      /**
+       * Stable code for the reported failure.
+       */
+      code: string
+      /**
+       * Human-readable diagnostic, not a branching key.
+       */
+      message: string
+      /**
+       * Optional recovery hint.
+       */
+      suggestion?: string
+    }
+  }
+}
+
+export type WopalSpaceSpaceIssueListResponse =
+  WopalSpaceSpaceIssueListResponses[keyof WopalSpaceSpaceIssueListResponses]
+
+export type WopalSpaceSpaceIssueViewData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query: {
+    /**
+     * Registered project ID such as projects/app; .wopal is not supported for Issue queries.
+     */
+    projectId?: string
+    /**
+     * Registered GitHub repository identity as github.com/<owner>/<repo>, without a scheme.
+     */
+    repository?: string
+    /**
+     * Positive GitHub Issue number within the selected repository.
+     */
+    number: number
+  }
+  url: "/wopal-space/spaces/{name}/issues/view"
+}
+
+export type WopalSpaceSpaceIssueViewErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `ISSUE_SCOPE_INVALID`: The requested scope, filters, cursor or Issue number are invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * - `ISSUE_AUTH_REQUIRED`: The host needs working GitHub credentials for the requested repository.
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   * - `ISSUE_REPO_NOT_FOUND`: The project or its GitHub repository cannot be resolved.
+   * - `ISSUE_NOT_FOUND`: No Issue with that number exists in the selected repository.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `ISSUE_REPO_AMBIGUOUS`: The project does not resolve to a unique GitHub repository; specify a repository.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `ISSUE_REMOTE_FAILED`: The GitHub request failed or returned invalid data.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceIssueViewError = WopalSpaceSpaceIssueViewErrors[keyof WopalSpaceSpaceIssueViewErrors]
+
+export type WopalSpaceSpaceIssueViewResponses = {
+  /**
+   * One issue
+   */
+  200: {
+    /**
+     * Canonical repository that owns the Issue.
+     */
+    repository: {
+      /**
+       * GitHub host for this repository.
+       */
+      host: "github.com"
+      /**
+       * GitHub account or organization owning the repository.
+       */
+      owner: string
+      /**
+       * GitHub repository name.
+       */
+      repo: string
+    }
+    /**
+     * Registered projects that resolve to this repository.
+     */
+    projectIds: Array<string>
+    /**
+     * Issue number within the repository.
+     */
+    number: number
+    /**
+     * Issue title from GitHub.
+     */
+    title: string
+    /**
+     * Current GitHub Issue state.
+     */
+    state: string
+    /**
+     * GitHub label names.
+     */
+    labels: Array<string>
+    /**
+     * Last update timestamp reported by GitHub.
+     */
+    updatedAt: string
+    /**
+     * Browser URL of the GitHub Issue.
+     */
+    url: string
+    /**
+     * Non-done Flow Graph deliveries linked to this entity.
+     */
+    activeDeliveries: Array<{
+      /**
+       * UUID identifying one delivery in this Space.
+       */
+      id: string
+      /**
+       * Human-readable title of the delivery.
+       */
+      title: string
+      /**
+       * Current delivery stage.
+       */
+      status: "pending" | "implementing" | "validating" | "done"
+      /**
+       * Whether this delivery is direct or governed by a Plan.
+       */
+      workflowMode: "direct" | "plan"
+      /**
+       * Delivery target branch; null until selected.
+       */
+      targetBranch: string | null
+    }>
+    /**
+     * Issue body as Markdown.
+     */
+    body: string
+    /**
+     * Creation timestamp reported by GitHub.
+     */
+    createdAt: string
+    /**
+     * Closure timestamp, or null if still open.
+     */
+    closedAt?: string | null
+    /**
+     * Whether delivery links could be resolved; missing or corrupted leaves entity results unlinked.
+     */
+    graphStatus: "ok" | "missing" | "corrupted"
+    /**
+     * Diagnostic when the Graph could not be read.
+     */
+    graphError?: {
+      /**
+       * Stable code for the reported failure.
+       */
+      code: string
+      /**
+       * Human-readable diagnostic, not a branching key.
+       */
+      message: string
+      /**
+       * Optional recovery hint.
+       */
+      suggestion?: string
+    }
+  }
+}
+
+export type WopalSpaceSpaceIssueViewResponse =
+  WopalSpaceSpaceIssueViewResponses[keyof WopalSpaceSpaceIssueViewResponses]
+
+export type WopalSpaceSpacePlanListData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: {
+    /**
+     * Registered project ID such as projects/app, or .wopal for the ontology.
+     */
+    projectId?: string
+    /**
+     * Plan filename stem without .md.
+     */
+    planName?: string
+    /**
+     * Exact Issue or Proposal locator declared in the Plan.
+     */
+    source?: string
+    /**
+     * Zero-based offset; defaults to 0.
+     */
+    offset?: number
+    /**
+     * Maximum items per page, 1–100; defaults to 50.
+     */
+    limit?: number
+  }
+  url: "/wopal-space/spaces/{name}/plans"
+}
+
+export type WopalSpaceSpacePlanListErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `PLAN_SCOPE_INVALID`: Project, Plan name or pagination is invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * - `PLAN_PATH_ESCAPE`: The Plan path cannot be accessed inside its registered scope.
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * WopalSpaceConflictError
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `PLAN_FORMAT_INVALID`: The selected Plan document or directory could not be read or parsed.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpacePlanListError = WopalSpaceSpacePlanListErrors[keyof WopalSpaceSpacePlanListErrors]
+
+export type WopalSpaceSpacePlanListResponses = {
+  /**
+   * Plan documents
+   */
+  200: {
+    /**
+     * Plan summaries in project and Plan name order.
+     */
+    items: Array<{
+      /**
+       * Plan filename stem without .md.
+       */
+      planName: string
+      /**
+       * Registered project ID such as projects/app, or .wopal for the ontology.
+       */
+      projectId: string
+      /**
+       * Space-relative path of the Plan Markdown document.
+       */
+      path: string
+      /**
+       * Top-level Plan heading.
+       */
+      title: string
+      /**
+       * Exact Issue or Proposal locator declared in the Plan.
+       */
+      source: string
+      /**
+       * Design Source value, when declared by the Plan.
+       */
+      designSource?: string
+      /**
+       * Progress read from the Plan document, not from the Flow Graph.
+       */
+      taskSummary: {
+        /**
+         * Number of declared Tasks.
+         */
+        total: number
+        /**
+         * Number of Tasks marked Done.
+         */
+        completed: number
+      }
+      /**
+       * Non-done Flow Graph deliveries linked to this entity.
+       */
+      activeDeliveries: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+      }>
+    }>
+    /**
+     * Count of successfully read items matching the filters before pagination.
+     */
+    total: number
+    /**
+     * Zero-based offset applied to these results.
+     */
+    offset: number
+    /**
+     * Applied page size.
+     */
+    limit: number
+    /**
+     * True if more matching items remain after this page.
+     */
+    hasMore: boolean
+    /**
+     * Per-scope failures returned alongside successful items; inspect even on HTTP 200.
+     */
+    failures: Array<{
+      /**
+       * Kind of scope that could not be read.
+       */
+      scope: "project" | "product" | "repository" | "document"
+      /**
+       * Identifier or Space-relative path of the failed scope.
+       */
+      target: string
+      /**
+       * Failure for this scope; other results remain usable.
+       */
+      error: {
+        /**
+         * Stable code for the reported failure.
+         */
+        code: string
+        /**
+         * Human-readable diagnostic, not a branching key.
+         */
+        message: string
+        /**
+         * Optional recovery hint.
+         */
+        suggestion?: string
+      }
+    }>
+    /**
+     * Whether delivery links could be resolved; missing or corrupted leaves entity results unlinked.
+     */
+    graphStatus: "ok" | "missing" | "corrupted"
+    /**
+     * Diagnostic when the Graph could not be read.
+     */
+    graphError?: {
+      /**
+       * Stable code for the reported failure.
+       */
+      code: string
+      /**
+       * Human-readable diagnostic, not a branching key.
+       */
+      message: string
+      /**
+       * Optional recovery hint.
+       */
+      suggestion?: string
+    }
+  }
+}
+
+export type WopalSpaceSpacePlanListResponse = WopalSpaceSpacePlanListResponses[keyof WopalSpaceSpacePlanListResponses]
+
+export type WopalSpaceSpacePlanViewData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query: {
+    /**
+     * Registered project ID such as projects/app, or .wopal for the ontology.
+     */
+    projectId: string
+    /**
+     * Plan filename stem without .md.
+     */
+    planName: string
+  }
+  url: "/wopal-space/spaces/{name}/plans/view"
+}
+
+export type WopalSpaceSpacePlanViewErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `PLAN_SCOPE_INVALID`: Project, Plan name or pagination is invalid.
+   * - `PLAN_LEGACY_FORMAT_UNSUPPORTED`: The selected file does not declare a versioned Plan format.
+   * - `PLAN_FORMAT_UNSUPPORTED`: The declared Plan format is not supported.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * - `PLAN_PATH_ESCAPE`: The Plan path cannot be accessed inside its registered scope.
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   * - `PLAN_NOT_FOUND`: No matching Plan file exists.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `PLAN_AMBIGUOUS`: The Plan identity exists in both active and done directories.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `PLAN_FORMAT_INVALID`: The selected Plan document or directory could not be read or parsed.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpacePlanViewError = WopalSpaceSpacePlanViewErrors[keyof WopalSpaceSpacePlanViewErrors]
+
+export type WopalSpaceSpacePlanViewResponses = {
+  /**
+   * One plan document
+   */
+  200: {
+    /**
+     * Plan filename stem without .md.
+     */
+    planName: string
+    /**
+     * Registered project ID such as projects/app, or .wopal for the ontology.
+     */
+    projectId: string
+    /**
+     * Space-relative path of the Plan Markdown document.
+     */
+    path: string
+    /**
+     * Top-level Plan heading.
+     */
+    title: string
+    /**
+     * Exact Issue or Proposal locator declared in the Plan.
+     */
+    source: string
+    /**
+     * Design Source value, when declared by the Plan.
+     */
+    designSource?: string
+    /**
+     * Progress read from the Plan document, not from the Flow Graph.
+     */
+    taskSummary: {
+      /**
+       * Number of declared Tasks.
+       */
+      total: number
+      /**
+       * Number of Tasks marked Done.
+       */
+      completed: number
+    }
+    /**
+     * Non-done Flow Graph deliveries linked to this entity.
+     */
+    activeDeliveries: Array<{
+      /**
+       * UUID identifying one delivery in this Space.
+       */
+      id: string
+      /**
+       * Human-readable title of the delivery.
+       */
+      title: string
+      /**
+       * Current delivery stage.
+       */
+      status: "pending" | "implementing" | "validating" | "done"
+      /**
+       * Whether this delivery is direct or governed by a Plan.
+       */
+      workflowMode: "direct" | "plan"
+      /**
+       * Delivery target branch; null until selected.
+       */
+      targetBranch: string | null
+    }>
+    /**
+     * Complete Plan Markdown text.
+     */
+    document: string
+    /**
+     * Tasks parsed in document order.
+     */
+    tasks: Array<{
+      /**
+       * Task identifier in the Plan heading.
+       */
+      id: string
+      /**
+       * Task title from the document.
+       */
+      title: string
+      /**
+       * True when the Task's Done checkbox is checked.
+       */
+      completed: boolean
+    }>
+    /**
+     * Whether delivery links could be resolved; missing or corrupted leaves entity results unlinked.
+     */
+    graphStatus: "ok" | "missing" | "corrupted"
+    /**
+     * Diagnostic when the Graph could not be read.
+     */
+    graphError?: {
+      /**
+       * Stable code for the reported failure.
+       */
+      code: string
+      /**
+       * Human-readable diagnostic, not a branching key.
+       */
+      message: string
+      /**
+       * Optional recovery hint.
+       */
+      suggestion?: string
+    }
+  }
+}
+
+export type WopalSpaceSpacePlanViewResponse = WopalSpaceSpacePlanViewResponses[keyof WopalSpaceSpacePlanViewResponses]
+
+export type WopalSpaceSpaceProposalListData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query?: {
+    /**
+     * Project ID or .wopal; use product to select the product scope.
+     */
+    projectId?: string
+    /**
+     * Product directory ID under docs/products.
+     */
+    productId?: string
+    /**
+     * Proposal class, such as feature or architecture.
+     */
+    class?: string
+    /**
+     * Status declared in the Proposal header, not a workflow stage.
+     */
+    status?: string
+    /**
+     * Lifecycle directory holding the Proposal.
+     */
+    lifecycle?: "proposed" | "implemented" | "rejected" | "archived"
+    /**
+     * Optional Git branch for one project or .wopal; a non-default ref must identify an owned isolated worktree.
+     */
+    branch?: string
+    /**
+     * Zero-based offset; defaults to 0.
+     */
+    offset?: number
+    /**
+     * Maximum items per page, 1–100; defaults to 50.
+     */
+    limit?: number
+  }
+  url: "/wopal-space/spaces/{name}/proposals"
+}
+
+export type WopalSpaceSpaceProposalListErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `PROPOSAL_SCOPE_INVALID`: Scope, branch, Proposal name or filters are invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * - `PROPOSAL_PATH_ESCAPE`: The requested Proposal path escapes its permitted scope.
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * WopalSpaceConflictError
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `PROPOSAL_FORMAT_INVALID`: The requested Proposal or branch content could not be read or parsed.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceProposalListError =
+  WopalSpaceSpaceProposalListErrors[keyof WopalSpaceSpaceProposalListErrors]
+
+export type WopalSpaceSpaceProposalListResponses = {
+  /**
+   * Proposal documents
+   */
+  200: {
+    /**
+     * Proposal summaries ordered by scope and Proposal name.
+     */
+    items: Array<{
+      /**
+       * Proposal filename stem including its date, without .md.
+       */
+      proposalName: string
+      /**
+       * Owning project scope when present.
+       */
+      projectId?: string
+      /**
+       * Owning product ID for product proposals.
+       */
+      productId?: string
+      /**
+       * Space-relative path of the Proposal Markdown document.
+       */
+      path: string
+      /**
+       * Top-level Proposal heading.
+       */
+      title: string
+      /**
+       * Proposal class, such as feature or architecture.
+       */
+      class: string
+      /**
+       * Status declared in the Proposal header, not a workflow stage.
+       */
+      status: string
+      /**
+       * Lifecycle directory holding the Proposal.
+       */
+      lifecycle: "proposed" | "implemented" | "rejected" | "archived"
+      /**
+       * Delivery mode declared in the Proposal, when present.
+       */
+      delivery?: string
+      /**
+       * Version of the bytes returned: a Git commit or a content digest.
+       */
+      sourceVersion:
+        | {
+            /**
+             * Version from a resolved Git commit.
+             */
+            kind: "commit"
+            /**
+             * Git ref selected for this read.
+             */
+            ref: string
+            /**
+             * Resolved commit SHA.
+             */
+            sha: string
+          }
+        | {
+            /**
+             * Version derived from worktree document contents.
+             */
+            kind: "content"
+            /**
+             * SHA-256 digest of the exact document bytes.
+             */
+            sha256: string
+          }
+      /**
+       * Non-done Flow Graph deliveries linked to this entity.
+       */
+      activeDeliveries: Array<{
+        /**
+         * UUID identifying one delivery in this Space.
+         */
+        id: string
+        /**
+         * Human-readable title of the delivery.
+         */
+        title: string
+        /**
+         * Current delivery stage.
+         */
+        status: "pending" | "implementing" | "validating" | "done"
+        /**
+         * Whether this delivery is direct or governed by a Plan.
+         */
+        workflowMode: "direct" | "plan"
+        /**
+         * Delivery target branch; null until selected.
+         */
+        targetBranch: string | null
+      }>
+    }>
+    /**
+     * Count of successfully read items matching the filters before pagination.
+     */
+    total: number
+    /**
+     * Zero-based offset applied to these results.
+     */
+    offset: number
+    /**
+     * Applied page size.
+     */
+    limit: number
+    /**
+     * True if more matching items remain after this page.
+     */
+    hasMore: boolean
+    /**
+     * Per-scope failures returned alongside successful items; inspect even on HTTP 200.
+     */
+    failures: Array<{
+      /**
+       * Kind of scope that could not be read.
+       */
+      scope: "project" | "product" | "repository" | "document"
+      /**
+       * Identifier or Space-relative path of the failed scope.
+       */
+      target: string
+      /**
+       * Failure for this scope; other results remain usable.
+       */
+      error: {
+        /**
+         * Stable code for the reported failure.
+         */
+        code: string
+        /**
+         * Human-readable diagnostic, not a branching key.
+         */
+        message: string
+        /**
+         * Optional recovery hint.
+         */
+        suggestion?: string
+      }
+    }>
+    /**
+     * Whether delivery links could be resolved; missing or corrupted leaves entity results unlinked.
+     */
+    graphStatus: "ok" | "missing" | "corrupted"
+    /**
+     * Diagnostic when the Graph could not be read.
+     */
+    graphError?: {
+      /**
+       * Stable code for the reported failure.
+       */
+      code: string
+      /**
+       * Human-readable diagnostic, not a branching key.
+       */
+      message: string
+      /**
+       * Optional recovery hint.
+       */
+      suggestion?: string
+    }
+  }
+}
+
+export type WopalSpaceSpaceProposalListResponse =
+  WopalSpaceSpaceProposalListResponses[keyof WopalSpaceSpaceProposalListResponses]
+
+export type WopalSpaceSpaceProposalViewData = {
+  body?: never
+  path: {
+    /**
+     * Registered Space name, not a filesystem path.
+     */
+    name: string
+  }
+  query: {
+    /**
+     * Project ID or .wopal; use product to select the product scope.
+     */
+    projectId?: string
+    /**
+     * Product directory ID under docs/products.
+     */
+    productId?: string
+    /**
+     * Proposal filename stem including its date, without .md.
+     */
+    proposalName: string
+    /**
+     * Optional Git branch for one project or .wopal; a non-default ref must identify an owned isolated worktree.
+     */
+    branch?: string
+  }
+  url: "/wopal-space/spaces/{name}/proposals/view"
+}
+
+export type WopalSpaceSpaceProposalViewErrors = {
+  /**
+   * - `BadRequest`: Request decoding failed; inspect data.message.
+   * - `PROPOSAL_SCOPE_INVALID`: Scope, branch, Proposal name or filters are invalid.
+   */
+  400: WopalSpaceRequestError | BadRequestError
+  /**
+   * - `PROPOSAL_PATH_ESCAPE`: The requested Proposal path escapes its permitted scope.
+   */
+  403: WopalSpaceForbiddenError
+  /**
+   * - `SPACE_NOT_FOUND`: No Space is registered under this name.
+   * - `PROPOSAL_NOT_FOUND`: No matching Proposal exists in the selected scope.
+   */
+  404: WopalSpaceNotFoundError
+  /**
+   * - `PROPOSAL_AMBIGUOUS`: More than one document has this Proposal identity.
+   */
+  409: WopalSpaceConflictError
+  /**
+   * - `WOPALSPACE_OPERATION_FAILED`: The host operation could not be completed.
+   * - `PROPOSAL_FORMAT_INVALID`: The requested Proposal or branch content could not be read or parsed.
+   */
+  500: WopalSpaceOperationError
+}
+
+export type WopalSpaceSpaceProposalViewError =
+  WopalSpaceSpaceProposalViewErrors[keyof WopalSpaceSpaceProposalViewErrors]
+
+export type WopalSpaceSpaceProposalViewResponses = {
+  /**
+   * One proposal
+   */
+  200: {
+    /**
+     * Proposal filename stem including its date, without .md.
+     */
+    proposalName: string
+    /**
+     * Owning project scope when present.
+     */
+    projectId?: string
+    /**
+     * Owning product ID for product proposals.
+     */
+    productId?: string
+    /**
+     * Space-relative path of the Proposal Markdown document.
+     */
+    path: string
+    /**
+     * Top-level Proposal heading.
+     */
+    title: string
+    /**
+     * Proposal class, such as feature or architecture.
+     */
+    class: string
+    /**
+     * Status declared in the Proposal header, not a workflow stage.
+     */
+    status: string
+    /**
+     * Lifecycle directory holding the Proposal.
+     */
+    lifecycle: "proposed" | "implemented" | "rejected" | "archived"
+    /**
+     * Delivery mode declared in the Proposal, when present.
+     */
+    delivery?: string
+    /**
+     * Version of the bytes returned: a Git commit or a content digest.
+     */
+    sourceVersion:
+      | {
+          /**
+           * Version from a resolved Git commit.
+           */
+          kind: "commit"
+          /**
+           * Git ref selected for this read.
+           */
+          ref: string
+          /**
+           * Resolved commit SHA.
+           */
+          sha: string
+        }
+      | {
+          /**
+           * Version derived from worktree document contents.
+           */
+          kind: "content"
+          /**
+           * SHA-256 digest of the exact document bytes.
+           */
+          sha256: string
+        }
+    /**
+     * Non-done Flow Graph deliveries linked to this entity.
+     */
+    activeDeliveries: Array<{
+      /**
+       * UUID identifying one delivery in this Space.
+       */
+      id: string
+      /**
+       * Human-readable title of the delivery.
+       */
+      title: string
+      /**
+       * Current delivery stage.
+       */
+      status: "pending" | "implementing" | "validating" | "done"
+      /**
+       * Whether this delivery is direct or governed by a Plan.
+       */
+      workflowMode: "direct" | "plan"
+      /**
+       * Delivery target branch; null until selected.
+       */
+      targetBranch: string | null
+    }>
+    /**
+     * Complete Proposal Markdown text.
+     */
+    document: string
+    /**
+     * Whether delivery links could be resolved; missing or corrupted leaves entity results unlinked.
+     */
+    graphStatus: "ok" | "missing" | "corrupted"
+    /**
+     * Diagnostic when the Graph could not be read.
+     */
+    graphError?: {
+      /**
+       * Stable code for the reported failure.
+       */
+      code: string
+      /**
+       * Human-readable diagnostic, not a branching key.
+       */
+      message: string
+      /**
+       * Optional recovery hint.
+       */
+      suggestion?: string
+    }
+  }
+}
+
+export type WopalSpaceSpaceProposalViewResponse =
+  WopalSpaceSpaceProposalViewResponses[keyof WopalSpaceSpaceProposalViewResponses]
+
 export type EventSubscribeData = {
   body?: never
   path?: never

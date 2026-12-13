@@ -11,7 +11,16 @@ import {
 
 describe("WopalSpace canonical contract", () => {
   test("publishes the complete DESIGN operation catalog without ontology.contribute", () => {
-    expect(applicationDomains).toEqual(["setup", "ontology", "space", "product-settings"])
+    expect(applicationDomains).toEqual([
+      "setup",
+      "ontology",
+      "space",
+      "df",
+      "issue",
+      "plan",
+      "proposal",
+      "product-settings",
+    ])
     expect(publicOperationCatalog.setup).toEqual([
       "setup.inspect",
       "setup.home.select",
@@ -44,6 +53,10 @@ describe("WopalSpace canonical contract", () => {
       "space.capability.add",
       "space.capability.remove",
     ])
+    expect(publicOperationCatalog.df).toEqual(["df.create", "df.update", "df.remove", "df.status"])
+    expect(publicOperationCatalog.issue).toEqual(["issue.list", "issue.view"])
+    expect(publicOperationCatalog.plan).toEqual(["plan.list", "plan.view"])
+    expect(publicOperationCatalog.proposal).toEqual(["proposal.list", "proposal.view"])
     expect(publicOperationCatalog["product-settings"]).toEqual([])
     expect(publicOperationNames).not.toContain("ontology.contribute")
   })

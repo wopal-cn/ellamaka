@@ -168,6 +168,8 @@ GUI、Onboarding 与 Desktop 壳层行为的验证入口。Agent 可用 CDP 检�
 
 下级 `AGENTS.md` 继承本评审流程，只补充本地专项检查。至少核对：Ellamaka owner 边界没有被打破；generated contract/client 保持一致；可观察契约变更时代码 ↔ 测试 ↔ 所属 `docs/DESIGN-<module>.md` 保持同步；canonical Testing/TDD 继承链仍然可见；使用的是所属 package 的正确测试 runner/层级；改动边界要求的真实宿主或制品验证没有被源码态检查替代。
 
+公开 API 有改动时，从调用方角度读生成的文档：检查示例是否写清前置条件、字段是否说明业务含义、失败后是否知道怎么处理。
+
 ## User-Supplied Rules
 
 - JS SDK 重新生成：`./packages/sdk/js/script/build.ts`。

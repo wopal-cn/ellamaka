@@ -7,6 +7,14 @@ export type PublicOpenApiDocument = ReturnType<typeof OpenApi.fromApi>
 
 export function publicOpenApi(): PublicOpenApiDocument {
   const document = structuredClone(OpenApi.fromApi(PublicApi)) as unknown as MutableDocument
+  if (document.tags) {
+    const seen = new Set<string>()
+    document.tags = document.tags.filter(({ name }) => {
+      if (seen.has(name)) return false
+      seen.add(name)
+      return true
+    })
+  }
   document.components ??= {}
   document.components.securitySchemes ??= {}
   document.components.securitySchemes.ServerBasicAuth = { type: "http", scheme: "basic" }
@@ -15,6 +23,7 @@ export function publicOpenApi(): PublicOpenApiDocument {
 }
 
 type MutableDocument = {
+  tags?: { name: string; description?: string }[]
   paths: Record<string, Record<string, unknown>>
   components?: Record<string, Record<string, unknown>>
 }

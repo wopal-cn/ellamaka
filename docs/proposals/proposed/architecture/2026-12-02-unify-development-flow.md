@@ -306,3 +306,172 @@ DF 解析 `.wopal` 保留 ID 时通过注册 Space 定位其 Ontology 与注册�
 5. `worktree.relativePath` 只允许 `.worktrees/<单层目录名>` 或该节点 `projectId` 的真实注册目录，每段为小写 `[a-z0-9._-]`：大写路径、绝对路径、空段、`.`/`..`、反斜杠、尾斜杠、`.worktrees/` 下的多层嵌套均拒绝；普通项目与本体各验证隔离实施与非隔离实施四种场景均能完成四状态闭环，不虚构路径、不跳过 `implementing`、不降低互斥要求。 真实文件系统 fixture 覆盖：两个合法小写路径经符号链接指向同一真实目录、`.worktrees/` 内路径链接到 Space 外、两个工作区形成父子包含、仅大小写不同的两个路径、指向同一真实目录的两个不同 `projectId`、同项目同名 `branch` 的第二个未完成节点，均以 `DF_WORKTREE_CONFLICT` 或 `DF_REFERENCE_INVALID` 拒绝且不修改 Graph；两个真实独立目录仍可并行。
 6. 真实 HTTP、local Worker、生成客户端与可发布 SDK 同源；注册空间约束、稳定错误、权限和无副作用查询符合既有合同（含未知异常兜底码 `WOPALSPACE_OPERATION_FAILED` → 500）。新 Graph 独立初始化，损坏或不支持的格式明确拒绝且零写入；旧文件不被新 API 读取、转换或覆盖。手工转换与新旧入口停用由技能/Agent 执行，不建立双权威。 10 项生成 method/identifier 与总表逐项相符，四个 DF 操作的成功响应字段与本提案一致且 `graph` 恒为同一份完整快照结构（空快照为 `revision:null` 与三个空数组），验证生成 SDK 类型层与运行时参数映射层双文件同时保留显式 `null` 字段、GET 数值 query 类型与单一顶层对象扁平化，且存量公开接口契约无破坏性变化；无 Runtime 激活、Worker 释放和 SDK clean-install 通过；不依赖后续 CLI 实现。
 7. 按项目 AGENTS.md 与共享 testing.md 完成真实业务代码、自动化回归及可独立发布 SDK；项目质量门禁和完整交付评审通过。Ellamaka 现状 DESIGN（含 `DESIGN-wopalspace.md` 列表响应通则修订）、适用 GLOSSARY/AGENTS.md 随真实交付同步更新，docset/Proposal 及全交付基线同步检查通过；不提前修改现状、不用文档代替代码验收；CLI 和本体源文件不纳入本提案写集。
+
+## Review and Verification
+
+- **Verdict**: BLOCK — 8 Blocker / 0 Warning
+- **Review type**: Implementation review（Plan-backed，第一轮）
+- **Verification time**: 2026-12-12 09:50 +0800
+- **Baseline**: `34a65b541cf2857f9d67f2e9116e3cd2d1d0bb10..05bbb2dd7642003808b5a9aed103a29686d0f930`（10 commits，54 files，+11560/−87；评审前工作树干净）
+- **Scope**: feature-flow-sdk Plan AC#1–#11、批准提案、公共接口、交付及受影响 DESIGN/AGENTS。只读评审，唯一写入为本节；不代表用户验收。
+- **Coverage**: Code correctness — findings, partially verified (B-01–B-05)；Code quality — findings, partially verified (B-03/B-05/B-06/B-08)；Delivery quality — findings, partially verified (B-06–B-08)。
+
+### Blockers
+
+| ID / 状态 | 位置 | 问题与证据 | 最小修复及验收 |
+|---|---|---|---|
+| B-01 / Open | `packages/wopalspace/src/df/service.ts:65-132`; `packages/wopalspace/src/proposal/query.ts:71-135,148-224` | Graph 直接拼接路径；隔离 fixture 的 .wopal-space 链接到 Space 外时，create 写入外部 Graph，status 读取该文件。产品目录链接到 Space 外时 proposal.view 返回外部文档。Proposal 以已经解析后的 target.root / .worktrees 为边界，缺少可信 Space 根约束。 | 将真实 Space 根作为锚点校验 Graph 目录及文件、Proposal 目标及 worktree 根；拒绝逃逸。用隔离外部 fixture 断言稳定错误、Graph 不写入、外部文档不返回。 |
+| B-02 / Open | `packages/wopalspace/src/df/identity.ts:11-18,25-45` | resolveDirectory 仅 realpath 和包含检查，普通文件 .worktrees/file 可作为工作区进入 implementing；本体身份也未加入普通项目的别名集合检查。 | 校验真实目录及本体/普通项目别名；普通文件和跨身份别名均以 DF_REFERENCE_INVALID 拒绝，Graph 字节不变。 |
+| B-03 / Open | `packages/wopalspace/src/proposal/query.ts:44-50,125-145,225-246,268-285,312-323` | 先解析、后按成功条目判重；同一 stem 的有效/损坏两份 Proposal 被 view 返回有效文档，而非歧义。聚合目标选择可因单个本体分支不可读整体抛错；ls-tree/ls-files 失败可转为空；view 的范围级失败未必匹配文件名。 | 按候选文档身份先判重，再解析；显式区分不存在与扫描失败，按范围保留 failures，单范围失败返回稳定错误。双份一坏一好时 list 排除身份并报 PROPOSAL_AMBIGUOUS、view 同码拒绝；其他范围仍可查询。 |
+| B-04 / Open | `packages/wopalspace/src/github-request.ts:41-63`; `packages/wopalspace/src/issue/query.ts:34-45,175-184` | 注入 gh 404 失败、无备用 token 的 fixture 实际返回 auth；gh 网络故障同样误判为认证失败，HTTP fallback 403 限流也未区分。 | 保留脱敏后的失败类别并按实际 HTTP/认证结果映射；受控 gh/HTTP fixture 分别验证 404、401/权限、限流及网络/5xx 的对应 code，保留 fallback 成功能力，不暴露凭据。 |
+| B-05 / Open | `packages/opencode/src/server/routes/instance/httpapi/groups/wopal-space-operations.ts:300-318`; `packages/wopalspace/src/df/service.ts:207-225` | Schema.Struct 在传到领域前丢弃额外 patch 字段。使用现有 SDK dist 的 Node/local Worker 原始请求提交 projectId+title，实际 200、changed:true、标题和 revision 改变；领域允许字段检查未能保护整个请求。 | 在公共共享解码边界严格拒绝不允许字段；HTTP/local 原始请求包含不可变字段及合法 title 时均失败，Graph 字节及 revision 完全不变。 |
+| B-06 / Open | `packages/sdk/js/script/consumer-probe.ts:48-59,250-255,267-303`; `packages/wopalspace/src/github-request.ts:8-15,37-52` | probe 的 Git fixture env 不是 local Worker/HTTP 的完整隔离环境；使用真实 gh 与继承进程凭据候选，可能访问实际 GitHub/登录。Issue 失败断言依赖宿主无认证。此次未运行该 probe。 | 用确定性受控 gh/远端响应，隔离 HOME/GH_CONFIG_DIR/token 等，local/HTTP 共用同一 fixture；有假宿主凭据时也不读取、不出网，并验证成功/失败响应。 |
+| B-07 / Open | `packages/sdk/js/script/consumer-probe.ts:176-265`; `packages/sdk/js/script/verify-local.ts:63-98`; `packages/opencode/test/server/wopal-space-query-httpapi-integration.test.ts:395-406,439-508` | AC#10 勾选与实际断言不符：候选 probe 的 Issue 只断言失败，关联没有被断言，查询位于 done 后；Node/SEA 只执行旧 space.list；所谓 local/HTTP 一致性测试实际发两次 HTTP GET，生成 SDK HTTP 用例未执行 df.update。AC#8/#9 的全入口和跨入口竞争证据不能由上述用例推出。 | 复用确定性消费场景验证真实安装包的 HTTP/local、Node/SEA 新操作、活跃关联及失败零写入；真实 Worker/HTTP 竞争同一 Graph，校验 revision/重试/完整快照；复跑受影响 AC 和门禁，主控按实际证据更新 Plan（评审者不修改）。 |
+| B-08 / Open | `packages/sdk/js/script/verify-published.ts:24-25,48-56`; `packages/sdk/js/script/consumer-probe.ts:267-270` | verify-published 的 resolve(sdk,"../..") 实际为 packages，传给 probe 后 HTTP cwd 为 packages/packages/opencode，不存在；发布后验证入口不能完成合同。路径已独立核对，未访问 registry。 | 与 verify-local 共用正确仓库根解析；离线安装 fixture 验证正式入口参数传递及 HTTP 子进程 cwd，并复用 AC#10 全部断言；正式 registry 复验留给有授权的发布阶段。 |
+
+### Verification evidence
+
+- PASS: `git rev-parse HEAD`、`git --no-optional-locks status --short`、`git diff --shortstat 34a65b541c..05bbb2dd76`、`git rev-list --count 34a65b541c..05bbb2dd76` 确认候选与基线；导出完整 diff 并重点检查业务、入口、测试、发布与文档变更，未完成所有生成行及间接影响文件的逐行核对。
+- PASS: `cd packages/wopalspace && bun test test/unit/df test/unit/issue test/unit/plan test/unit/proposal` — 26 pass / 0 fail，75 assertions，5 files。
+- PASS: 隔离临时 TypeScript fixture 执行真实组合服务（`bun <temp>/probe.ts`）：Plan view 在 Graph missing 时为空关联；validating 且 userAcceptance=passed 时仍有 activeDeliveries；done 排除；损坏 Graph 返回 corrupted/DF_GRAPH_INVALID，实体仍可读。另复现 B-01、B-02、B-03、B-04。
+- FAIL: 隔离临时 Node fixture（`node <temp>/probe.mjs`）加载现有 dist/local.js 和 Worker：空 Graph status、Plan view 和 create 成功；含不可变字段的原始 patch 返回 200/changed:true（B-05）。现有 dist 未独立全量重建。
+- PASS: `cd packages/opencode && bun script/generate-openapi.ts` 输出至临时目录，`cmp` 与 `packages/sdk/js/src/openapi.json` 逐字节相同；未重跑完整 build.ts 及双 TS 生成文件比对。
+- PASS: `python3 -B ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base 34a65b541c`；`python3 -B ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base 34a65b541c`。05bbb2dd76 翻译 diff 未发现语义、命令或数值漂移。
+- NOT RUN / partially verified: 整包 test:ci/test:unit、真实 HTTP 全十项、跨入口并发、全仓 typecheck/check:test-isolation、完整 SDK build/verify:local/verify:published、完整 CI。Plan Task 1–8 的 Verify 文字记录已读，不将其作为本轮实测通过；现有已裁决的 6 项环境失败不重新开单。按评审约束不运行含 Git 写操作、未隔离真实凭据风险或源码树写入的测试/构建，不执行发布、集成或流程状态操作。
+- PASS: 写入本节后执行 `python3 -B ../../.wopal/skills/dev-proposal/scripts/verify-proposals.py docs/proposals --link-scope docs`（12 files，RESULT: PASS），`git diff --check` 无输出；工作树仅 Proposal 增加本节（无删除）。所有临时验证文件仅在空间 .wopal-space/.tmp 下创建并清理。保留批准状态、Plan 勾选、验收标准和交付代码不变；第二轮仅复核上述问题及修复直接影响。
+
+### Blocker 修复记录（实施方，第二轮待复核）
+
+实施方逐条复核 B-01～B-08 后全部确认成立，并按下列最小修复落地；本节只记录实施与自测证据，结论仍待独立评审复核。
+
+| ID / 状态 | 修复位置 | 修复内容 |
+|---|---|---|
+| B-01 / Fixed | `packages/wopalspace/src/fs-boundary.ts`（新增）; `df/service.ts`; `proposal/query.ts` | 以注册 Space 的 realpath 根为唯一可信锚点；Graph 的 `.wopal-space` 与 `flow-graph.json` 在读取、加锁、替换前统一解析并校验归属，越界为 `DF_REFERENCE_INVALID` 且零写入；Proposal 的 scope 根、worktree 根、lifecycle/class 目录全部改为真实路径校验。 |
+| B-02 / Fixed | `packages/wopalspace/src/df/identity.ts` | `resolveDirectory` 追加 `statSync().isDirectory()`，普通文件为 `DF_REFERENCE_INVALID`；本体 `.wopal` 与普通项目身份纳入同一真实路径别名集合，跨身份别名同样拒绝。 |
+| B-03 / Fixed | `packages/wopalspace/src/proposal/query.ts` | 拆成两段：先按候选路径确定身份并分组判重，再读取解析内容；一好一坏同身份在 list/view 均报告 `PROPOSAL_AMBIGUOUS`；`ls-tree`/`ls-files` 失败不再退化为空；单作用域失败只记该作用域的 failure，其他作用域照常返回；`view` 区分「作用域不可读」与「文档不存在」。 |
+| B-04 / Fixed | `packages/wopalspace/src/github-request.ts`; `issue/query.ts` | 失败类别改为按可观测证据归类（404 → `not-found`，401/403 → `auth`，403+限流 → `rate-limited`，其余 → `remote`），先保留 `gh` 的真实结论再尝试凭据回退，回退不再重写缺失/权限结论；新增 `rate-limited` 映射到 `ISSUE_REMOTE_FAILED`。 |
+| B-05 / Fixed | `wopal-space-operations.ts`; `httpapi/public.ts` | `node.patch` 改用 `StructWithRest` 保留未知键，使领域层白名单能整体拒绝非法变更；`public.ts` 对保留 null 的端点新增 `restoreClosedObject`，恢复被去掉的 `additionalProperties: false`，`openapi.json` 与既有提交逐字节一致。 |
+| B-06 / Fixed | `packages/sdk/js/script/consumer-probe.ts`; `wopal-space-host.ts` | 探针把受控 `gh` 桩置于 `PATH` 首位并设置 `GH_CONFIG_DIR`、清除 `GITHUB_TOKEN`/`GH_TOKEN`，同时把这些变量应用到自身进程（local Worker 与 HTTP 子进程继承）；宿主新增 `github` 注入点供测试提供确定性远端。 |
+| B-07 / Fixed | `consumer-probe.ts`; `verify-local.ts` | 场景断言补齐：活跃交付关联（未完成可见、done 排除）、非法 patch 整体拒绝且 revision/标题不变、十项操作全覆盖；Node 与 SEA 复用同一段运行时探针并实际执行创建/三类查询/移除；新增跨传输用例证明 local 与 HTTP 在同一条 Graph 上互不丢更新。 |
+| B-08 / Fixed | `packages/sdk/js/script/repo-root.ts`（新增）; `verify-published.ts`; `verify-local.ts` | 新增共享 `repoRoot()`（`../../..`）并由两个发布验证入口复用，消除 `packages/packages/opencode` 的错误 cwd。 |
+
+自测证据（实施方执行）：
+
+- `cd packages/wopalspace && bun run test:ci` — 409 pass / 0 fail。
+- `cd packages/opencode && bun run test:unit` — 1610 pass / 3 skip / 0 fail；`bun test test/server/wopal-space-query-httpapi-integration.test.ts` — 15 pass / 0 fail（含新增非法 patch 拒绝、受控远端成功与 404 用例）。
+- `cd packages/sdk/js && bun run test:ci` — 16 pass / 0 fail；`bun run verify:local` — tarball clean-install、local+http 探针、Node 与 SEA 消费全部 PASS。
+- `bun run typecheck` 全仓 PASS；`bun run check:test-isolation` 0 new；变更文件 `bun run lint:files` 0 诊断、Prettier 通过。
+- `verify-docset.py docs --main DESIGN.md --strict --check-sync --base 34a65b541c` 与 `verify-agents.py AGENTS.md --base 34a65b541c` 均 PASS。
+- 新增回归：`fs-boundary` 越界、普通文件工作树、本体别名、Proposal 一好一坏歧义与作用域隔离、GitHub 失败分类、非法 patch 整体拒绝。
+
+### 第二轮复核
+
+- **Verdict**: BLOCK — 5 Blocker / 0 Warning（3 Fixed，5 Partially fixed；无新增无关 finding）
+- **复核时间**: 2026-12-12 11:17–11:22 +0800
+- **复核范围**: `05bbb2dd7642003808b5a9aed103a29686d0f930..c5d97d52ae86240c220d278155b697373cff4552`（1 commit，21 files，+1234/−322）及 B-01～B-08 的直接影响。完整交付基线仍为 `34a65b541cf2857f9d67f2e9116e3cd2d1d0bb10`（57 files，+12506/−121）。复核前 HEAD 为指定候选、工作树干净。
+- **Coverage**: Code correctness — findings, partially verified (B-01/B-03/B-04)；Code quality — findings, partially verified (B-01/B-03/B-06/B-07)；Delivery quality — findings, partially verified (B-06/B-07)。
+
+| ID / 复核结论 | 当前证据与遗留项 | 下一次最小修复及验收 |
+|---|---|---|
+| B-01 / Partially fixed | `df/service.ts:77-89`：已有外部目标的目录/文件链接均以 DF_REFERENCE_INVALID 拒绝，外部 sentinel 不变；但指向不存在的外部目标的 Graph 链接，status 与 create 均成功（create 替换链接，未写外部目标）。`proposal/query.ts:99-150,154-170`：产品目录逃逸被拒绝；本体根链接到外部时，最终拒绝之前已经调用 Git runner 1 次。 | 不把悬空链接当作真正缺失；在任何 Git 调用或目录扫描之前验证目标根（含本体/worktree）；外部链接及悬空外部链接均拒绝、链接及外部字节不变、逃逸目标 Git 调用次数为零。 |
+| B-02 / Fixed | `df/identity.ts:17-48`：独立 fixture 验证普通文件工作树与本体/普通项目别名均返回 DF_REFERENCE_INVALID，Graph 原字节不变。 | 无。 |
+| B-03 / Partially fixed | `proposal/query.ts:137-150,154-245,286-294,350-375`：一好一坏重复身份 list total=0、failures=PROPOSAL_AMBIGUOUS，view 同码；但本体 Git runner 不可读时，targets() 中 selectBranch 在 locate() 的范围级捕获之前抛 PROPOSAL_SCOPE_INVALID，整个 list({}) 失败，即使存在有效普通项目。 | 将目标根验证与分支选择纳入逐目标的失败隔离；聚合返回有效项目和失败本体，显式本体 view 返回相应稳定错误，不伪装缺失。 |
+| B-04 / Partially fixed | `github-request.ts:47-64,75-101`：独立受控输入 404→not-found（issue.view→ISSUE_NOT_FOUND），401→auth，403 限流→rate-limited，502/网络→remote；但 gh 无登录时的无 HTTP 状态提示（模拟 "To get started with GitHub CLI, please run: gh auth login"）无备用 token 返回 remote，导致未认证错误被误报远端故障。 | 依据明确的 gh 未登录提示/结构化失败证据分类为 auth，不将网络或缺少可解析状态一律归为 auth；增加无 token 未登录与网络故障对照回归，保留已通过的 404/限流/fallback 测试。 |
+| B-05 / Fixed | `groups/wopal-space-operations.ts:306-325`、`public.ts:95-105,143-149`：独立真实 loopback HTTP（当前源码生产 HttpApi 组装）与 Node/local Worker（现有 dist）均返回 400 DF_REFERENCE_INVALID，Graph 字节完全不变；生成 OpenAPI 与提交 JSON 逐字节相同，patch additionalProperties=false。收紧符合批准契约。 | 无。 |
+| B-06 / Partially fixed | `consumer-probe.ts:87-106,191-196`：HTTP 子进程 env 清除 token，但主进程仅复制 env 存在的键，未删除原进程的 token；直接执行原代码片段，以假 token 证实两个变量仍存在，因此 Worker fallback 仍可能使用宿主凭据。 `verify-local.ts:164-180`：Node/SEA 未传 PROBE_GH_LOG、GH_CONFIG_DIR 等完整隔离环境；实际执行原 gh 桩得到 exit 1。HTTP 集成文件仍有默认真实 adapter 的 Issue 调用。 | 统一主进程、Worker、HTTP、Node/SEA 的测试环境并显式删除凭据、隔离 HOME/GH_CONFIG_DIR、传递桩所需变量；所有测试 Issue 调用用受控响应；故障注入时验证绝无真实 fetch、假 token 不可见、桩实际成功。 |
+| B-07 / Partially fixed | `consumer-probe.ts:250-427,430-491` 已增加成功 Issue、活跃关联、done 排除、非法 patch 的断言，但 runCrossTransport 顺序执行 local create→HTTP update→local read/remove，不包含同 revision 竞争或冲突后重试；`verify-local.ts:18-78` 打印 issued 却不检查，直接执行原验收函数，输入 issued=-1 仍通过，结合 B-06 可产生 Node/SEA Issue 假通过。现有旧入口 smoke 被替换；DESIGN 对 Node/SEA 十项操作表述超出实际。 | 在既有共享场景加真实跨入口同 revision 竞争、冲突重读重试及最终快照断言；Node/SEA 断言受控 Issue 返回并保留旧 smoke；修复对应 DESIGN 文字，确保负例使发布验证失败。 |
+| B-08 / Fixed | `script/repo-root.ts:10`、`verify-local.ts:81`、`verify-published.ts:26`：实际调用 repoRoot() 等于工作树根，packages/opencode/src/index.ts 存在，两入口共用该函数。正式 registry 包安装未执行。 | 无。 |
+
+**实际验证与结果**
+
+- 只读 Git：核对 HEAD、status、两个基线的 diff stat，核对修复文件和相关代码、测试及文档；未重新展开完整 57 文件交付评审。
+- `cd packages/wopalspace && bun test test/unit/df test/unit/issue test/unit/plan test/unit/proposal`：30 pass / 0 fail，80 assertions，5 files。
+- `bun <temp>/probe.ts`：独立隔离 fixture，不使用 Git 写操作。B-02、B-08 通过；B-01/B-03/B-04 部分通过，遗留问题如表。Git runner、gh runner、HTTP fallback 均为受控输入。
+- `node <temp>/local.mjs`：实际 Node/local Worker（现有 dist）B-05 400 DF_REFERENCE_INVALID，Graph 字节不变。独立临时 HTTP 入口探针使用生产 HttpApi 组装、真实 IPv4 loopback，B-05 同样通过；首次 HTTP 探针因临时目录依赖解析失败，改用 monorepo 根 node_modules 后通过。
+- `cd packages/opencode && bun script/generate-openapi.ts`：输出至临时目录，与提交中的 src/openapi.json cmp 字节一致，patch additionalProperties=false；未全量重建 SDK。
+- `bun <temp>/isolation.ts`：直接提取执行修复后的环境设置、gh 桩与 Node/SEA 验收函数；复现主进程假 token 保留、Node gh 桩 exit 1、issued=-1 被验收接受。未调用真实 GitHub。
+- `python3 -B ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base 34a65b541c` 与 `python3 -B ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base 34a65b541c`：均 RESULT: PASS。文档门禁不替代语义核对。
+- 未重跑整包 test:ci/test:unit、原 HTTP 集成测试文件、完整 typecheck/check:test-isolation、verify:local、SEA 打包、verify:published 或完整 CI；上述实施方自测记录不作为本轮实测通过。遵守禁止 Git 写操作、禁止源码树产生临时产物及禁止真实凭据/网络的约束。临时验证产物均在空间 .wopal-space/.tmp 下并已清理。已有环境失败及六项既有裁决不重复开单。
+
+- 写入复核记录后：`git diff --check` 通过；`python3 -B ../../.wopal/skills/dev-proposal/scripts/verify-proposals.py docs/proposals --link-scope docs`（12 files，RESULT: PASS）；仅 Proposal 增加本节，未删除原文。
+
+**遗留项**：下一次仅复核 B-01/B-03/B-04/B-06/B-07 的剩余验收与直接修复影响。B-02/B-05/B-08 不重新开单。保持 Plan/Proposal 批准状态及验收标准不变；本次不代表用户验收或发布授权。
+
+### 第二轮复核的修复记录（实施方，第三轮待复核）
+
+第二轮判 BLOCK（5 Blocker）后，实施方对 B-01、B-03、B-04、B-06、B-07 的剩余问题逐条修复；B-02、B-05、B-08 已确认 Fixed，本轮未改动。
+
+| ID / 状态 | 追加修复位置 | 修复内容 |
+|---|---|---|
+| B-01 / Fixed | `df/service.ts`; `proposal/query.ts` | `guard` 区分「真正不存在」与「悬空符号链接」：`realpath` 返回 ENOENT 时用 `lstat` 判断条目是否存在，存在即为悬空链接并报 `DF_REFERENCE_INVALID`，不再替换链接。Proposal 的 scope 根边界校验前移到任何 Git 调用之前（`resolveTarget` 与 `selectBranch` 双重校验）。 |
+| B-03 / Fixed | `proposal/query.ts` | 分支解析纳入逐目标失败隔离：`targets()` 只返回候选与期望分支，`resolveTarget()` 先校验边界再解析，失败只记录该作用域的 failure；显式指定单作用域时该失败直接作为稳定错误返回，不再静默返回空列表。本体分支不可读时普通项目照常返回并在 `failures` 中报告本体失败。 |
+| B-04 / Fixed | `github-request.ts` | 新增 `cliUnauthenticated`：识别 `gh auth login` / `not logged in` / `bad credentials` 等明确未登录证据并归类为 `auth`；真正网络失败仍为 `remote`。附未登录与网络故障对照测试，以及 HTTP 入口 `ISSUE_AUTH_REQUIRED` 断言。 |
+| B-06 / Fixed | `consumer-probe.ts`; `verify-local.ts` | 凭据删除改为对 `process.env` 显式执行（含 `GH_ENTERPRISE_TOKEN`、`GITHUB_ENTERPRISE_TOKEN`、`GITHUB_API_TOKEN`），并加运行时不变量：仍有残留即抛错。Node/SEA 完整继承探针的隔离环境快照（含 `PROBE_GH_LOG`），不再手工拼装。fixture 通过文件交接，避免把宿主环境打印到日志。 |
+| B-07 / Fixed | `verify-local.ts`; `script/runtime-verdict.ts`（新增）; `test/runtime-verdict.test.ts`（新增） | 运行时探针扩展为 Plan 列表+详情、Proposal 列表+来源版本、Issue 列表+详情、`df.status` 关联、旧 `space.list` 冒烟、移除；`assertRuntimeProbe` 抽到独立模块并逐字段断言（`issued`、`issueTitle` 均检查）。新增 6 条负例测试，证明 `issued: -1` 等失败结果会使验证失败。跨传输场景加入同 revision 竞争：落败方 `DF_REVISION_CONFLICT`，重读后重试才落盘，两端均可见完整快照。 |
+
+第三轮自测证据（实施方执行，HEAD 为 `c5d97d52ae` + 本轮工作区改动）：
+
+- `cd packages/wopalspace && bun run test:ci` — 415 pass / 0 fail。
+- `cd packages/opencode && bun run test:unit` — 1610 pass / 3 skip / 0 fail；`bun test test/server/wopal-space-query-httpapi-integration.test.ts` — 16 pass。
+- `cd packages/sdk/js && bun run test:ci` — 22 pass / 0 fail（含 6 条 verdict 负例）。
+- `bun run --cwd packages/sdk/js verify:local` — 在 `GITHUB_TOKEN`/`GH_TOKEN`/`GH_ENTERPRISE_TOKEN` 均注入假值的情况下仍 PASS（tarball、local+http、Node、SEA）。
+- 全仓 `typecheck` PASS；`check:test-isolation` 0 new；变更文件 lint 0 诊断、Prettier 通过。
+- `verify-docset.py ... --check-sync --base 34a65b541c` 与 `verify-agents.py --base 34a65b541c` 均 PASS。
+- 新增回归：悬空 Graph 链接拒绝、本体分支不可读时的聚合隔离、本体越界时 Git 调用零次、CLI 未登录分类、假凭据隔离不变量、运行时结论负例。
+
+### 第三轮复核
+
+- **Verdict**: BLOCK — 3 Blocker / 1 Warning（B-01 Fixed；B-03/B-04/B-06/B-07 Partially fixed；B-04 剩余问题降为 Warning）
+- **复核时间**: 2026-12-12 11:38–11:45 +0800
+- **Scope**: 第三轮收敛复核，`c5d97d52ae86240c220d278155b697373cff4552..badb980465f95b2e567c47f1bdf68eb323e686ad`（1 commit，14 files，+490/−56）及 B-01/B-03/B-04/B-06/B-07 的直接影响。完整交付基线仍为 `34a65b541cf2857f9d67f2e9116e3cd2d1d0bb10`（12 commits，59 files，+12940/−121）。复核前 HEAD 为指定候选，工作树干净。B-02/B-05/B-08 不重开。
+- **Coverage**: Code correctness — findings, partially verified (B-03/B-04)；Code quality — findings, partially verified (B-06)；Delivery quality — findings, partially verified (B-06/B-07)。
+
+| ID / 结论 | 实际复核证据与遗留项 | 最小修复与验收 |
+|---|---|---|
+| B-01 / Fixed | `df/service.ts:86-109`、`proposal/query.ts:67-100,155-178`。独立真实文件系统 fixture：悬空 Graph 链接 status/create 均为 DF_REFERENCE_INVALID，链接类型与目标不变，外部文件未创建；真正缺失仍可初始化。外部 .wopal 直接 view 返回 PROPOSAL_PATH_ESCAPE，计数 Git runner 调用 0 次。 | 无。 |
+| B-03 / Partially fixed (Blocker) | `proposal/query.ts:155-178,317-325,345-355`。原本体分支不可读时 list({}) 正常返回 Project，并记录 .wopal/PROPOSAL_SCOPE_INVALID；本体 view 同码拒绝。**本轮直接回归**：新增 `Boolean(input.projectId || input.productId)` 把 `projectId:"product"`（未指定 productId，按批准 Proposal 为全部产品聚合）误判为单作用域。独立 fixture 一个正常产品、一个外部链接产品，list({projectId:"product"}) 实际整体抛 PROPOSAL_PATH_ESCAPE，正常产品丢失。违反 Proposal 的聚合失败语义。 | 仅普通项目/.wopal 或明确 productId 才按单作用域失败；product 聚合保留正常结果及 failures。增加一好一坏产品的 aggregate/explicit 对照断言。 |
+| B-04 / Partially fixed (Warning) | `github-request.ts:63-70,88-100`。受控 issue.view：未登录提示→ISSUE_AUTH_REQUIRED；DNS/网络超时→ISSUE_REMOTE_FAILED；HTTP 502（含 requires authentication）→ISSUE_REMOTE_FAILED；404→ISSUE_NOT_FOUND。**本轮直接回归**：无 HTTP 状态的受控传输错误 `Get "https://api.github.com/repos/owner/repo/issues/1": Proxy Authentication Required` 被 cliUnauthenticated 的宽泛正则分类为 auth，而非远端/代理故障。此为模拟代理错误，未连接真实网络；正常未登录/网络场景已通过，剩余影响限于该类诊断，故降为 Warning。 | 将认证提示限定于 GitHub/gh 自身的明确证据，不把代理认证误报为 GitHub 登录；增加无状态 proxy authentication 对照回归。 |
+| B-06 / Partially fixed (Blocker) | `consumer-probe.ts:91-106,185-228,657-679`、`verify-local.ts:142-177`：提取执行实际环境构造和 applyIsolatedEnvironment，以五种假 GitHub token 验证主进程、环境快照、继承 Worker/子进程均无残留，fallback candidates=0，受控 gh 成功；实际 Node/SEA 运行时探针均通过，真实 local Worker 的受控未知 Issue 返回 ISSUE_REMOTE_FAILED。**遗留**：`wopal-space-query-httpapi-integration.test.ts:76,269,332,525-526,603-606` 仍有默认真实 GitHub adapter 的调用，预加载未显式隔离 GH_CONFIG_DIR/GITHUB_TOKEN/GH_TOKEN；新增的受控测试未替换这些路径。**直接新风险**：handoff 把由 ...process.env 生成的完整 env 序列化至 probe-fixture.json，仅删除五个 GitHub 变量；隔离探针用虚构 OPENAI_API_KEY 验证仍在 handoff 对象中，真实环境运行可能不必要地持久化其他凭据；未读取真实值。 | 复用已存在的 github 注入点，使所有 HTTP Issue 测试均用受控响应（含失败）。handoff 仅携带测试所需的白名单环境/路径，隔离 HOME 与 GH_CONFIG_DIR，避免落盘宿主环境；加入假凭据与故障场景断言。 |
+| B-07 / Partially fixed (Blocker) | `runtime-verdict.ts:17-30`、`verify-local.ts:38-71`：正例通过，issued=-1、issueTitle=null 抛错；6 个 verdict 测试通过；用现有 dist、临时消费者运行当前 Node 探针和临时构建的真实 SEA 均通过，包括旧 space.list。独立真实 local Worker 与源代码 HttpApi loopback 同 revision 并发实测：local 胜、HTTP DF_REVISION_CONFLICT，重读并重试原失败 patch 后 title=local-title、targetBranch=main，两端完整 Graph 相等。**遗留仅为交付门禁**：`consumer-probe.ts:468-580` 仍先 await HTTP 写成功，再发送过期 local 写；拒绝的是 title="stale local"，所谓 retry 却变成 status="validating"/reviewCommit；没有并发竞争，也没有重试原变更或比较两端最终完整快照，故不能用该已提交门禁证明 AC#9 的回归保护。 | 在原 runCrossTransport 中复用独立验证的最小场景：两个入口以同 revision 同时提交互不覆盖的修改；断言一胜一冲突（合法锁忙或 revision 冲突），重读后仅替换失败请求的 expectedRevision 并重试；两项事实都存在且两端完整 Graph 一致。无需修改产品 Graph 实现或新增验证框架。 |
+
+**实际验证与结果**
+
+- 只读 Git：核对指定 HEAD、工作树、两个基线的 diff stat、12 commits、读取本轮修复 diff（808 行）及相关调用、测试和 DESIGN/Plan；不重新展开全量交付。
+- `cd packages/wopalspace && bun test test/unit/df test/unit/issue test/unit/plan test/unit/proposal`：33 pass / 0 fail，84 assertions，5 files。
+- `cd packages/sdk/js && bun test test/runtime-verdict.test.ts`：6 pass / 0 fail（含一个正例与五个负例）。
+- `bun <temp>/probe.ts`：独立隔离 fixture、受控 Git/GitHub runner，B-01 原问题通过；B-03 本体隔离通过但产品聚合失败；B-04 原未登录与普通网络分类通过；verdict 负例正确拒绝。
+- `bun <temp>/runtime.ts`：执行实际环境设置/受控 gh，五种假 token 消失、Worker/子进程继承通过；额外虚构非 GitHub token 仍进入 handoff 对象。首次临时消费者解析到源码入口，Node ERR_MODULE_NOT_FOUND；改用现有 dist 的临时 manifest 后，当前运行时探针实际 Node exit 0、SEA exit 0 且 verdict PASS。SEA 在临时目录 esbuild/注入/codesign；构建提示 import.meta 在 CJS 中不可用，实际显式 workerPath 的 SEA 运行成功。实际 Worker 受控失败返回 ISSUE_REMOTE_FAILED；受控 proxy authentication 反例分类为 auth。
+- `bun <temp>/cross.ts`：独立源代码生产 HttpApi 组装 + IPv4 loopback + 现有 SDK dist local Worker，Promise.all 同 revision 并发、失败原 patch 重试及两端完整 Graph 比较均 PASS；未将这次临时验证冒充已提交 runCrossTransport 自测。
+- `bun run check:test-isolation`：794 test files，587 baselined，0 new、0 stale，PASS。
+- `python3 -B ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base 34a65b541c` 与 `python3 -B ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base 34a65b541c`：均 PASS。
+- 未重跑整包 test:ci/test:unit、原 HTTP 集成文件、全仓 typecheck、完整 SDK clean-install/verify:local、正式 verify:published 或完整 CI。完整 verify:local 会执行 fixture Git 写操作及项目打包；本轮约束禁止，使用上述隔离的等价运行时/并发探针验证风险点，不宣称完整发布验证通过。实施方自测记录单列，不算本轮实测。现有 dist 未独立全量重建。所有临时产物在空间 .wopal-space/.tmp 下，已清理，未访问真实 GitHub、真实用户凭据或生产服务。
+
+- 写入复核记录后：`git diff --check` 通过；`python3 -B ../../.wopal/skills/dev-proposal/scripts/verify-proposals.py docs/proposals --link-scope docs`（12 files，RESULT: PASS）。工作树仅 Proposal 追加本节，原文无删除。
+
+**遗留项**：第四轮只复核 B-03 的产品聚合回归、B-06 的测试及 handoff 隔离、B-07 的永久并发回归门禁，以及 B-04 的代理错误分类 Warning（可按流程由主控记录接受）。B-01/B-02/B-05/B-08 不重开。保持 Plan、Proposal 批准状态及验收标准不变；不代表用户验收或发布授权。
+
+### 第四轮定向复核
+
+- **Verdict**: PASS — 0 Blocker / 0 Warning（B-03、B-04、B-06、B-07 均 Fixed）。
+- **复核时间**: 2026-12-12 12:58–13:03 +0800。
+- **Scope**: 用户明确授权复核 HEAD `badb980465f95b2e567c47f1bdf68eb323e686ad` 上的未提交候选；读取 `git diff HEAD`（11 个跟踪文件，含第三轮记录）及新增未跟踪 `packages/sdk/js/script/probe-environment.ts`、`packages/sdk/js/test/probe-environment.test.ts`。完整交付基线 `34a65b541c` 仅用于合同与文档门禁。评审前跟踪 diff（含第三轮记录）SHA-256: `ffa2d8383acf74c26871d79ff5f03088d28da2f4f514eb02e6f3008831f1da7f`；两个新增文件分别保存哈希并在验证后复核一致。B-01/B-02/B-05/B-08 不重开。
+- **Coverage**: Code correctness — passed (B-03/B-04/B-07)；Code quality — passed (B-06/B-07)；Delivery quality — passed within targeted scope (B-06/B-07，实际候选包验证、文档与规则门禁)。
+
+| ID / 结论 | 复核证据 |
+|---|---|
+| B-03 / Fixed | `proposal/query.ts:345-355` 区分全部产品聚合与明确单作用域。真实文件系统回归中一好一坏产品，`list({projectId:"product"})` 保留好产品并报告坏产品的 failure；显式坏产品抛 `PROPOSAL_PATH_ESCAPE`。定向测试通过。 |
+| B-04 / Fixed | `github-request.ts:66-73` 收紧 gh 登录提示匹配；原登录提示归类 auth，带 HTTP 407 与无状态代理认证错误均归类 remote。受控单元及 HTTP 认证映射测试通过。 |
+| B-06 / Fixed | `probe-environment.ts` 仅继承 PATH，HOME/WOPAL_HOME/GH_CONFIG_DIR 指向隔离 fixture；`consumer-probe.ts` 在加载产品代码前删除非白名单环境键；HTTP、Node、SEA 采用隔离环境，handoff 只输出 fixture 根路径，不序列化环境。环境回归、注入虚构 GitHub/OpenAI/Anthropic/AWS 凭据的完整消费验证均通过；HTTP 集成全部 Issue 路径使用受控注入，覆盖成功、404、认证和远端失败，未使用真实账号或 GitHub 网络。 |
+| B-07 / Fixed | `consumer-probe.ts:428-565` 的原 `runCrossTransport` 实际执行：同 revision 两项不重叠写入，HTTP 胜、local 返回 DF_LOCK_BUSY；落败方重读仅替换原输入 expectedRevision 后重试，保留两项写入，Worker/HTTP/重试响应完整 Graph 与 revision 相等。未另写替代探针；`git diff HEAD -- packages/wopalspace/src/df` 为空，生产 Graph 实现未改。 |
+
+**实际验证与结果**
+
+- `cd packages/wopalspace && bun test test/unit/issue/github-request.test.ts test/integration/proposal/query-integration.test.ts`：23 pass / 0 fail。
+- `cd packages/sdk/js && bun test test/probe-environment.test.ts test/runtime-verdict.test.ts`：7 pass / 0 fail。
+- `cd packages/opencode && bun test test/server/wopal-space-query-httpapi-integration.test.ts`：16 pass / 0 fail，73 assertions。
+- `cd packages/sdk/js && bun run verify:local`：实际执行完整脚本，使用空间 .tmp 内 SDK 候选源码副本（源依赖及其他包指向当前 worktree），隔离 HOME、npm 配置/cache、TMPDIR，注入假 GitHub/模型/云凭据。首次运行实际构建打包成功，但本次外部隔离配置错误（npm userconfig 与 globalconfig 同指 /dev/null）导致安装失败；改用两个不同的临时空配置文件后完整重跑，exit 0。重新构建 tarball @wopal/ellamaka-sdk@2.1.1（67 files，1.41 MB，SHA-1 dc85c1a4f43ea9aaf564ac2b3f52b2238ef0f20c），真实 npm clean-install 安装 7 个包；实际 Worker+HTTP 全场景、runCrossTransport（HTTP won, local DF_LOCK_BUSY）、Node 和实际 SEA 均通过。npm 公共依赖安装使用 npm registry，不访问真实 GitHub；未发布。此为候选包而非正式版本。
+- `bun run check:test-isolation`：795 files，587 baselined，0 new / 0 stale，PASS。
+- `python3 -B ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base 34a65b541c`：PASS；`python3 -B ../../.wopal/skills/space-master/scripts/verify-agents.py AGENTS.md --base 34a65b541c`：PASS；`git diff HEAD --check`：通过。验证后跟踪 diff 与复核前逐字节相等，两个新增文件哈希不变。
+- 未重跑整包 test:ci/test:unit、全仓 typecheck、完整 CI、正式 verify:published 或正式发布；本轮仅覆盖用户授权的遗留问题与直接影响，不声称全量 CI 通过。没有修改交付代码、批准内容或 Plan 状态；不触碰主干，不提交、不集成、不发布。临时验证产物均在空间 .tmp 内，复核完成后清理。
+
+**遗留项**：本轮无遗留 Blocker 或 Warning。四项定向验收通过；仍需主控按现有 Plan 流程取得最终用户验收与集成、正式发布授权，当前 PASS 不替代这些授权。

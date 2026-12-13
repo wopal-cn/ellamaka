@@ -6,6 +6,7 @@ import { HttpRouter, HttpServer } from "effect/unstable/http"
 import { WopalSpaceOperations } from "@/server/routes/instance/httpapi/groups/wopal-space-operations"
 import { WopalSpaceRequestError, toApiError } from "@/server/routes/instance/httpapi/wopal-space-errors"
 import { WopalSpaceHostService } from "@/wopal/wopal-space-host"
+import { createQueryHandlers } from "@/server/routes/instance/httpapi/handlers/wopal-space-query"
 import { SchemaErrorMiddleware, schemaErrorLayer } from "@/server/routes/instance/httpapi/middleware/schema-error"
 
 const input: unknown = workerData
@@ -29,6 +30,7 @@ const attemptAsync = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run,
 const handlers = HttpApiBuilder.group(LocalApi, "wopal-space", (api) =>
   Effect.gen(function* () {
     const host = yield* WopalSpaceHostService.Service
+    const query = createQueryHandlers(host.queries)
     const setup = (name: string) => Effect.fail(unsupported(name))
     const capability = (input: {
       references: readonly string[]
@@ -81,6 +83,16 @@ const handlers = HttpApiBuilder.group(LocalApi, "wopal-space", (api) =>
       .handle("removeSpaceCapabilities", (ctx) =>
         attemptAsync(() => host.space.capabilityRemove(ctx.params.name, capability(ctx.payload))),
       )
+      .handle("dfCreate", (ctx) => attempt(() => query.dfCreate(ctx.params.name, ctx.payload)))
+      .handle("dfUpdate", (ctx) => attempt(() => query.dfUpdate(ctx.params.name, ctx.payload)))
+      .handle("dfRemove", (ctx) => attempt(() => query.dfRemove(ctx.params.name, ctx.payload)))
+      .handle("dfStatus", (ctx) => attempt(() => query.dfStatus(ctx.params.name, ctx.query)))
+      .handle("listIssues", (ctx) => attemptAsync(() => query.listIssues(ctx.params.name, ctx.query)))
+      .handle("viewIssue", (ctx) => attemptAsync(() => query.viewIssue(ctx.params.name, ctx.query)))
+      .handle("listPlans", (ctx) => attempt(() => query.listPlans(ctx.params.name, ctx.query)))
+      .handle("viewPlan", (ctx) => attempt(() => query.viewPlan(ctx.params.name, ctx.query)))
+      .handle("listProposals", (ctx) => attempt(() => query.listProposals(ctx.params.name, ctx.query)))
+      .handle("viewProposal", (ctx) => attempt(() => query.viewProposal(ctx.params.name, ctx.query)))
       .handle("setupInspect", () => setup("Setup inspect"))
       .handle("setupHomeSelect", () => setup("Setup Home selection"))
       .handle("setupPlan", () => setup("Setup planning"))
