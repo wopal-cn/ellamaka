@@ -199,11 +199,11 @@ function resolveEllamakaCommand(): string[] {
 
 /**
  * Mount the full dsh engine (web + tool containers) on a running Ellamaka
- * server under `/dsh` (single-port scheme, DESIGN-dsh-base.md). Shared by
+ * server under `/dsh` (single-port scheme, DESIGN-dsh.md#dependency-closure-and-runtime-ownership). Shared by
  * the `serve` and `web` commands; the TUI uses its tools-only variant in
  * `tui/dsh-mount.ts`.
  *
- * Assembly (DESIGN-dsh-base.md):
+ * Assembly (DESIGN-dsh.md#dependency-closure-and-runtime-ownership):
  * 1. Product CorePreparation runs first and owns the `Web disabled + ELLAMAKA_DSH_TOOLS=0` zero-access gate.
  * 2. `READY` → resolve the install anchor for the manifest's fingerprint,
  *    load the six official DSH modules from the closure via

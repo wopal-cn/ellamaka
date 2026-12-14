@@ -13,13 +13,13 @@ Status: proposed
 2. **上下文爆炸与缓存破坏严重**：只要挂载多个 MCP Server，[index.ts](../../../../packages/opencode/src/mcp/index.ts) 与 [tools.ts](../../../../packages/opencode/src/session/tools.ts) 就会把全部 MCP 工具 schema 一次性平铺进模型顶层工具列表，既吞噬有限上下文，又和静态前缀稳定性冲突。同时，Server 提供的 `instructions`（`client.getInstructions()`）、资源模板（`listResourceTemplates()`）也未被系统化接管和向模型暴露。
 3. **命名碰撞与 64 字符限制未防护**：当前使用 `sanitize(service) + "_" + sanitize(tool.name)`（把非字母数字字符全替换为 `_`）作为工具名并在循环中覆盖写入。不仅会出现不同服务/工具清理后撞名静默覆盖，也没有处理主流大模型对工具名 64 字符上限的约束。
 4. **生命周期、重连与快照原子性不足**：缺少两阶段快照更新、`tools/list_changed` 的防抖合并（debounce）与原子替换、带抖动和上限的指数退避重连、空闲探活（probe）、退出前 `closeTimeoutMs` 兜底，以及面向子进程的环境变量脱敏。
-5. **不适合经由 `dsh-adapter` 转接替代原生 MCP**：当前 `ellamaka` 的本地核心工具已通过 `ellamaka-tools` 与原生/本地沙箱体系紧耦合（参见 [DESIGN.md](../../../DESIGN.md) 与 [DESIGN-ellamaka-tools.md](../../../DESIGN-ellamaka-tools.md)）。若通过 `ellamaka-cordis` 的 `dsh-adapter` 强行把 MCP 与运行态托管给 DSH（或直接引入绑定 Cordis `Context` 的 DSH npm 包），会带来双重控制面、跨沙箱语义分裂以及重型运行态耦合风险。
+5. **不适合经由 `dsh-adapter` 转接替代原生 MCP**：当前 `ellamaka` 的本地核心工具已通过 `ellamaka-tools` 与原生/本地沙箱体系紧耦合（参见 [DESIGN.md](../../../DESIGN.md) 与 [DESIGN-dsh.md](../../../DESIGN-dsh.md#tool-container)）。若通过 `ellamaka-cordis` 的 `dsh-adapter` 强行把 MCP 与运行态托管给 DSH（或直接引入绑定 Cordis `Context` 的 DSH npm 包），会带来双重控制面、跨沙箱语义分裂以及重型运行态耦合风险。
 
 因此需要按“路线 B”：保持 `ellamaka` 原生 Effect + `packages/opencode` 控制面架构不变，将 `@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-mcp-resources` 验证过的成熟机制，基于官方 MCP v2 SDK 原生复刻并整合进 `ellamaka`。
 
 ## Design Basis
 
-- [Ellamaka DESIGN](../../../DESIGN.md) 与 [工具容器设计](../../../DESIGN-ellamaka-tools.md)：原生 Runtime 拥有 Session、Tool、权限及 MCP 控制面；DSH 工具容器是 session-free 投影，不接管原生 MCP。
+- [Ellamaka DESIGN](../../../DESIGN.md) 与 [工具容器设计](../../../DESIGN-dsh.md#tool-container)：原生 Runtime 拥有 Session、Tool、权限及 MCP 控制面；DSH 工具容器是 session-free 投影，不接管原生 MCP。
 - [Config Consumption](../../../DESIGN-config-engine.md)、[产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md#space-mcp-configuration)：沿用现有配置来源、空间作用域和 MCP 配置消费边界；新增 MCP 选项需遵循现有合并规则。
 - [SDK 契约](../../../DESIGN-ellamaka-sdk.md)：保留现有 HTTP/SDK 调用语义；公开 schema 变化按其生成和版本规则交付。
 - [Prompt Cache Stability](./2026-11-25-prompt-cache-stability.md) 是并行提案，负责前缀稳定与工具增量投影；本提案负责 MCP 工具发现、激活及快照，不另建会话缓存策略。

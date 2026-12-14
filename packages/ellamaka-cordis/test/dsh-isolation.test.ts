@@ -7,7 +7,7 @@ import { mountDshWeb, mountDshTools } from "../src/dsh-web"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
 
 /**
- * dsh runtime isolation (DESIGN-dsh-base.md): every dsh engine runtime byte
+ * dsh runtime isolation (DESIGN-dsh.md#dependency-closure-and-runtime-ownership): every dsh engine runtime byte
  * (settings/sessions/storages/credentials) lands under `$WOPAL_HOME/dsh/home`,
  * NOT `~/.dsh`. Purely via config injection — `process.env.DSH_HOME` is never
  * set by the integration code itself (the host sets it for B-class env reads

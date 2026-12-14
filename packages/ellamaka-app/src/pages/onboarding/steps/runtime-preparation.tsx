@@ -10,7 +10,7 @@ import { useOnboardingClient } from "../onboarding-client-context"
  * Sits after Space on purpose: future preparation can use Ontology resources,
  * and running it last keeps the failure surface small — foundation, Ontology and Space are already committed,
  * so a failed preparation only affects the runtime itself
- * (DESIGN-onboarding.md `## Core Preparation Timing`).
+ * (DESIGN-app.md `## Core Preparation Timing`).
  *
  * The step both triggers preparation and renders its live progress. `prepare`
  * is idempotent, so a host that is already READY finishes immediately.

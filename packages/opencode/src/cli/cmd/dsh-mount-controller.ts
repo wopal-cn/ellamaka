@@ -42,7 +42,7 @@ export interface DshMountController {
  * Own the single DSH mount of one serve process.
  *
  * The serve command defers the mount when Setup is unfinished
- * (DESIGN-onboarding.md `## Core Preparation Timing`): Onboarding prepares the
+ * (DESIGN-app.md `## Core Preparation Timing`): Onboarding prepares the
  * runtime in a visible step, then the user opts into Workbench, and only then
  * does this controller mount. Every entry that needs DSH calls `ensure()`
  * first, which is the same "prepare on use" fallback the design requires —

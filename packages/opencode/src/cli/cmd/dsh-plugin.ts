@@ -151,7 +151,7 @@ export const DshPluginCommand = effectCmd({
     "manage a profile's dsh plugins through the official dsh installer (dsh plugin --profile <name> add <package>)",
   instance: false,
   // Engine-free shim: profile files and a forwarded CLI, no AppLayer boot
-  // (DESIGN-dsh-base.md — `ellamaka dsh` must not start the engine).
+  // (DESIGN-dsh.md — `ellamaka dsh` must not start the engine).
   light: true,
   builder: (yargs) =>
     yargs

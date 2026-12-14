@@ -304,7 +304,7 @@ export interface DshHostOptions {
   /**
    * The resolved DSH runtime module handle, loaded via
    * `@wopal/ellamaka-cordis/runtime` from the materialised closure
-   * (DESIGN-dsh-base.md). When omitted, the module falls back to the
+   * (DESIGN-dsh.md#dependency-closure-and-runtime-ownership). When omitted, the module falls back to the
    * package closure (source/dev mode) — keeping existing callers unchanged.
    */
   runtime?: DshRuntimeApi
@@ -367,7 +367,7 @@ export async function assertDshActivationComplete(
 /**
  * Enforce the platform's complete adopted tool surface after Loader
  * settlement. A silently pending plugin leaves the registry short; that is a
- * failed mount, never a degraded ready state (DESIGN-ellamaka-tools.md
+ * failed mount, never a degraded ready state (DESIGN-dsh.md
  * Container Composition item 3).
  */
 export function verifyDshToolsRegistered(
@@ -559,7 +559,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   // without `@deepseek-ai/*` in their own closure and MUST never reach this
   // fallback.
   const runtime = opts.runtime ?? createPackageDshRuntimeApi()
-  // dsh runtime isolation (DESIGN-dsh-base.md): every dsh engine runtime byte
+  // dsh runtime isolation (DESIGN-dsh.md#dependency-closure-and-runtime-ownership): every dsh engine runtime byte
   // (settings/sessions/storages/credentials/.../home-patch) lands under
   // `$WOPAL_HOME/dsh/home`, NOT `~/.dsh`. Done via pure config injection —
   // this mount never reads `process.env.DSH_HOME` for its own paths. When
@@ -746,7 +746,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   ctx.baseUrl = pathToFileURL(dirname(rootConfig)).href + "/"
   // Override the ctx-injected `dshHomePath` so `!!js dshHomePath('sessions')`
   // (etc.) expressions in the bundle patch layers resolve under the DSH home
-  // — the default resolver reads `$DSH_HOME`/`~/.dsh` (DESIGN-dsh-base.md
+  // — the default resolver reads `$DSH_HOME`/`~/.dsh` (DESIGN-dsh.md
   // A-type); the host sets `DSH_HOME` to this same home dir at launch, so
   // both resolution paths agree.
   ctx.provide("dshHomePath", (...segments: string[]) => join(homeDir, ...segments))
@@ -783,7 +783,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   // The official plugin manager owns installs: its pnpm graph reads this
   // profile's manifest directly. Ellamaka no longer injects a `packageManager`
   // worker here — the manifest is pnpm-resolvable (local sources are `file:`),
-  // so there is one installer and one owner (DESIGN-dsh-web.md「插件安装」).
+  // so there is one installer and one owner (DESIGN-dsh.md「插件安装」).
   const appReady = officialHmr ? createAppReady() : undefined
   if (appReady) ctx.provide("appReady", appReady.service)
   ctx.provide("profileContext", {
@@ -836,7 +836,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   const loaderFiber = await ctx.registry.plugin(runtime.pluginLoader)
   const loaderModule = createRequire(installAnchor)("@deepseek-ai/cordis-plugin-loader")
   installProfileModuleRouting(loaderModule.EntryTree.prototype)
-  // B1 拆雷 (DESIGN-dsh-base.md 「Bun 下不伪造 loader.internal（拆雷）」): the
+  // B1 拆雷 (DESIGN-dsh.md 「Bun 下不伪造 loader.internal（拆雷）」): the
   // Bridge no longer injects a fake `loader.internal` when the runtime
   // provides none — the fake object fooled the official hmr capability guard
   // into misusing Node-private loader APIs and was the rc.2 incident's
@@ -1124,7 +1124,7 @@ export async function mountDshWeb(ctx: Context, opts: DshHostOptions): Promise<D
       return `${url.pathname}?${url.searchParams}`
     },
     // Dispose the VirtualWebServer first (closes every upgrade socket it
-    // dispatched, per DESIGN-dsh-base.md item 10) before unmounting the
+    // dispatched, per DESIGN-dsh.md item 10) before unmounting the
     // Loader, so Node closeAllConnections() does not strand raw WebSockets.
     dispose: async () => {
       virtualWebServer.dispose()

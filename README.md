@@ -85,7 +85,7 @@ See `AGENTS.md` for details.
 | ------------------------------- | ---------------------------------------------------------- |
 | `docs/DESIGN.md`                | Architecture design & WopalSpace adaptation                |
 | `docs/DESIGN-distribution.md`   | Release process & artifact specs                           |
-| `docs/DESIGN-workbench.md`      | Workbench design                                           |
+| `docs/DESIGN-app.md`      | Workbench design                                           |
 | `docs/DESIGN-ellamaka-sdk.md`   | Runtime HTTP/OpenAPI and remote SDK contract               |
 | `docs/DESIGN-wopalspace-sdk.md` | WopalSpace application SDK: local + filtered HTTP contract |
 

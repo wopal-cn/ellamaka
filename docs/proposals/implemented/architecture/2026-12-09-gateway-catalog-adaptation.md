@@ -21,9 +21,9 @@ Gateway 将以新的公开模型目录替换私有格式，并统一接受缓存
 - [Ellamaka DESIGN](../../../DESIGN.md#provider-credential-storage)、[Config Consumption](../../../DESIGN-config-engine.md)：保留共享连接、唯一凭据存储、Provider 服务、模型目录快照、显式刷新与现有配置生效规则。
 - [双引擎统一接入决策](./2026-11-27-gateway-responses-client.md)：保留共享 OpenAI SDK、原生 Responses 事件、引擎独立生命周期、默认档位、历史和工具投影、授权、取消、错误、认证、连接与回放范围。
 - [Gateway 客户端模型元数据协议标准化与兼容性完善](../../../../../../projects/wopal-gateway/docs/proposals/implemented/architecture/2026-12-09-client-model-metadata.md)：唯一的新公共目录和请求契约；客户端不另定义上游字段语义，不承担 Gateway 的物理协议转换。
-- [DSH Web](../../../DESIGN-dsh-web.md)、[DSH 基础设计](../../../DESIGN-dsh-base.md)、[工具容器](../../../DESIGN-ellamaka-tools.md)：保持 DSH 闭包、Provider 接口、profile 装配及附件权限，不修改官方核心代码。
+- [DSH Web](../../../DESIGN-dsh.md#web-profile)、[DSH 基础设计](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)、[工具容器](../../../DESIGN-dsh.md#tool-container)：保持 DSH 闭包、Provider 接口、profile 装配及附件权限，不修改官方核心代码。
 - [Prompt 缓存稳定性提案](../../proposed/architecture/2026-11-25-prompt-cache-stability.md)：本决策只取消目录缓存键门禁，不改造历史稳定性、工具增量激活及缓存算法。
-- [质量门禁](../../../DESIGN-quality-gates.md)：依照现有测试隔离及产品入口验证约束。
+- [质量门禁](../../../DESIGN-testing-verification.md)：依照现有测试隔离及产品入口验证约束。
 
 ## Decision
 

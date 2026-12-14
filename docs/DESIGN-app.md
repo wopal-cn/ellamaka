@@ -1,0 +1,168 @@
+# Ellamaka — Official App
+
+> **Status**: Active
+> **Updated**: 2026-12-14
+> **Parent**: `./DESIGN.md`
+> **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
+> **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
+> **Scope**: 共享 Browser/Desktop 前端、Onboarding、Workbench、会话投影、布局与私有 App BFF。
+
+## Overview and Scope
+
+Ellamaka Workbench 是用户管理多个 Space 和会话的主要工作界面。浏览器（`ellamaka web`/`serve`）与 Electron Desktop（`oc://renderer`）共享 `@wopal/ellamaka-app` 的 Solid 前端。用户可以打开持久化的 Space 标签、在每个 Space 中并排使用最多三个面板、切换 TUI/Chat/Context 视图、打开分屏终端，通过右侧 Inspector 查看文件，并切换至独立的 DSH 界面。
+
+初始化归 [Onboarding](#onboarding)，Sidecar 监督与 DSH 代理归 [Desktop](./DESIGN-desktop.md)，DSH Web 启用与宿主归 [DSH Web](./DESIGN-dsh.md#web-profile)，网关模型目录契约归 [Native Runtime](./DESIGN-runtime.md#interfaces-and-contracts)。
+
+Ellamaka 在 `@wopal/ellamaka-app` 的 /onboarding 路由提供统一初始化向导，由挂载于 Ellamaka Server 的 `@wopal/wopalspace/setup`（宿主适配为 `@opencode/SetupHost`）提供业务能力。serve、web 与 Electron Desktop sidecar 共享服务端 Setup 实时事实及恢复文件 `$WOPAL_HOME/.setup/ellamaka.json`。
+
+原生 CLI（ellamaka TUI、ellamaka run）不读取 Setup 状态（`packages/opencode/src/index.ts` 中 SERVER_COMMANDS 为 serve/web）：TUI 直接按需准备 Tools profile；ellamaka run 始终禁用 DSH。传输契约见 [SDK](./DESIGN-ellamaka-sdk.md)，领域实现见 [WopalSpace](./DESIGN-wopalspace.md#setup-lifecycle)，Desktop 协作见 [Desktop](./DESIGN-desktop.md)。
+
+## Onboarding
+
+GUI Onboarding 归 `packages/ellamaka-app/src/pages/onboarding/`，复用 `@wopal/ui` 基础组件及 AppInterface 路由。Browser 与 Desktop 使用同一个向导，而非维护两套初始化界面。
+
+`bootstrap-policy.ts` 将 /onboarding 识别为 Home 绑定前的 bare route；在 Setup 完成前不执行全局配置查询（shouldBootstrapGlobalConfig）或目录实例查询（shouldBootstrapInstance）。
+
+### Application Startup Gate
+
+Renderer 启动时，`StartupGate`（`packages/ellamaka-app/src/startup-gate.tsx`）调用 `sdk.client.wopalSpace.setup.inspect()`，读取由服务端事实计算的 locked 与 completed：
+
+- !locked 或 !completed 时，将 /onboarding 外的路由重定向至向导，阻止访问 Workbench 和会话页。
+- locked && completed 时，/startup 跳转 /workbench；离开 /onboarding 时重新 inspect，验证通过才开放主 UI。
+- inspect 失败时显示明确的重试界面，不绕过门禁，也不擅自选择未锁定的默认 Home。
+
+### Initialization Flow
+
+`ONBOARDING_STEPS`（`packages/ellamaka-app/src/pages/onboarding/step-controller.ts`）将向导分为四阶段、七个顺序步骤：
+
+| Phase | Step ID | Setup Goal / Action | Notes |
+| --- | --- | --- | --- |
+| 1. 工作根 | system-check | foundation | 确认并绑定 WOPAL_HOME |
+| 2. 前置条件 | github-auth | github | 可跳过；clone 模式跳过，fork 检查 gh 认证/token |
+| 2. 前置条件 | ontology-setup | ontology | fork/clone 安装本体并初始化 Home 设置与能力根 |
+| 3. Space 与运行时 | create-space | space | 创建初始 Space；已有验证通过的 Space 时可跳过 |
+| 3. Space 与运行时 | runtime-preparation | prepareRuntime() | 调用 POST /global/runtime/prepare，先于 ai-provider/done |
+| 3. Space 与运行时 | ai-provider | provider | 可选 Provider/API key 认证 |
+| 4. 启动 | done | setup.complete | 重新验证计划 fingerprint、记录 completed:true、打开 /workbench |
+
+服务端的 Home 绑定、认证来源、计划执行与恢复见 [Setup Lifecycle](./DESIGN-wopalspace.md#setup-lifecycle)。
+
+### Core Preparation Timing
+
+1. 先完成首个 Space，再进行 runtime-preparation。闭包下载耗时或准备降级不会阻止 create-space。
+2. OnboardingRoot 在 runtime-preparation 交互调用 `sdk.global.runtime.prepare()` 并展示进度，不将首次闭包准备隐藏在 Workbench 启动中。
+3. POST /global/runtime/prepare 由 CorePreparation 单任务控制器执行，已经 READY 时立即返回。非 Onboarding 的直接/无头启动也使用该控制器（[DSH Base](./DESIGN-dsh.md#core-readiness-and-preparation)）。
+4. Setup 的 completed:true 可在 DSH degraded/disabled 时开放 Workbench，原生能力仍可使用。
+
+### Authentication
+
+Onboarding 和 Workbench 共用 Server 认证，凭据与 Setup 恢复记录的边界见 [Setup Transport and Recovery](./DESIGN-wopalspace.md#setup-transport-and-recovery)。
+
+## Shell Architecture and Routing
+
+`AppInterface`（`packages/ellamaka-app/src/app.tsx`）装配根 Provider（`ServerProvider`、`ServersProvider`、`ConnectionGate`、`ServerKey`、`QueryProvider`、`ServerSDKProvider`），经 `StartupGate` 控制路由：
+
+- `/startup` 为启动跳转入口，`/onboarding` 为初始化向导，`/workbench` 为多空间工作台，`/` 与 `/:dir/session/:id?` 为普通首页与目录会话页。
+- `/workbench` 与 `/onboarding` 是 bare route（`bootstrap-policy.ts`），根组件不预先启动全局单目录实例查询。每个挂载的 Panel 通过 `WorkbenchPanelDirectoryProvider` 按自身规范化目录获取实例上下文。
+- Browser/Desktop 经公共 `@wopal/ellamaka-sdk` 访问平台能力，经 `@/bff/gen` 访问官方 App 专用投影（例如 `workbench.dshUrl`）；BFF 契约归 App 私有。
+
+## Panel Workspace, View Registry, and Layout
+
+### Space Tabs and Panels
+
+- 每个打开的 Space（包括永久 General，持久布局键为 `path: ""`、`id: "General"`）拥有独立的 `SpaceWorkbenchState`（`panels: WorkbenchPanel[]`、`activePanelID`），由 `view-store.tsx` / `workbench-store.ts` 管理。业务操作通过明确的 SpaceScope 区分 General 与注册空间，不能把空路径等同于任意操作的空间身份。
+- 每个 Space 容纳 1–3 个横向 Panel，拖动宽度下限为 280px；双击分隔手柄恢复比例宽度。
+- Panel 保存 `slotState: "empty" | "bound"`、`boundSessionId`、`viewMode: "tui" | "chat" | "context"`、`splitTerminal`、`splitHeight` 与三个 PTY 重连提示 ID。
+- 每个 Panel 有独立的 `ErrorBoundary`（`workspace.tsx` 中的 `PanelErrorFallback`），单面板故障不会使其它 Panel 或 Space 崩溃。
+
+### View Registry
+
+`ViewRegistryProvider` 为每个 `WorkbenchShell` 创建独立注册表（`view-registry.tsx`），避免依赖模块导入顺序。TUI、Chat、Context 均声明 `requiresSession: true`：
+
+- `tui` 连接当前 Panel 的 TUI PTY（`tui-attach.ts`）；空槽显示 `PanelLoader`，不启动无会话 TUI。
+- `chat` 展示 `PanelChat` 的时间线与底部输入区；`context` 在绑定非草稿会话时显示 `SessionContextTab`。
+- 通过面板标题栏的视图按钮切换（`panel-header-views.ts`）；`reconcileMountedViews` 保留已挂载视图，非活跃视图隐藏，关闭槽或更换会话时才释放。
+- Terminal 经 WebSocket 连接（`terminal-websocket-url.ts`），`terminal-fit.ts` 提供 Canvas 尺寸与 1px 补偿，`terminal-ime-frame.ts` 稳定中文输入法预编辑帧；保留滚动位置。TUI 判定须同时满足 Ellamaka 标题与 alternate buffer（`terminal-tui-mode.ts`）。分屏底部的 Shell 终端归 `panel-split-terminal.ts`。
+
+### Space Keep-Alive and DSH Surface
+
+- `Workspace` 同时保留已打开 Space 的 DOM，通过 `space-mount.ts` 隐藏后台空间；切换标签不会重建 Chat、终端缓冲区或滚动状态。
+- `DshSurface` 是独立于 Space 的同级界面（`dsh-surface.tsx`），通过 `dshSurfaceStyle` 控制 `display: "contents" | "none"`。当 `runtime.dshWebReady` 成立时请求 `sdk.bff.workbench.dshUrl()`；Desktop 打包版使用 `platform.dshProxyOrigin`，HTTP 开发/Web 使用同源入口。DSH 明确为 `disabled` 时清除选择；同源 iframe 返回 401 时，`createDsh401Healer` 对每次故障最多重新获取 URL 并重载一次。
+- 右侧 Inspector（`inspector-panel.tsx`、`inspector-adapter.ts`）负责空间文件树、文件和 diff，持久化抽屉宽度等布局（默认 `INSPECTOR_DEFAULT_WIDTH = 480`），文件正文实时读取。
+
+## Chat Timeline, Tool Blocks, and Navigation
+
+Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-tool-blocks.tsx`、`chat-render.utils.ts`）将服务端持久消息与流式消息映射为以下内容：
+
+- 用户消息将文件、Agent、子任务附件与合成上下文注入分开；`ContextInjectionBlock` 在用户气泡外展示 `<system-reminder>`、`<rules-context>`、`<memory-context>` 等内容，`CompactionDivider` 表达压缩边界。
+- `NarrativeBlock` 通过 `WorkbenchMarkdown` 增量呈现 Markdown、Mermaid 和 KaTeX；活跃轮次显示尾部活动状态。 `ReasoningBlock` 可折叠推理内容（`visibleReasoningText`）。
+- `ContextToolBlock` 分别展示 `read`、`glob`、`grep`、`list` 与 DSH 只读 `str_replace_editor view`，不合并成无法追查的摘要。
+- `ShellActivityBlock` 展示可折叠命令、复制入口、去 ANSI 的 stdout 与错误；`FileChangeBlock` 展示 `edit`、`write`、`apply_patch`、修改型 `str_replace_editor` 的相对路径、增删行、内联 diff 或指令拦截的 `not-modified` 状态。
+- `SubagentActivityBlock` 展示 `task`/`wopal_task` 的 Agent 标识、任务描述与可折叠子会话 ID；展开触发 `onSyncChild`。`InteractionBlock`、`GenericToolBlock`、`TurnOutcome` 分别处理权限/提问摘要、未知工具的有界字段与轮次时长。
+- `todowrite`/`todoread` 由 `HIDDEN_TOOLS` 从时间线过滤，仅在输入区上方的 `SessionTodoDock` 呈现。
+- 左侧 `PromptRail` 的刻度供跳转和悬停预览，排除纯压缩/注入消息。独立 `PromptDirectoryTrigger` 打开 `PromptNavigationPopover` 搜索历史；存在 `historyMore` 时由 `loadAndReveal` 补载再定位。
+
+## Session Model and Reasoning Effort
+
+会话的模型、各模型的推理档位和沙箱偏好由服务端会话设置统一保存。Chat 与 TUI 读取同一份设置（[Chat 选择](../packages/ellamaka-app/src/context/local.tsx)、[TUI 选择](../packages/opencode/src/cli/cmd/tui/context/local.tsx)）；草稿在首次创建会话前保留本地选择，创建时提交设置。已有 Chat 会话如果还有本地选择，使用 `fillMissing: true` 补齐服务端空项，成功后清除本地对应字段，不能覆盖已保存选择。
+
+档位按模型键保存，切换模型不应清除另一模型的档位。实际发送使用本轮选中的模型与档位；`default` 对应省略显式推理档位。网关目录与模型能力由 [主设计](./DESIGN.md#interfaces-and-contracts) 规定；UI 的设置与目录是不同状态，不应把目录查询失败当作用户主动修改选择。
+
+## Chat Sandbox and Follow-ups
+
+- Dock 输入区仅在 `runtime.dshTools === "ready"` 且当前 Space 的 `wopal.pluginConfig["dsh-adapter"].sandbox.enabled === true` 时提供 `read-only`、`workspace-write`、`full-access` 选择（`sandbox-control.ts`）。已创建会话经 `session.update` 保存 `sandboxMode`，TUI 的沙箱设置写同一服务端字段；草稿才使用本地设置。显式切换可以清除已有会话提权状态，具体权限语义归 [工具容器](./DESIGN-dsh.md#tool-container)。
+- 忙碌的普通会话可排队后续消息；队列在忙碌、正在发送、暂停、头部失败、子会话或 Composer 被阻断时不自动发送（`panel-chat-followup.ts`）。
+- 用户点击立即发送时，若当前会话忙碌，先等待 `session.abort` 完成，再调用 `sendFollowupDraft`；整个过程中发送 mutation 保持 pending，避免队列重复发送。失败记录对应消息 ID、展示错误并保留队列项，成功后才移除该项（`panel-chat.tsx`）。
+- 服务端消息接受与异步生成的边界见 [SDK](./DESIGN-ellamaka-sdk.md#session-settings--message-acceptance)，不能把传输异常直接当作用户消息未保存。
+
+## Interfaces and Contracts
+
+| Surface | Key Contract / Behavior |
+| --- | --- |
+| Titlebar（`top-bar.tsx`） | 显示 Space/General/DSH 标签、未读及活动标识、固定/关闭确认、文件抽屉；固定标签不可关闭 |
+| Official App BFF（`httpapi/groups/workbench.ts`） | 私有 `session-tree`、`creation-locations`、`session-provision`（`requestID` 幂等）、`dsh-url` 投影；错误为 `InvalidSpaceTarget`（400）、`WorkbenchSpaceNotFound`（404）、`WorkbenchRequestConflict` / `SessionDirectoryUnavailable`（409）、`WorkbenchSpaceQueryError`（503） |
+| Sidebar（`sidebar.tsx`） | 可折叠、调整宽度 200–500px，折叠宽 44px；会话/文件导航、会话拖放、折叠时浮出抽屉 |
+| Statusbar（`status-bar.tsx`） | 左侧 Space/Panel/Session/path 路径；中间 `StatusBarDiagnosticsCenter` 汇总错误、警告与重试（`showDefaultHint` 固定为 false，不显示默认引导）；右侧 Server/状态弹层 |
+| Runtime Monitor（`workbench-runtime.tsx`） | 综合 `/global/health`（`dsh.web`、`dsh.tools`、`dshReasonCode`、认证状态）与 SSE `sdk.eventStatus`，区分 `online`、`recovering`、`degraded`、`offline` 并更新诊断 |
+| Singleton Tab Guard（`singleton-guard.tsx`） | 支持 Web Locks 时尝试获取 `ellamaka-workbench-instance`（`ifAvailable: true`），重复标签被阻止；浏览器不支持时允许进入 |
+
+## State Management and Persistence
+
+| Domain | Canonical Owner | Storage / Lifetime |
+| --- | --- | --- |
+| 布局与标签 | `view-store.tsx`、`workbench-store.ts` | `PersistedWorkbench`（`schemaVersion: 2`），经 `Persist.global` 保存（Desktop 使用 electron-store IPC），包含 dirty/flush 保护 |
+| Server 会话投影 | `session-store.tsx` | 内存，SSE/HTTP 同步会话标题、状态、层级与草稿占位 |
+| Space 注册信息 | `space-store.tsx` | 公共 SDK 查询，目录别名经 `reconcileSpacePath` 归并 |
+| PTY 运行时注册表 | `pty-manager.tsx` | 内存按 Space/Panel/kind 存活跃 ID（`tui`、`term`、`split`）、`pendingEnsures`、`retiredScopes`/`retiredIds`；持久布局只存提示 ID |
+
+关键协作规则：
+
+- `allStoresReady` 以 `wb.ready() && !spaceStore.reconciling` 为条件，在水合结束前不执行跨 Store 清理和归并，避免默认空状态覆盖磁盘布局。
+- `PtyManager.ensure()` 先查活跃缓存、再复用在途 `pendingEnsures`；有旧 ID 时调用 `sdk.client.pty.get`，查询抛错则进入创建流程。记录 PTY 的实际请求目录 `ptyDirectories`，GET/DELETE 使用相应目录而非 General 的空 Space 路径。别名归并后的旧结果不可恢复旧布局缓存。
+- TUI 正常退出时清除 PTY 引用并切换面板视图；显式关闭 Panel 或 Space 通过 `disposePanel`/`disposeSpace` 释放后端 PTY，404 `PtyNotFoundError` 视为幂等成功。
+- Server 身份变化的跨面板清理归 [Desktop](./DESIGN-desktop.md#sidecar-generation-and-pty-recovery)，而普通连接断开与刷新不等于用户主动删除资源。
+
+## Key Interaction Flows
+
+1. 双击会话、通知跳转或拖拽到 Panel 时，优先定位已绑定的 Panel（`findSessionBinding`），否则绑定空槽（必要时跨 Space 或覆盖确认），或创建新 Panel（最多三个）。
+2. 切换 Space 标签由 `openTab`/`setActive` 更新 `activeTabPath`，不卸载兄弟 Space 或重载 DSH iframe。
+3. 关闭绑定面板时通过 `disposePanel` 解绑并清理 PTY；关闭 Space 标签经 `DialogCloseTab` 和 `actions.closeSpace` 释放该 Space 的全部 PTY（`disposeSpace`），再移除标签，固定标签不可关闭。
+4. Server 事件通知会话删除或归档时，Workbench 解除相关绑定、释放 PTY，并展示状态通知。
+5. 选择 DSH 时设置 `wb.dshSelected` 隐藏 Space、显示 DSH；返回 Space 时恢复原活跃标签和面板。
+
+## Data and State Model
+
+`Persist.global` 下的 `workbench.*` 保存布局及 UI 偏好：`schemaVersion: 2`、标签与 `pinned`、`activeTabPath`、各 Space 的 `panels[]`（`id`、`slotState`、`boundSessionId`、`viewMode`、`mode`、`directory`、`width`、分屏状态与 PTY 提示 ID），以及 `display` 的标题栏/状态栏/Space rail/文件查看器开关。辅助状态包括 `workbench.inspector`、`workbench.sidebarWidth`、`workbench.sidebarNav: "sessions" | "files"`。
+
+会话与模型、消息、文件内容等 Server 事实通过服务端查询和事件获取；本地草稿与布局不构成第二份服务端持久记录。
+
+## Business Rules and Failure Boundaries
+
+- Panel 目录经 `sanitizeDirectory` 与 `reconcileSpacePath` 处理；旧 Space 别名和已退休 PTY ID 不得重新污染布局。
+- 连接失败与认证失败区分处理：SSE 停滞（`degraded`）和 DSH Tools 降级显示非阻塞诊断，`online | degraded` 可执行修改；完全离线（`offline`）时 Workbench 置 `inert` 并显示带 `role="alertdialog"`、`aria-modal="true"` 的阻塞重连界面，恢复后自动解除；401 打开 Server 恢复/重选对话框。
+- 重复 Workbench 标签在支持 `navigator.locks` 的浏览器中按 origin 互斥，保护持久布局。
+
+### Onboarding Failure Boundaries
+
+1. !locked 或 !completed 时 StartupGate 严格阻止进入 Workbench/会话路由；inspect 错误显示重试，不绕过初始化。
+5. runtime-preparation 降级展示诊断，不阻止 Setup 完成及原生 Workbench 使用。

@@ -9,9 +9,9 @@ maintenance: 仅在长期的桥接边界、DSH 闭包/profile 契约、命令或
 ## Canonical References
 
 - [项目规范](../../AGENTS.md)
-- [DSH 基础设计](../../docs/DESIGN-dsh-base.md)
-- [DSH Web profile 设计](../../docs/DESIGN-dsh-web.md)
-- [Ellamaka tools profile 设计](../../docs/DESIGN-ellamaka-tools.md)
+- [DSH 基础设计](../../docs/DESIGN-dsh.md#dependency-closure-and-runtime-ownership)
+- [DSH Web profile 设计](../../docs/DESIGN-dsh.md#web-profile)
+- [Ellamaka tools profile 设计](../../docs/DESIGN-dsh.md#tool-container)
 
 ## Architecture and Directories
 

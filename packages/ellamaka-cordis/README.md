@@ -12,15 +12,15 @@ converges here.
 - `dsh-web` subpath — `mountDshWeb` / `bootDshWeb` (web profile, native
   webserver) and `mountDshTools` / `bootDshTools` (ellamaka-tools profile,
   no webserver, agent-loop plugins disabled). These replay the dsh boot
-  sequence on the host context — one process, one container ([dsh fusion foundation](../../docs/DESIGN-dsh-base.md)).
+  sequence on the host context — one process, one container ([dsh fusion foundation](../../docs/DESIGN-dsh.md#dependency-closure-and-runtime-ownership)).
 - `createCordisLogExporter` — routes every dsh plugin's `ctx.logger` output
   to its profile's dedicated log file (`dsh-plugins-<profile>.log`),
   independent of the ellamaka main log
-  ([tool container design](../../docs/DESIGN-ellamaka-tools.md)).
+  ([tool container design](../../docs/DESIGN-dsh.md#tool-container)).
 
 ## Mountable plugin list (Q3, rolling)
 
-Conformance-verified dsh plugins ([tool container design](../../docs/DESIGN-ellamaka-tools.md)). Each entry records the
+Conformance-verified dsh plugins ([tool container design](../../docs/DESIGN-dsh.md#tool-container)). Each entry records the
 verified version and the gate that proves it.
 
 | Plugin                   | Version | Gates |

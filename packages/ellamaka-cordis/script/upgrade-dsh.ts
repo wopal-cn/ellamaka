@@ -1,5 +1,5 @@
 /**
- * One-command DSH upgrade (DESIGN-dsh-base.md §release-guidance).
+ * One-command DSH upgrade (DESIGN-dsh.md §release-guidance).
  *
  *   bun run dsh:upgrade <version> [--dry-run]
  *

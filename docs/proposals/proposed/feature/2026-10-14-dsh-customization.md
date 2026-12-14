@@ -7,7 +7,7 @@ Status: proposed
 
 ## Problem
 
-当前 [DESIGN-dsh-web.md](../../../DESIGN-dsh-web.md) 与 [DESIGN-workbench.md](../../../DESIGN-workbench.md) 已提供固定 DSH Web Tab、核心双 profile（`web` 与 `ellamaka-tools`）以及单一公开端口承载，但仍缺少面向空间与实验场景的定制扩展能力：
+当前 [DESIGN-dsh.md](../../../DESIGN-dsh.md#web-profile) 与 [DESIGN-app.md](../../../DESIGN-app.md#shell-architecture-and-routing) 已提供固定 DSH Web Tab、核心双 profile（`web` 与 `ellamaka-tools`）以及单一公开端口承载，但仍缺少面向空间与实验场景的定制扩展能力：
 
 1. DSH Web 界面无法感知当前 WopalSpace 的品牌皮肤或空间级扩展插槽；
 2. 需要尝试历史闭包版本或第三方实验性 DSH profile 时，若放进主进程或共享 `$WOPAL_HOME/dsh/home`，会引发单进程双版本官方包冲突、故障扩散以及 Home 代际污染；
@@ -15,8 +15,8 @@ Status: proposed
 
 ## Design Basis
 
-- [DSH 基础设计](../../../DESIGN-dsh-base.md) 与 [DSH Web](../../../DESIGN-dsh-web.md)：正式双 profile、唯一 Active Home、单进程唯一 DSH 依赖版本和官方插件装配规则保持不变；实验 profile 只能在独立隔离的进程与 Home 内扩展。
-- [Workbench](../../../DESIGN-workbench.md)：保留 Workbench 主控、Space/General 作用域及独立 DSH 产品表面；扩展皮肤、标签和插槽不取得宿主所有权。
+- [DSH 基础设计](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership) 与 [DSH Web](../../../DESIGN-dsh.md#web-profile)：正式双 profile、唯一 Active Home、单进程唯一 DSH 依赖版本和官方插件装配规则保持不变；实验 profile 只能在独立隔离的进程与 Home 内扩展。
+- [Workbench](../../../DESIGN-app.md#shell-architecture-and-routing)：保留 Workbench 主控、Space/General 作用域及独立 DSH 产品表面；扩展皮肤、标签和插槽不取得宿主所有权。
 - [Desktop Security Boundaries](../../../DESIGN-desktop.md#security-boundaries)：保留 Renderer 隔离、受控 IPC 和凭据归属。跨框架组件不绕过宿主权限约束。
 
 ## Proposal

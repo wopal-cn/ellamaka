@@ -1,4 +1,4 @@
-# Formatting scope: docs/DESIGN-quality-gates.md#formatting-scope
+# Formatting scope: docs/DESIGN-testing-verification.md#formatting-scope
 #
 # Prettier runs only on files this repository owns and can parse. `bun run
 # format` and `bun run format:check` derive their file list from `git ls-files`

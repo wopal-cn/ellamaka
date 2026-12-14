@@ -15,10 +15,10 @@ DSH 仍处于预览阶段，升级可能引入 Home 持久配置和数据的破�
 
 ## Design Basis
 
-- [DSH 基础设计](../../../DESIGN-dsh-base.md#runtime-ownership)定义活动 Home、固定运行时闭包、版本保护和切换前备份。本提案修改依赖安装方式、升代判定及迁移流程，沿用 Home 版本门禁和按能力降级的原则。
-- [DSH 启动与准备](../../../DESIGN-dsh-base.md#closure-and-startup-lifecycle)与 [Desktop 启动行为](../../../DESIGN-desktop.md#onboarding-startup-behavior)定义各入口由实际启动的构建准备 DSH，以及原生 Runtime 与 DSH 的启动边界。Web 和 Tools 使用同一 Home 代际，并各自报告实际可用性。
+- [DSH 基础设计](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)定义活动 Home、固定运行时闭包、版本保护和切换前备份。本提案修改依赖安装方式、升代判定及迁移流程，沿用 Home 版本门禁和按能力降级的原则。
+- [DSH 启动与准备](../../../DESIGN-dsh.md#closure-and-startup-lifecycle)与 [Desktop 启动行为](../../../DESIGN-desktop.md#onboarding-startup-behavior)定义各入口由实际启动的构建准备 DSH，以及原生 Runtime 与 DSH 的启动边界。Web 和 Tools 使用同一 Home 代际，并各自报告实际可用性。
 - [Desktop 集成提案](../feature/2026-10-31-dsh-desktop-integration.md)讨论上游能力差异的审计。本提案确定 Home 持久化兼容、迁移和升代的决策流程。
-- [DSH Web 设计](../../../DESIGN-dsh-web.md)规定多个宿主直接挂载各自 profile。保留独立运行进程和官方插件管理，限制不同 DSH 安装同时访问 Home。DSH 仍拥有会话和插件的持久数据语义。
+- [DSH Web 设计](../../../DESIGN-dsh.md#web-profile)规定多个宿主直接挂载各自 profile。保留独立运行进程和官方插件管理，限制不同 DSH 安装同时访问 Home。DSH 仍拥有会话和插件的持久数据语义。
 - [WopalSpace 产品设计](../../../../../../docs/products/wopal-space/DESIGN.md)与 [Ellamaka 分发设计](../../../DESIGN-distribution.md)将独立产品安装更新归产品管理方。运行中的 Ellamaka 只准备自己请求的 DSH profile，各发布通道独立发版。
 
 ## Proposal
@@ -66,7 +66,7 @@ App 声明的 Home 代际与磁盘记录相等，才允许正常使用；不相�
 
 ### Tools 自动迁移
 
-Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，由 `dsh-adapter` 采用，不读取 Web 会话。沿用 [Tools 设计](../../../DESIGN-ellamaka-tools.md#capability-adoption) 的能力采用规则。
+Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，由 `dsh-adapter` 采用，不读取 Web 会话。沿用 [Tools 设计](../../../DESIGN-dsh.md#tool-interfaces-and-contracts) 的能力采用规则。
 
 每次升级内置 DSH 随产品交付 TypeScript 迁移脚本。脚本只处理明确知道的 Tools 产品配置及受支持用户参数；没有变更则直接返回。已是新写法时不重复修改；已知旧写法转换为等效设置，保留用户的启停、权限及含义；未知值、冲突和第三方插件不擅自覆盖。只改变内置默认值时无需修改用户文件。能在加载时完成的兼容转换不必写盘。
 
@@ -100,9 +100,9 @@ Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，
 
 | 现有设计或规则 | 同步内容 |
 | --- | --- |
-| [主设计](../../../DESIGN.md)、[DSH 基础](../../../DESIGN-dsh-base.md)、[分发](../../../DESIGN-distribution.md) | 版本目录、托管 pnpm、共享 store、完整性检查、Home 代际与发布检查、分时使用规则及 SOP。 |
-| [Tools](../../../DESIGN-ellamaka-tools.md)、[DSH Web](../../../DESIGN-dsh-web.md) | 自动迁移、官方插件安装、依赖解析和并发边界。 |
-| [Desktop](../../../DESIGN-desktop.md)、[Onboarding](../../../DESIGN-onboarding.md)、[Workbench](../../../DESIGN-workbench.md) | 自动迁移时点、原生功能降级、首次启动的版本说明和 Agent 指南入口。 |
+| [主设计](../../../DESIGN.md)、[DSH 基础](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)、[分发](../../../DESIGN-distribution.md) | 版本目录、托管 pnpm、共享 store、完整性检查、Home 代际与发布检查、分时使用规则及 SOP。 |
+| [Tools](../../../DESIGN-dsh.md#tool-container)、[DSH Web](../../../DESIGN-dsh.md#web-profile) | 自动迁移、官方插件安装、依赖解析和并发边界。 |
+| [Desktop](../../../DESIGN-desktop.md)、[Onboarding](../../../DESIGN-app.md#onboarding)、[Workbench](../../../DESIGN-app.md#shell-architecture-and-routing) | 自动迁移时点、原生功能降级、首次启动的版本说明和 Agent 指南入口。 |
 | 项目根与 Cordis 的 AGENTS.md | 升级前读取 SOP，按确认的代际决定升级；删除指纹变化强制升代的要求，保持实际 Home 写入保护。 |
 
 ## Acceptance criteria

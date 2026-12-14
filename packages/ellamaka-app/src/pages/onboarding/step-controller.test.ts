@@ -41,7 +41,7 @@ describe("step-controller", () => {
     expect(getPhaseForStep("create-space").phase).toBe(3)
     expect(getPhaseForStep("create-space").steps).toEqual(["create-space", "runtime-preparation", "ai-provider"])
     // Runtime preparation is the last heavy step and runs after Space
-    // (DESIGN-onboarding.md `## Core Preparation Timing`).
+    // (DESIGN-app.md `## Core Preparation Timing`).
     expect(getPhaseForStep("runtime-preparation").phase).toBe(3)
   })
 
@@ -130,7 +130,7 @@ describe("resolveRestoreTarget", () => {
   test("a completed run lands on the done step instead of the first step", () => {
     // The design contract: once `completed === true` the wizard is finished,
     // so re-entering it must not present an empty stage 1 as if nothing had
-    // ever run (DESIGN-onboarding.md "completed === true → 进入 Workbench").
+    // ever run (DESIGN-app.md "completed === true → 进入 Workbench").
     expect(resolveRestoreTarget({ completed: true, currentStep: "done" })).toBe("done")
     expect(resolveRestoreTarget({ completed: true, currentStep: "system-check" })).toBe("done")
   })

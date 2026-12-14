@@ -42,7 +42,7 @@ declare module "virtual:opencode-server" {
   export const bootstrap: typeof import("../../../opencode/dist/types/src/node").bootstrap
 
   /**
-   * The DSH runtime wiring surface (DESIGN-dsh-base.md), re-exported as flat
+   * The DSH runtime wiring surface (DESIGN-dsh.md#dependency-closure-and-runtime-ownership), re-exported as flat
    * symbols by the opencode `node.ts` and consumed by the sidecar to drive the
    * unified Runtime Manager and mount the web/tool containers. Typed
    * structurally so the desktop package needs no `@wopal/ellamaka-cordis`

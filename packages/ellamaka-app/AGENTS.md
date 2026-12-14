@@ -9,7 +9,7 @@ maintenance: Keep only durable constraints unique to ellamaka-app; update AGENTS
 ## Canonical References
 
 - [Project rules](../../AGENTS.md)
-- [Workbench design](../../docs/DESIGN-workbench.md)
+- [Workbench design](../../docs/DESIGN-app.md#shell-architecture-and-routing)
 - [Desktop design](../../docs/DESIGN-desktop.md); for coordinated renderer/shell changes also read the [Desktop package rules](../ellamaka-desktop/AGENTS.md).
 - [opencode package rules](../opencode/AGENTS.md) for backend-facing behavior.
 - DESIGN-workbench owns the detailed state and interaction contracts; the rules below are the working constraints to follow without opening it.

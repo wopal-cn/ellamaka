@@ -237,13 +237,13 @@ export const compatibilityBaseline = {
       id: "setup-web-only",
       owners: ["setup"],
       behavior: "Web Onboarding is the only Setup presentation; terminal setup and machine-runner steps are retired",
-      design: "DESIGN-onboarding.md#frontend-ownership",
+      design: "DESIGN-app.md#onboarding",
     },
     {
       id: "setup-product-install-removed",
       owners: ["setup"],
       behavior: "Setup initializes Home, Ontology, Space, and credential but does not install products",
-      design: "DESIGN-onboarding.md#product-boundary",
+      design: "DESIGN-wopalspace.md#product-boundary",
     },
     {
       id: "public-platform-app-bff-split",

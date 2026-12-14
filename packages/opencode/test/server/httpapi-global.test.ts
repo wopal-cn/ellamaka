@@ -138,7 +138,7 @@ describe("global HttpApi", () => {
   )
 
   it.live("exposes only the fixed App BFF session operations", () => {
-    // DESIGN-workbench.md fixes the private BFF contract to createSession,
+    // DESIGN-app.md fixes the private BFF contract to createSession,
     // sessionTree, locations and dshEntry. Runtime-owned status and metadata must
     // not come back as a second private projection.
     expect(Object.keys(WorkbenchPaths).sort()).toEqual(["dshUrl", "locations", "sessionTree", "sessions"])

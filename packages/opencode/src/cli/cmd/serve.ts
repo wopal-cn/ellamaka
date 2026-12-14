@@ -56,7 +56,7 @@ export const ServeCommand = effectCmd({
     console.log(`${BINARY_NAME} server listening on ${origin}`)
     console.log(`${entry}: ${applicationAuthUrl(origin, entry, Flag.ELLAMAKA_SERVER_PASSWORD)}`)
 
-    // DSH is mounted on demand, not at listen time (DESIGN-onboarding.md
+    // DSH is mounted on demand, not at listen time (DESIGN-app.md
     // `## Core Preparation Timing`). While application Setup is unfinished
     // there is no Workbench to consume DSH, and Onboarding owns the visible
     // preparation step — mounting here would burn the closure download behind

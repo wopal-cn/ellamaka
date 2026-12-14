@@ -3,7 +3,7 @@ import { DSH_CLOSURE_VERSION } from "./closure-version.js"
 
 // ---------------------------------------------------------------------------
 // Runtime manifest types & pure helpers for the DSH production materialisation
-// (DESIGN-dsh-base.md).
+// (DESIGN-dsh.md#dependency-closure-and-runtime-ownership).
 //
 // The manifest carries ONLY the DSH runtime direct dependencies as exact
 // versions (the single editing source is `packages/ellamaka-cordis/package.json`).

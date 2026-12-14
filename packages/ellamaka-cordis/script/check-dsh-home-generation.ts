@@ -1,6 +1,6 @@
 /**
  * Verify that this checkout's DSH Home generation is consistent with the
- * published generation frontier (DESIGN-dsh-base.md §release-boundary).
+ * published generation frontier (DESIGN-dsh.md §release-boundary).
  *
  *   bun packages/ellamaka-cordis/script/check-dsh-home-generation.ts
  *

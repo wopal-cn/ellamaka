@@ -47,7 +47,7 @@
 #   A commit that only removes files still reaches this stage: `staged` is empty
 #   but `removed` decides the tier.
 #
-# Known limitation (accepted in docs/DESIGN-quality-gates.md#business-rules-and-failure-boundaries):
+# Known limitation (accepted in docs/DESIGN-testing-verification.md#business-rules-and-failure-boundaries):
 # the checks read the working tree, not the index. A partially staged file (the
 # index holds a different subset than the working tree) can therefore be checked
 # against content that is not exactly what is being committed, and pass. The fix

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 
 /**
- * Product-owned DSH Home generation contract (DESIGN-dsh-base.md
+ * Product-owned DSH Home generation contract (DESIGN-dsh.md
  * §release-boundary / §runtime-ownership).
  *
  * Two facts decide whether the persisted DSH home must move to the next

@@ -5,7 +5,7 @@ import { composeFullPatchStack, profileDirOf, readUserPatchLayer, type DshPlugin
 
 /**
  * Plugin Runtime Service: watches the profile composition files and replays
- * include patches into the running containers (DESIGN-dsh-base.md A2, D-03).
+ * include patches into the running containers (DESIGN-dsh.md A2, D-03).
  *
  * Trigger contract (event driven, Plan Task 5): the watched set is each
  * container's profile composition files — `package.json` (the manifest

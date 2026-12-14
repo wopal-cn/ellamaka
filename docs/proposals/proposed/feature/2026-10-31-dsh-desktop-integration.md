@@ -18,8 +18,8 @@ _注：原候选池中的 login-shell 环境探测（A）、Main 与 sidecar 宿
 ## Design Basis
 
 - [Desktop](../../../DESIGN-desktop.md) 与 [Distribution](../../../DESIGN-distribution.md)：保留 Ellamaka 的 Electron Main、独立发布身份、sidecar、更新授权和安全边界；宿主能力只作选择性加固。
-- [DSH 基础设计](../../../DESIGN-dsh-base.md)、[DSH Web](../../../DESIGN-dsh-web.md)：实际锁定闭包及正式 profile 是能力验证依据，保留唯一依赖闭包、Home 安全和原生插件装配。
-- [Workbench](../../../DESIGN-workbench.md)：保持 Workbench 主控权与既有 DSH 产品表面，不整体替换 Renderer 或新增第二个 Host。
+- [DSH 基础设计](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)、[DSH Web](../../../DESIGN-dsh.md#web-profile)：实际锁定闭包及正式 profile 是能力验证依据，保留唯一依赖闭包、Home 安全和原生插件装配。
+- [Workbench](../../../DESIGN-app.md#shell-architecture-and-routing)：保持 Workbench 主控权与既有 DSH 产品表面，不整体替换 Renderer 或新增第二个 Host。
 - [Logging](../../../DESIGN-logging.md)：保留现有宿主环境诊断脱敏约束。
 - [Credential Broker 产品级方向提案](../../../../../../docs/products/wopal-space/proposals/proposed/architecture/2026-11-02-credential-broker-transition.md) 承载长期凭据模型方向；尚未定稿，不作为当前宿主凭据实现的批准依据。
 
@@ -36,12 +36,12 @@ _注：原候选池中的 login-shell 环境探测（A）、Main 与 sidecar 宿
 
 ### Track 2 — DSH Capability Upgrade Gate and Web Selection (J–K)
 
-1. **Candidate J — 建立 DSH 升级能力差异门禁（第一阶段优先）**：每次 DSH 版本升级时，以实际锁定安装制品（而非参考仓 `main`）为真相源，对比发行内置层、官方可选层、实际 profile 层、宿主能力层与隔离 Home 运行验收，输出结构化差异清单（归类为自动继承 / 需产品选择 / 需兼容修复），且测试仅在隔离 Home 运行（落点：[DESIGN-dsh-base.md](../../../DESIGN-dsh-base.md)、[DESIGN-dsh-web.md](../../../DESIGN-dsh-web.md)）。
-2. **Candidate K — 选配官方 Web 能力（第一阶段）**：先验证已在官方 `web-app` 中的文档预览、文件树与终端；优先评估显式 opt-in 右侧 Browser（sandboxed `iframe`）；按需评估 Session Search、Titles 与外部编码子代理 bundle；Voice Input、Auto Review、Inspector、CUA 与协作类实验插件按风险分别审批，不默认全开（落点：[DESIGN-dsh-web.md](../../../DESIGN-dsh-web.md)、[DESIGN-workbench.md](../../../DESIGN-workbench.md)）。
+1. **Candidate J — 建立 DSH 升级能力差异门禁（第一阶段优先）**：每次 DSH 版本升级时，以实际锁定安装制品（而非参考仓 `main`）为真相源，对比发行内置层、官方可选层、实际 profile 层、宿主能力层与隔离 Home 运行验收，输出结构化差异清单（归类为自动继承 / 需产品选择 / 需兼容修复），且测试仅在隔离 Home 运行（落点：[DESIGN-dsh.md](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)、[DESIGN-dsh.md](../../../DESIGN-dsh.md#web-profile)）。
+2. **Candidate K — 选配官方 Web 能力（第一阶段）**：先验证已在官方 `web-app` 中的文档预览、文件树与终端；优先评估显式 opt-in 右侧 Browser（sandboxed `iframe`）；按需评估 Session Search、Titles 与外部编码子代理 bundle；Voice Input、Auto Review、Inspector、CUA 与协作类实验插件按风险分别审批，不默认全开（落点：[DESIGN-dsh.md](../../../DESIGN-dsh.md#web-profile)、[DESIGN-app.md](../../../DESIGN-app.md#shell-architecture-and-routing)）。
 
 ### Track 3 — Native Desktop Host Adapters (L, Stage Two)
 
-- **Candidate L — 适配原生 DSH Desktop 宿主能力（第二阶段）**：研究在保留 Ellamaka `web` profile 身份（不改名为 `desktop` 或直接复制官方 `desktop/cordis.patch.yml`）的前提下，由 Electron Main 与可信 preload 提供受控原生能力桥接（如 Browser `<webview>` guest ownership、原生目录/文件选择器、文件拖放/路径授权、快捷键/焦点协同与麦克风权限），严禁向嵌入页暴露裸 Electron IPC 或 Host Cookie（落点：[DESIGN-desktop.md](../../../DESIGN-desktop.md)、[DESIGN-workbench.md](../../../DESIGN-workbench.md)）。
+- **Candidate L — 适配原生 DSH Desktop 宿主能力（第二阶段）**：研究在保留 Ellamaka `web` profile 身份（不改名为 `desktop` 或直接复制官方 `desktop/cordis.patch.yml`）的前提下，由 Electron Main 与可信 preload 提供受控原生能力桥接（如 Browser `<webview>` guest ownership、原生目录/文件选择器、文件拖放/路径授权、快捷键/焦点协同与麦克风权限），严禁向嵌入页暴露裸 Electron IPC 或 Host Cookie（落点：[DESIGN-desktop.md](../../../DESIGN-desktop.md)、[DESIGN-app.md](../../../DESIGN-app.md#shell-architecture-and-routing)）。
 
 ## Alternatives considered
 

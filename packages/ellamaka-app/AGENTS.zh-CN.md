@@ -9,7 +9,7 @@ maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更�
 ## Canonical References
 
 - [项目规范](../../AGENTS.md)
-- [Workbench 设计](../../docs/DESIGN-workbench.md)
+- [Workbench 设计](../../docs/DESIGN-app.md#shell-architecture-and-routing)
 - [Desktop 设计](../../docs/DESIGN-desktop.md)；renderer/壳层协同改动时同时阅读 [Desktop 包规范](../ellamaka-desktop/AGENTS.md)。
 - 涉及后端行为时阅读 [opencode 包规范](../opencode/AGENTS.md)。
 - Workbench 状态与交互的详细契约由 DESIGN-workbench 拥有；下面的规则是无需翻阅设计文档即可照做的工作约束。

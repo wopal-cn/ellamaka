@@ -1,115 +1,128 @@
 # ellamaka-desktop Design
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-14
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
-> **Scope**: Electron Desktop main process, Host Environment bootstrap, SidecarSupervisor, IPC allowlist, DSH proxies, and Desktop lifecycle
+> **Scope**: Electron Desktop 主进程、宿主环境初始化、SidecarSupervisor、IPC 白名单、DSH 代理与桌面生命周期。
 
 ## Overview and Scope
 
-`packages/ellamaka-desktop` packages the Electron Desktop shell for Ellamaka, managing application startup, a single managed `@wopal/ellamaka-core` server sidecar (`utilityProcess`), isolated `preload` IPC, OS window/tray/menu integration, auto-updates, and privileged-origin proxies for DSH. Desktop owns only desktop host hosting and sidecar supervision; it renders `@wopal/ellamaka-app` directly for all Onboarding and Workbench UI.
+`packages/ellamaka-desktop` 提供 Ellamaka 的 Electron 桌面应用。它管理启动、单个受监督的 Server sidecar（`utilityProcess`）、隔离的 preload IPC、操作系统窗口/托盘/菜单、自动更新与 DSH 代理。Desktop 只负责桌面宿主及 sidecar 生命周期；Onboarding 和 Workbench 直接复用 `@wopal/ellamaka-app`。
 
 ## Package Positioning and Version Baseline
 
-`packages/ellamaka-desktop` is independently versioned under `ai.ellamaka.desktop.*` channel identities (`stable`, `beta`, `main`) configured in `electron-builder.config.ts` and `src/main/user-data.ts`:
-
-- **Separate Electron app package**: Lives alongside CLI packages while sharing `@wopal/ellamaka-app`, `@wopal/ui`, `@wopal/ellamaka-core`, `@wopal/wopalspace`, and `@wopal/ellamaka-release`.
-- **Workspace coordination**: Uses monorepo workspace dependencies (`@wopal/ellamaka-app`, `@wopal/ellamaka-sdk`, `@wopal/wopalspace`) while packaged builds bundle renderer assets under `oc://renderer` and resolve `WOPAL_HOME` uniformly across CLI and Finder/Dock launches.
+Desktop 是独立版本线的 Electron 应用，与 CLI 共享 App、UI、Core、WopalSpace 与 Release 包。渠道身份（`stable`、`beta`、`main`）由 `electron-builder.config.ts`、`src/main/user-data.ts` 管理，App ID 位于 `ai.ellamaka.desktop.*` 命名空间。打包后的 Renderer 资源通过 `oc://renderer` 加载；从 CLI 或 Finder/Dock 启动时使用同一套 `WOPAL_HOME` 解析规则。
 
 ## System Architecture
 
 ```text
 Electron Main Process (index.ts)
- ├── Host Environment (shell-env.ts + onboarding-gate.ts) -> single WOPAL_HOME + filtered env
+ ├── Host Environment (shell-env.ts + onboarding-gate.ts) -> WOPAL_HOME + 过滤后的环境变量
  ├── SidecarSupervisor (sidecar-supervisor.ts + server.ts) -> utilityProcess (sidecar.ts)
- ├── Windows & Protocol (windows.ts + dsh-proxy.ts)        -> oc://renderer + 127.0.0.1 HTTP/WS proxy
- └── Preload & IPC (preload/index.ts + ipc.ts)             -> allowlisted channels only
+ ├── Windows & Protocol (windows.ts + dsh-proxy.ts)        -> oc://renderer + 127.0.0.1 HTTP/WS 代理
+ └── Preload & IPC (preload/index.ts + ipc.ts)             -> 白名单通道
 ```
 
 ### Electron Main Process
 
-Main process (`src/main/index.ts`) runs the single-instance lock, configures channel `appId` and OS `userData` paths (`resolveUserDataPath` — strictly separated by `appId`, never redirected by `WOPAL_HOME`), applies startup Chromium flags/netlog (`startup-netlog.ts`, where `startOptionalNetLog` failures are non-fatal and never block launch; GPU mitigation `gpu-detect.ts`), initializes `electron-log` (`logging.ts`) and Sentry crash reporting, runs legacy Tauri `.dat` store migration (`migrate.ts`) when unmigrated, registers `oc://` protocol & IPC handlers, applies macOS chrome avoidance (`src/main/window-chrome.ts`: `titleBarStyle: "hidden"`, `trafficLightPosition: { x: 12, y: 14 }` paired with renderer `28px` drag bar in `top-bar.tsx`), creates the loading window (`loading.tsx`), and supervises the sidecar before showing the main window (`window-show-guard.ts`).
+主进程（`src/main/index.ts`）获取单实例锁，配置渠道 App ID 与 OS userData（`resolveUserDataPath`，按 App ID 隔离，不受 `WOPAL_HOME` 重定向）。设置 Chromium 启动参数、可选 netlog（`startOptionalNetLog` 失败不阻断启动）与 GPU 兼容措施（`gpu-detect.ts`），初始化 electron-log 与 Sentry，必要时执行 Tauri `.dat` 存储迁移（`migrate.ts`）。注册 `oc://` 协议和 IPC 后创建加载窗口，监督 sidecar，再通过 `window-show-guard.ts` 显示主窗口。macOS 窗口使用 `titleBarStyle: "hidden"`、`trafficLightPosition: { x: 12, y: 14 }`，Renderer 标题栏拖动区为 28px。
 
 ### Desktop Host Environment
 
-Because GUI launches from Finder/Dock lack shell RC variables, `resolveDesktopHostEnvironment` (`src/main/shell-env.ts`) resolves host `WOPAL_HOME` and filtered environment variables once per launch before spawning the sidecar or registering IPC state:
+Finder/Dock 启动通常缺少登录 Shell 环境变量。Desktop 在启动 sidecar 或注册 IPC 状态前调用 `resolveDesktopHostEnvironment`（`src/main/shell-env.ts`）一次，确定 Home 与环境：
 
-1. **Bounded login-shell probe**: On POSIX (macOS/Linux), executes candidates (`account-shell`, `/bin/zsh`, `/bin/bash`, `/bin/sh`) with `-ilc` framed markers (`DEFAULT_TIMEOUT_MS = 5000`, `MAX_PROBE_OUTPUT_BYTES = 4MB`), killing the detached process group on completion or timeout and falling back to inherited env on failure (`desktop.shell_env.degraded`).
-2. **Single authoritative Home**: Resolves `home` in strict precedence `inherited.WOPAL_HOME -> shell.WOPAL_HOME -> ~/.wopal`, binds `bindDesktopProductRoot(home)` via `bindWopalHome(home)` so `@wopal/ellamaka-core/global` `Global.Path` matches immediately, and derives `dshHome` (`$WOPAL_HOME/dsh/home`), `dshLogDir`, and `dshRuntimeLogFile` (`resolveDesktopProductPaths`).
-3. **Configurable `shellEnv` policy**: Reads `<home>/config/settings.jsonc` -> `wopal.execution.shellEnv` directly (`inherit`, `allowlist`, `denylist` with trailing `*` prefix match), strips probe-only vars (`PWD`, `OLDPWD`, `SHLVL`, probe flags) and never lets shell probes overwrite Desktop's resolved `WOPAL_HOME`.
-4. **Sidecar-only env forwarding (memory-only)**: `resolveDesktopHostEnvironment` builds the resolved host environment strictly in memory and never persists a full environment snapshot to disk. `createSidecarEnv` (`src/main/server.ts`) captures user experimental `OPENCODE_*` switches (`sidecar-credentials.ts`), strips `OPENCODE_*` base leakage + `DEBUG` + Linux `LD_PRELOAD`, sets `ELLAMAKA_SERVER_USERNAME` (`"ellamaka"`), random per-run `ELLAMAKA_SERVER_PASSWORD`, `OPENCODE_CLIENT: "ellamaka-desktop"`, `OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true"`, `OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true"`, `OPENCODE_EXPERIMENTAL_FILEWATCHER: "true"`, `WOPAL_HOME`, and `DSH_HOME`, then injects captured experimental flags only into the sidecar child process — keeping Main `process.env` free of server passwords.
+1. POSIX 按候选 Shell（`account-shell`、`/bin/zsh`、`/bin/bash`、`/bin/sh`）以 `-ilc` 执行有边界的探测，通过帧标记解析输出；每次超时为 5000ms（`DEFAULT_TIMEOUT_MS`），输出上限 4 MiB（`MAX_PROBE_OUTPUT_BYTES`）。完成或超时后清理独立进程组；全部失败则使用继承环境并记录 `desktop.shell_env.degraded`。
+2. Home 按 `inherited.WOPAL_HOME -> shell.WOPAL_HOME -> ~/.wopal` 决定，`bindDesktopProductRoot(home)` 经 `bindWopalHome(home)` 立即绑定 Core 的 `Global.Path`，并派生 DSH Home 与日志路径（`resolveDesktopProductPaths`）。
+3. 直读 `<home>/config/settings.jsonc` 中的 `wopal.execution.shellEnv`，按 `inherit`、`allowlist` 或 `denylist` 筛选（支持末尾 `*` 前缀匹配）。剔除 `PWD`、`OLDPWD`、`SHLVL` 及探测标记，禁止探测结果覆盖已确定的 `WOPAL_HOME`。
+4. 整份解析环境只存在内存中，不落盘。`createSidecarEnv` 捕获用户实验性 `OPENCODE_*` 开关，移除普通 `OPENCODE_*` 泄漏、`DEBUG` 和 Linux `LD_PRELOAD`，向子进程注入 `ELLAMAKA_SERVER_USERNAME: "ellamaka"`、随机运行期密码 `ELLAMAKA_SERVER_PASSWORD`、`OPENCODE_CLIENT: "ellamaka-desktop"`、`OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true"`、`OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true"`、`OPENCODE_EXPERIMENTAL_FILEWATCHER: "true"`、`WOPAL_HOME`、`DSH_HOME` 与捕获的实验性开关。主进程 `process.env` 不写入 Server 密码。
 
 ### Preload & Renderer
 
-`preload/index.ts` exposes a narrow `window.api` bridge over `contextBridge.exposeInMainWorld` (`nodeIntegration: false`, `contextIsolation: true`). Renderer (`src/renderer/index.tsx`) mounts `@wopal/ellamaka-app`'s `AppInterface`, wraps it with Electron `Platform` adapters (dialog pickers, store, links, `dshProxyOrigin`, `saveRecentModel`, sidecar state subscription), handles `sqlite-migration-progress`, and maps global `menu-command` & `deep-link` events into navigation/actions. Packaged builds serve renderer assets from `oc://renderer`; dev builds load `electron-vite` (`http://localhost:5173`).
+`preload/index.ts` 经 `contextBridge.exposeInMainWorld` 暴露有限的 `window.api`（`nodeIntegration: false`、`contextIsolation: true`）。`src/renderer/index.tsx` 挂载共享 `AppInterface`，提供 Electron Platform 适配（文件选择、存储、链接、`dshProxyOrigin`、`saveRecentModel`、sidecar 状态订阅），处理 `sqlite-migration-progress`，将 `menu-command`、`deep-link` 转换为导航与动作。打包版从 `oc://renderer` 加载，开发版从 electron-vite 的 `http://localhost:5173` 加载。
 
 ### Ellamaka Sidecar & DSH Mounting
 
-`server.ts` spawns `sidecar.ts` via Electron `utilityProcess.fork` with `--experimental-strip-types --expose-internals --no-warnings` and bounded stdout/stderr forwarding (`createSidecarOutputForwarder`: 20 messages per 10s window + drop summary). Inside the sidecar (`sidecar.ts`):
+`server.ts` 通过 Electron `utilityProcess.fork` 启动 `sidecar.ts`，参数为 `--experimental-strip-types --expose-internals --no-warnings`。stdout/stderr 转发有界（`createSidecarOutputForwarder` 每 10 秒 20 条，丢弃时给摘要）。
 
-- Runs `JsonMigration` if `needsJsonMigration()` detects non-empty legacy storage subdirectories under `$WOPAL_HOME/ellamaka/data/storage/`, emitting `sqlite` progress messages to refresh Main's 60s startup stall timer (`SIDECAR_START_STALL_TIMEOUT`).
-- Starts `Server.listen` (`cors: ["oc://renderer"]`) under `listenThenClearCredentials()` so `ServerAuth` captures Basic credentials in process config and deletes them from `process.env` before user PTY children spawn.
-- Installs an in-process `DshMountController` (note: Desktop mounts DSH in-process via `initializeDsh`, not an external `dsh-mount` subprocess) and calls `ensureDshMounted()` asynchronously when `setupReady` (`locked && completed`) holds — so window/native Server readiness (`type: "ready"`) never blocks on DSH preparation.
-- Emits `dshLegacyAdoptionRequired` over utility-process IPC when unversioned DSH Home adoption is needed; Main prompts the user once mainWindow exists (`confirmDshLegacyAdoption`) and forwards approval (`adoptLegacyDshHome`).
+- 当 `needsJsonMigration()` 检测到 `$WOPAL_HOME/ellamaka/data/storage/` 下非空旧存储目录时，执行 `JsonMigration`，通过 `sqlite` 进度消息刷新 Main 的 60 秒启动停滞计时器（`SIDECAR_START_STALL_TIMEOUT`）。
+- 在 `listenThenClearCredentials()` 中调用 `Server.listen`（`cors: ["oc://renderer"]`）；ServerAuth 捕获 Basic 凭据，随后从环境删除凭据，用户 PTY 子进程不得继承。
+- 在当前 utilityProcess 内安装 `DshMountController`。当 `setupReady`（`locked && completed`）成立时异步执行 `ensureDshMounted()`；Server 的 `ready` 消息不等待 DSH 准备。
+- 遇到无版本 DSH Home 需接管时，经 IPC 发出 `dshLegacyAdoptionRequired`，主窗口存在后 Main 请求用户确认（`confirmDshLegacyAdoption`），再转交 `adoptLegacyDshHome`。
 
 ## State Ownership & PTY Lifecycle
 
-- **Desktop Main owns**: single-instance OS lifecycle, `SidecarSupervisor` process state & `generation`, window bounds (`electron-window-state`), auto-updater state, DSH reverse proxies (`dshProxy` on `oc://` + `dshHttpProxy` HTTP/WS server on `127.0.0.1:0`), and electron-store persistence (`ellamaka.settings`, `default.dat`, `opencode.global.dat`).
-- **Ellamaka Server & Renderer own**: Space registry, sessions, messages, PTY processes (`tty`/`split`), and panel/view layout (`Persist`).
-- **Shared PTY grace lifecycle ([pty/index.ts](../packages/opencode/src/pty/index.ts))**: Backend PTYs follow a 3-state `Connected -> Grace -> Disposed` model with `DEFAULT_GRACE_MS = 10_000`. A newly created PTY starts a reaper (`startReaper`) until its first subscriber attaches; when the last WebSocket subscriber disconnects, it enters the 10s grace window and cancels the timer if a client reconnects within grace (preserving terminals across renderer reloads). Explicit `DELETE` (`pty.remove` via `disposePanel`/`disposeSpace`) bypasses grace for immediate `teardown`, and service finalization tears down remaining PTYs with `SIGKILL`.
-- **Desktop window & quit lifecycle**: Closing a window triggers macOS hide-on-close while keeping the sidecar running; quitting triggers `quit-guard.ts` confirmation (`shouldConfirmQuit` true during `onboarding` or `ready`/`starting`/`restarting` sidecar) followed by bounded 1500ms `stopSidecarThenQuit` cleanup (`terminalReason: "quit"`).
+- Desktop Main 拥有 OS 单实例与应用生命周期、SidecarSupervisor 状态和 `generation`、窗口尺寸、更新器状态、DSH 代理及 Electron 存储（`ellamaka.settings`、`default.dat`、`opencode.global.dat`）。
+- Server 拥有 Space、会话、消息和 PTY 进程；Renderer 拥有布局与 PTY 重连提示，详见 [Workbench](./DESIGN-app.md#shell-architecture-and-routing)。
+- 后端 PTY 的进程、重连宽限、显式删除与服务释放由 [Native Runtime](./DESIGN-runtime.md#pty-lifecycle) 定义；Desktop 负责 sidecar 生命周期和失效引用清理。
+- macOS 关闭窗口时隐藏应用窗口而保留 sidecar。退出由 `quit-guard.ts` 判断是否需要确认（onboarding 或 sidecar 为 `ready`/`starting`/`restarting`），经 `stopSidecarThenQuit` 有界清理（1500ms，`terminalReason: "quit"`）。
 
 ## SidecarSupervisor State Machine
 
-`SidecarSupervisor` (`src/main/sidecar-supervisor.ts`) serializes all lifecycle mutations (`start`, `restart`, `stop`) onto a single `operationQueue` chain:
+`src/main/sidecar-supervisor.ts` 将 `start`、`restart`、`stop` 串行化到 `operationQueue`：
 
-- **States**: `"stopped" | "starting" | "ready" | "lost" | "restarting" | "failed"`.
-- **Terminal reasons**: `"user" | "update" | "quit"`. Any exit when `terminalReason` is set transitions to `"stopped"` and suppresses auto-restart.
-- **Restart & Backoff**: Unexpected failure enters `"lost"` (`attempt += 1`). Default `maxAttempts = 3` and `backoffMs = [1000, 2000, 5000]`. Because the failure counter increments before checking `attempt >= maxAttempts`, automatic retries run for attempts 1 and 2 (scheduling 1000ms and 2000ms timers) and enter `"failed"` on attempt 3. Sustained `"ready"` operation for `stableWindowMs = 60000` resets `attempt = 0`. Manual `restart("user")` resets `attempt = 0`, clears `terminalReason`, and increments `generation` cleanly on recovery.
-- **Sidecar Generation**: Each `ready` spawn records `generation`; renderer tracks generation changes via `ServerConnection` / `WorkbenchRuntime` without blindly reattaching stale PTYs from a dead process.
+- 状态：`"stopped" | "starting" | "ready" | "lost" | "restarting" | "failed"`。
+- 终止原因：`"user" | "update" | "quit"`。设定原因后退出进入 `stopped`，不再触发自动重启。
+- 意外失败进入 `lost`，`attempt += 1`。默认 `maxAttempts = 3`，`backoffMs = [1000, 2000, 5000]`；先累加再检查 `attempt >= maxAttempts`，因此第 1、2 次失败分别等待 1000ms、2000ms 后重试，第 3 次失败进入 `failed`。连续 ready 60 秒（`stableWindowMs`）重置 attempt；用户主动 `restart("user")` 清除终止原因和失败次数，成功后递增 generation。
+
+## Sidecar Generation and PTY Recovery
+
+每次新的 sidecar 成功就绪都会递增 `generation`。Renderer 通过 `SidecarRuntimeState` 与 ServerConnection 区分真实 Server 连接身份；固定选择键 `sidecar` 本身不代表连接代次。Workbench 在首次连接就绪时仅建立基线，不触发清理；当已知 Server 身份变为另一个非空身份时，`workbench-sidecar-cleanup.tsx` 调用 `WorkbenchActions.clearAllPtyForServerChange()`：
+
+1. 遍历所有 Space 及 General 的面板，先将 TUI 视图切回 Chat，关闭 Split Terminal。
+2. 清除 `tuiPtyId`、`termPtyId`、`splitPtyId`，再清理 PTY 管理器内存引用。
+3. 显示一次性诊断提示，要求用户按需重新打开 TUI/Terminal。
+
+| Scenario | Generation / Identity | PTY Behavior |
+| --- | --- | --- |
+| Sidecar 崩溃后重启 | 新就绪代次 | 清理失效的 PTY 引用及视图状态 |
+| SSE 普通断线重连 | 不变 | 保留 PTY 引用，连接恢复时复用可用进程 |
+| Renderer 刷新 | 不变 | 在 10 秒宽限内重新订阅可复用原 PTY |
+
+Server 身份清理只处理失效的 PTY 与视图状态，不删除会话或草稿，不自动创建新的 PTY 假装恢复；用户按正常交互重新打开终端。
 
 ## Interfaces and Contracts
 
 ### IPC Allowlist & Preload Bridge
 
-`src/main/ipc-channels.ts` defines the strict allowlist verified by `ipc.test.ts` (36 `ipcMain.handle` channels in `IPC_HANDLE_CHANNELS` + `open-link`, `show-notification`, `relaunch`, `loading-window-complete` listeners, and 4 main->renderer `IPC_EVENT_CHANNELS`: `init-step`, `sqlite-migration-progress`, `menu-command`, `deep-link`; `sidecar-state`, `notification-click`, and `zoom-factor-changed` are pushed via `webContents.send`). Every renderer capability exposed via `preload/index.ts` routes exclusively through named channels without exposing `ipcRenderer` or Node globals.
+`src/main/ipc-channels.ts` 定义 IPC 白名单，由 `ipc.test.ts` 验证（`IPC_HANDLE_CHANNELS` 包含 36 个请求通道，`IPC_EVENT_CHANNELS` 包含 `loading-window-complete`、`open-link`、`show-notification`、`relaunch` 四个 Renderer → Main 监听通道；Main → Renderer 事件另经 preload 订阅，包括 `init-step`、`sqlite-migration-progress`、`menu-command`、`deep-link`）。`sidecar-state`、`notification-click`、`zoom-factor-changed` 经 `webContents.send` 推送。Renderer 只能经 preload 的具名接口调用，不能接触 ipcRenderer 或 Node 全局对象。
 
 ### DSH Origin Proxy Contract
 
-Packaged Desktop renders on `oc://renderer`, where Chromium rejects WebSocket connections needed by DSH's `remote.mux` realtime channel. `windows.ts` and `dsh-proxy.ts` therefore bridge DSH through two proxies sharing `setDshProxyTarget(sidecarUrl)`:
-- `dshProxy` handles `/dsh/*` requests over `oc://` via Node/undici `fetch(..., { redirect: "manual" })` to preserve `303 + Set-Cookie` auth exchange responses (unlike Electron `net.fetch`) and stores cookies in Main memory, stripping `Set-Cookie` before returning to the renderer.
-- `dshHttpProxy` listens on OS-assigned `http://127.0.0.1:<port>` (`getDshHttpProxyOrigin()`) with HTTP + WebSocket upgrade forwarding so the Workbench `DshSurface` iframe runs under a standard `http:` origin with working same-origin cookies and WebSockets.
+打包版 `oc://renderer` 无法直接满足 DSH `remote.mux` 的 WebSocket 要求。`windows.ts` 与 `dsh-proxy.ts` 提供共用 `setDshProxyTarget(sidecarUrl)` 的两个代理：
+
+- `dshProxy` 通过 Node/undici `fetch(..., { redirect: "manual" })` 转发 `oc://` 上的 `/dsh/*` 请求，保留 303 与 Set-Cookie 认证交换，在 Main 内存中维护 cookie，向 Renderer 返回前移除 Set-Cookie。
+- `dshHttpProxy` 在 OS 分配的 `127.0.0.1:0` 监听 HTTP 与 WebSocket upgrade，由 `getDshHttpProxyOrigin()` 提供入口；Workbench iframe 使用标准 HTTP origin 维持同源 cookie 与 WS。
 
 ## Data and State Model
 
 | Store / Artifact | Location | Owner & Contract |
 | --- | --- | --- |
-| Electron `userData` | OS AppData / `ai.ellamaka.desktop[.channel]` | Electron Main (`user-data.ts`); decoupled from `WOPAL_HOME` |
-| Electron stores | `electron-store` in `userData` (`default.dat`, `opencode.global.dat`, `ellamaka.settings`, `ellamaka.recent.dat`) | Renderer `Persist` + Main (`migrate.ts`, `quit-guard.ts`, `apps.ts`) |
-| Embedded build identity | Packaged resources (`release-info.ts`) | Used by `getReleaseInfo()` and updater policy (`updater-policy.ts`, `updater.ts`) |
-| Desktop logs | `$WOPAL_HOME/logs` (`logging.ts`) / Chromium netlog (`startup-netlog.ts`) | Main logger + bounded sidecar relay; exportable via `exportDebugLogs` |
+| Electron userData | OS AppData / `ai.ellamaka.desktop[.channel]` | Main 按渠道隔离，不随 WOPAL_HOME 变化 |
+| Electron 存储 | userData 中的 `default.dat`、`opencode.global.dat`、`ellamaka.settings`、`ellamaka.recent.dat` | Renderer Persist 与 Main（migrate、quit-guard、apps） |
+| 嵌入构建身份 | 打包资源（`release-info.ts`） | `getReleaseInfo()` 与 updater 策略 |
+| Desktop 日志 | `$WOPAL_HOME/logs` / 可选 Chromium netlog | Main logger 与有界 sidecar 转发；可经 `exportDebugLogs` 导出 |
 
 ## Security Boundaries
 
-1. **Process & Credential Isolation**: Server auth passwords exist only in Main memory, the per-spawn `createSidecarEnv` passed to the utility process, and Main's IPC `getWindowConfig` handoff to the trusted renderer — cleared from `process.env` immediately after `Server.listen` so neither Main children nor user terminal PTYs inherit them.
-2. **Renderer Isolation**: Sandbox/contextIsolation enabled (`preload/index.ts` exposes fixed APIs only); permissions restricted to `clipboard-sanitized-write` and `notifications`.
-3. **DSH Cookie Containment**: `dshProxy` / `dshHttpProxy` hold DSH session cookies solely in Main process memory and strip `Set-Cookie` from renderer-facing HTTP responses.
-4. **Desktop Identity & Brand Separation**: Channel product names (`Ellamaka`, `Ellamaka Beta`, `Ellamaka Main`) and App IDs live in `user-data.ts`, `index.ts`, and `electron-builder.config.ts`; shared brand constants live in [Brand Identity](./DESIGN.md#brand-and-release-packages) and channel release contracts in [Distribution](./DESIGN-distribution.md). Electron `getReleaseInfo().validateEmbeddedIdentity` is exported in `release-info.ts` and exercised in unit tests (`release-info.test.ts`), and is not invoked during Main startup.
+- Sidecar 凭据仅存在 Main 内存、每次 spawn 的子进程环境及可信 Renderer 的 `getWindowConfig` IPC 交接中；Server.listen 后立即从子进程环境移除，不能被用户终端继承，也不得写入 Renderer 持久存储或日志。
+- Renderer 启用 sandbox/contextIsolation，权限限于 `clipboard-sanitized-write` 与 `notifications`；preload 不开放任意 Node 能力。
+- DSH 代理将会话 cookie 保存在 Main 内存中，不向 Renderer HTTP 响应透传 Set-Cookie。
+- 各渠道品牌与 App ID 由 `user-data.ts`、`index.ts`、`electron-builder.config.ts` 定义；参见 [品牌](./DESIGN.md#brand-and-release-packages) 与 [分发](./DESIGN-distribution.md)。`validateEmbeddedIdentity` 在 `release-info.ts` 导出并有单测，Main 启动并未调用。
 
 ## Onboarding Startup Behavior
 
-On Desktop launch, `isOnboardingPath` / `StartupGate` inside `@wopal/ellamaka-app` governs whether `/onboarding` renders; Desktop Main remains Home-independent for `userData` while feeding resolved `host.home` into `sidecar.ts`. `setupCompleted()` determines `setupReady` inside `sidecar.ts` to gate automatic `ensureDshMounted()` during startup without delaying Server `ready`.
+共享 App 的 `isOnboardingPath`/`StartupGate` 决定是否展示 /onboarding。Desktop Main 的 userData 独立于 Home，sidecar 消费已解析的 `host.home`；sidecar 的 `setupCompleted()` 决定自动 DSH 挂载是否可进行，不延迟 Server ready。
 
 ## Verification Contract
 
-`packages/ellamaka-desktop` enforces automated unit/integration contracts under `bun test` (`shell-env`, `sidecar-supervisor`, `sidecar-env`, `sidecar-credentials`, `sidecar-core-preparation`, `dsh-proxy`, `quit-guard`, `migration-check`, `onboarding-gate`, `user-data`, `ipc`, `updater-policy`, `release-info`, `windows`, `home-preload-integration`) without requiring live network or packaged DMG installers in CI. Manual desktop UI flows (macOS keychain, real auto-updater R2 downloads, Finder cold launches) are verified separately during release acceptance.
+Desktop 单元/集成测试覆盖 shell-env、sidecar-supervisor、sidecar-env、sidecar-credentials、sidecar-core-preparation、dsh-proxy、quit-guard、migration-check、onboarding-gate、user-data、ipc、updater-policy、release-info、windows、home-preload-integration。CI 无需真实网络或 DMG；原生 GUI、Keychain、R2 更新下载及 Finder 冷启动仍需对应发布验收验证。
 
 ## Business Rules and Failure Boundaries
 
-1. `WOPAL_HOME` must resolve once at Desktop bootstrap (`resolveDesktopHostEnvironment`) and bind via `bindDesktopProductRoot` before spawning the sidecar or registering IPC handlers; `shellEnv` filters can never override `WOPAL_HOME`.
-2. Sidecar `ready` signaling must never wait on DSH initialization; DSH failures degrade DSH status (`disabled`/`degraded`) without triggering sidecar restarts.
-3. Terminal stop reasons (`"user"`, `"update"`, `"quit"`) cancel pending retry timers and guarantee a `"stopped"` end state with bounded shutdown timeout on app quit.
-4. All IPC channel additions require matching updates to `ipc-channels.ts`, `preload/index.ts`, `preload/types.ts`, and `ipc.test.ts` allowlist assertions.
-5. Cross-channel isolation (`main` / `beta` / `stable`) keeps `userData` directories, single-instance locks, and update channels mutually non-overlapping.
+- Desktop 初始化必须先确定并绑定唯一 `WOPAL_HOME`，再注册 IPC 或启动 sidecar；shellEnv 策略不能覆盖此值。
+- Sidecar ready 不等待 DSH；DSH 故障仅影响对应 DSH 能力状态，不触发 sidecar 重启。
+- 显式终止原因取消待执行重试并使状态最终到达 `stopped`，退出清理有时间界限。
+- IPC 通道变更必须同步 ipc-channels、preload 接口与白名单验证。
+- main、beta、stable 的 userData、单实例锁、更新通道互相隔离。

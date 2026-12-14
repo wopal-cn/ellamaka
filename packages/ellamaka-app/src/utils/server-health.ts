@@ -29,7 +29,7 @@ export type CorePreparationStep = {
 
 /**
  * Runtime Core Preparation facts. Read live from health on every probe and
- * never persisted into Setup state (DESIGN-onboarding.md).
+ * never persisted into Setup state (DESIGN-app.md#onboarding).
  */
 export type CorePreparationHealth = {
   state: CorePreparationState

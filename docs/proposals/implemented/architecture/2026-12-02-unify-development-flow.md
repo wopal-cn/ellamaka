@@ -15,7 +15,7 @@ Status: implemented
 ## Design Basis
 
 - [开发工作流总提案](../../../../../../docs/products/wopal-space/proposals/proposed/architecture/2026-11-20-development-governance.md) 规定跨项目目标、统一 Proposal、Flow Node 语义、四状态、授权及验收。
-- [WopalSpace Application Domain](../../../DESIGN-wopalspace.md)、[Ellamaka SDK](../../../DESIGN-ellamaka-sdk.md)、[Distribution](../../../DESIGN-distribution.md)、[Ontology Sync](../../../DESIGN-wopalspace-ontology-sync.md) 是现行 service、统一 HttpApi/OpenAPI、local/HTTP transport、发布与 Git 安全边界。明确改变现行 Evolution 排除在 service 外的决定，并修订 `DESIGN-wopalspace.md` 中“列表结果统一为 `{ items, total }`”的通用约定（新增游标分页、聚合 `failures` 与 `graphStatus` 关联状态）；Product 管理及未涉及的 Skill Lifecycle 不迁入。本体 Git 写操作与稀疏安全仍由技能指导下的原生 Git 承担，不迁入 service。
+- [WopalSpace Application Domain](../../../DESIGN-wopalspace.md)、[Ellamaka SDK](../../../DESIGN-ellamaka-sdk.md)、[Distribution](../../../DESIGN-distribution.md)、[Ontology Sync](../../../DESIGN-wopalspace.md#ontology-synchronization) 是现行 service、统一 HttpApi/OpenAPI、local/HTTP transport、发布与 Git 安全边界。明确改变现行 Evolution 排除在 service 外的决定，并修订 `DESIGN-wopalspace.md` 中“列表结果统一为 `{ items, total }`”的通用约定（新增游标分页、聚合 `failures` 与 `graphStatus` 关联状态）；Product 管理及未涉及的 Skill Lifecycle 不迁入。本体 Git 写操作与稀疏安全仍由技能指导下的原生 Git 承担，不迁入 service。
 - [CLI DESIGN](../../../../../../projects/wopal-cli/docs/DESIGN.md)、[CLI Evolution](../../../../../../projects/wopal-cli/docs/DESIGN-evolution.md)、[现行开发工作流](../../../../../../.wopal/docs/DESIGN-coding-workflow.md)、[Active Plan Graph](../../../../../../.wopal/skills/dev-flow/references/active-plan-graph.md) 提供原行为及迁移约束。旧 dev-flow 集成/清理测试只证明旧行为，不构成新 API、Graph 记账与 local/HTTP 路径的证据。
 
 ## Decision

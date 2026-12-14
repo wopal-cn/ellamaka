@@ -3,7 +3,7 @@
  * unified Runtime Manager's fast path hits and `createDshRuntimeApi` resolves
  * the six official `@deepseek-ai/*` modules from it.
  *
- * The closure mirrors what the real materialiser produces (DESIGN-dsh-base.md
+ * The closure mirrors what the real materialiser produces (DESIGN-dsh.md
  * §3.4.5): `closures/<fingerprint>/` with `package.json`, `package-lock.json`,
  * `runtime-manifest.json` and a `node_modules/@deepseek-ai` tree. Instead of
  * running arborist against the network, the `@deepseek-ai` tree is a symlink to
@@ -22,7 +22,7 @@ const CORDIS_DEEPSEEK_AI_DIR = dirname(dirname(require.resolve("@deepseek-ai/dsh
 /**
  * A minimal valid npm lockfile v3 document — the runtime-lock shape the real
  * materialiser's Arborist produces. The runtime only checks presence + shape
- * (DESIGN-dsh-base.md), so a v3 lockfile with a packages map suffices.
+ * (DESIGN-dsh.md#dependency-closure-and-runtime-ownership), so a v3 lockfile with a packages map suffices.
  */
 function runtimeLock(manifest: { dependencies: Record<string, string> }): string {
   const packages: Record<string, { version: string }> = { "": { version: "0.0.0" } }

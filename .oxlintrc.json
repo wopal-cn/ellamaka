@@ -41,7 +41,7 @@
     // Warn when spreading non-plain objects (Headers, class instances, etc.)
     "typescript/no-misused-spread": "warn",
 
-    // Stopped on purpose — see docs/DESIGN-quality-gates.md#停检规则. Stopping is an
+    // Stopped on purpose — see docs/DESIGN-testing-verification.md#static-code-checks. Stopping is an
     // explicit trade-off, not an equivalent replacement of the original protection.
     // Flags every `as` narrowing; the sampled hits are all explicit boundary assertions
     // (runtime normalization of external input) and the rule cannot tell necessary
@@ -60,7 +60,7 @@
     // property, so the hole is admitted rather than claimed to be covered.
     "typescript/unbound-method": "off"
   },
-  // Scope is ownership-based (docs/DESIGN-quality-gates.md#lint-范围与规则取舍):
+  // Scope is ownership-based (docs/DESIGN-testing-verification.md#lint-scope-and-rule-trade-offs):
   // upstream-inherited packages and generated/experimental code are not ours to fix, so
   // they never enter the check. Negated patterns re-include the directories inside the
   // upstream package that this repository actually develops.

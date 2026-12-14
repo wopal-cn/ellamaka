@@ -9,9 +9,9 @@ maintenance: Maintain only when a long-lived bridge boundary, DSH closure/profil
 ## Canonical References
 
 - [Project rules](../../AGENTS.md)
-- [DSH foundation](../../docs/DESIGN-dsh-base.md)
-- [DSH Web profile](../../docs/DESIGN-dsh-web.md)
-- [Ellamaka tools profile](../../docs/DESIGN-ellamaka-tools.md)
+- [DSH foundation](../../docs/DESIGN-dsh.md#dependency-closure-and-runtime-ownership)
+- [DSH Web profile](../../docs/DESIGN-dsh.md#web-profile)
+- [Ellamaka tools profile](../../docs/DESIGN-dsh.md#tool-container)
 
 ## Architecture and Directories
 

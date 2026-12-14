@@ -146,7 +146,7 @@ export async function serveWebChild(options: WebChildOptions, gateway?: GatewayC
       runtime,
       trustedHosts: options.trustedHosts,
       // dshmarket lives in THIS container: the install worker must re-launch
-      // the host CLI, not the official `dsh` pnpm path (DESIGN-dsh-web.md
+      // the host CLI, not the official `dsh` pnpm path (DESIGN-dsh.md
       // 「Bun 安装器流水线」). The host passes its own resolved launcher.
       ellamakaCommand: options.ellamakaCommand,
       disablePtcRuntime: options.disablePtcRuntime,

@@ -16,8 +16,8 @@ Status: proposed
 ## Design Basis
 
 - [Ellamaka DESIGN](../../../DESIGN.md) 与 [SDK Authentication](../../../DESIGN-ellamaka-sdk.md#authentication)：沿用单 Host 认证和受信管理者语义，trusted-local transport 不另建身份体系。本提案改变浏览器 Host 登录凭据与非回环访问默认策略，不扩展 Space/Ontology IAM。
-- [Onboarding](../../../DESIGN-onboarding.md#authentication)、[WopalSpace Application Domain](../../../DESIGN-wopalspace.md)：Onboarding、Workbench、Runtime 与 WopalSpace API 共用 Server 认证，不另建认证入口。
-- [DSH Web](../../../DESIGN-dsh-web.md) 与 [Workbench](../../../DESIGN-workbench.md)：保留 DSH 官方 browser-auth 独立凭据域及已认证的 `GET /workbench/dsh-url` 分发边界；统一 Host 登录和网络信任，不共享签名密钥。
+- [Onboarding](../../../DESIGN-app.md#authentication)、[WopalSpace Application Domain](../../../DESIGN-wopalspace.md)：Onboarding、Workbench、Runtime 与 WopalSpace API 共用 Server 认证，不另建认证入口。
+- [DSH Web](../../../DESIGN-dsh.md#web-profile) 与 [Workbench](../../../DESIGN-app.md#shell-architecture-and-routing)：保留 DSH 官方 browser-auth 独立凭据域及已认证的 `GET /workbench/dsh-url` 分发边界；统一 Host 登录和网络信任，不共享签名密钥。
 - [Desktop Security Boundaries](../../../DESIGN-desktop.md#security-boundaries)：保留 Main 持有启动凭据、sidecar 回环监听与 Renderer 隔离。
 
 ## Proposal

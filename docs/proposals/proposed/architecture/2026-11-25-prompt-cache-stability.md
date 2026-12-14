@@ -20,7 +20,7 @@ Status: proposed
 ## Design Basis
 
 - [Ellamaka DESIGN](../../../DESIGN.md)：原生 Runtime 拥有 Session、Agent、Tool 与权限，会话和工具执行不移交给其他引擎。
-- [Instruction Loading](../../../DESIGN-instruction-loading.md)：保留指令来源、目录级加载、规则更新与压缩后的恢复语义；改变指令进入模型请求的位置不等于改变生效权限或指令来源。
+- [Instruction Loading](../../../DESIGN-runtime.md#instruction-loading)：保留指令来源、目录级加载、规则更新与压缩后的恢复语义；改变指令进入模型请求的位置不等于改变生效权限或指令来源。
 - [MCP Runtime Modernization](./2026-11-25-mcp-runtime-modernization.md) 是按需工具激活、MCP instructions 与资源发现的关联提案；本提案负责模型请求的稳定前缀及历史投影。
 - [Wopal Gateway 双引擎接入提案](../../implemented/architecture/2026-11-27-gateway-responses-client.md) 已明确新的 Gateway 调用路径直接使用官方 Responses SDK，且旧实验性 `@wopal/llm` 执行机制将退出。本提案负责 Agent 引擎的稳定前缀与缓存可观测性；Gateway 负责厂商专用缓存协议转换。新 Gateway 路径不依赖旧 LLM 包或 AI SDK，不在客户端规划厂商专用缓存断点。
 
@@ -43,7 +43,7 @@ Status: proposed
 
 1. **静态基础设施层（Tier 0，长周期不变）**：provider 核心指令、agent 基础角色指令、全局规则摘要。该层在同一个 session 生命周期内禁止插入时间戳、随机 ID 或动态列表。
 2. **会话级环境锚点层（Tier 1，Session 启动快照）**：将 [system.ts](../../../../packages/opencode/src/session/system.ts) 中的 `Today's date`、工作区根目录、Git 分支基础信息固定为“会话创建/首轮请求时的快照”，持久化在 session 元数据中；不再在每轮请求调用 `new Date().toDateString()`。若需向模型报告当前日期变化或环境状态变更，改为走下述运行期上下文增量注入。
-3. **动态运行期上下文（Append-only `<system-reminder>`）**：参考 `RuntimeContextProjection` 与 `deepEqualJson` 去重机制，目录级 `AGENTS.md` / `CLAUDE.md`（参见 [DESIGN-instruction-loading.md](../../../DESIGN-instruction-loading.md)）、Skill 目录更新、日期跨天切换、MCP 服务器说明书与状态变化（由 [2026-11-25-mcp-runtime-modernization.md](./2026-11-25-mcp-runtime-modernization.md) 产生），统一收敛为结构化的 runtime context sections。每轮仅当某个 section 的规范化快照较上一次已注入历史发生变化时，才向当前最新一条 user message 末尾追加增量 `<system-reminder>`，已经注入过的历史消息永远保持原样。
+3. **动态运行期上下文（Append-only `<system-reminder>`）**：参考 `RuntimeContextProjection` 与 `deepEqualJson` 去重机制，目录级 `AGENTS.md` / `CLAUDE.md`（参见 [DESIGN-runtime.md](../../../DESIGN-runtime.md#instruction-loading)）、Skill 目录更新、日期跨天切换、MCP 服务器说明书与状态变化（由 [2026-11-25-mcp-runtime-modernization.md](./2026-11-25-mcp-runtime-modernization.md) 产生），统一收敛为结构化的 runtime context sections。每轮仅当某个 section 的规范化快照较上一次已注入历史发生变化时，才向当前最新一条 user message 末尾追加增量 `<system-reminder>`，已经注入过的历史消息永远保持原样。
 
 ### 2. Tool Definitions 前缀稳定性与 `addition-only` 更新
 

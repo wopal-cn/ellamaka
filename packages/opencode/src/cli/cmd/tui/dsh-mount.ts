@@ -38,7 +38,7 @@ export interface DshMountHandle {
  * `globalThis.__ellamakaDshContainer` for the dsh-adapter plugin. Tools then
  * execute with a lightweight per-call context — no live dsh sessions.
  *
- * Assembly (DESIGN-dsh-base.md): the unified Runtime Manager gates on
+ * Assembly (DESIGN-dsh.md#dependency-closure-and-runtime-ownership): the unified Runtime Manager gates on
  * `ELLAMAKA_DSH_TOOLS` (`=0` → tools disabled with zero DSH file access) and is
  * called unconditionally; `ready` mounts the tool container with the closure
  * runtime injected; `disabled`/`degraded` return `undefined` and the TUI runs

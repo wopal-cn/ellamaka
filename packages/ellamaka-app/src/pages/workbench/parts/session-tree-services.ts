@@ -71,7 +71,7 @@ export interface OpenSessionActions {
 
 // The App BFF contract is fixed to createSession/sessionTree/locations/dshEntry,
 // so this grouping is derived from the canonical session tree instead of a
-// second private operation (DESIGN-workbench.md API ownership).
+// second private operation (DESIGN-app.md API ownership).
 
 export type SessionGroupsSDK = SessionTreeSDK
 

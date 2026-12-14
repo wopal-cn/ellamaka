@@ -17,8 +17,8 @@ Ellamaka 的产品设置已有统一的 JSONC 文件和受保护写入服务，�
 
 - [产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md)：提前落实统一 Config Plane 的基础能力；保留全局、空间公共、空间本地层的权属、合并及密钥边界。改变原先将配置核心、变更观察和生效合同整体延后的决定；合并原配置中心的完整读写、来源解释、继承恢复与 DSH 原生配置管理议题，未冻结的扩展合同仍须在本文完成设计。
 - [Config Consumption](../../../DESIGN-config-engine.md) 与 [WopalSpace Application](../../../DESIGN-wopalspace.md)：沿用产品设置唯一写入服务、Runtime 内存生效读面、实例作用域与公开 SDK。改变单布尔键写面及 Gateway 请求时读取连接配置的行为。
-- [DSH Base](../../../DESIGN-dsh-base.md)、[DSH Web](../../../DESIGN-dsh-web.md)、[Tools Profile](../../../DESIGN-ellamaka-tools.md)：保留独立 profile、唯一 Home 代际保护、原生 HMR 与运行时重载单元；改变沙箱全局额外根的宿主输入，不程序化改写用户 YAML，不替换原生 HMR。
-- [Workbench](../../../DESIGN-workbench.md)、[SDK](../../../DESIGN-ellamaka-sdk.md)、[Desktop](../../../DESIGN-desktop.md)：保持 UI 只经服务接口访问设置、公开契约由正式工具生成、启动前环境读取不依赖已运行 Server。
+- [DSH Base](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)、[DSH Web](../../../DESIGN-dsh.md#web-profile)、[Tools Profile](../../../DESIGN-dsh.md#tool-container)：保留独立 profile、唯一 Home 代际保护、原生 HMR 与运行时重载单元；改变沙箱全局额外根的宿主输入，不程序化改写用户 YAML，不替换原生 HMR。
+- [Workbench](../../../DESIGN-app.md#shell-architecture-and-routing)、[SDK](../../../DESIGN-ellamaka-sdk.md)、[Desktop](../../../DESIGN-desktop.md)：保持 UI 只经服务接口访问设置、公开契约由正式工具生成、启动前环境读取不依赖已运行 Server。
 - [CLI 配置命令草案](../../../../../../projects/wopal-cli/docs/DESIGN-config-cli.md)：保留 CLI 作为 SDK 消费方、全局与空间本地写入及 schema 同源方向；其中未定稿的命令、keyPath、来源和生效规则须重新核对，不把草案直接作为实施授权。
 - [Gateway 双引擎接入](../../implemented/architecture/2026-11-27-gateway-responses-client.md)：全局独占 URL、Auth 凭据所有权和 DSH 不另存连接的约束继续有效。
 - [Gateway 目录标准化适配](../../implemented/architecture/2026-12-09-gateway-catalog-adaptation.md)：保留共享客户端、连接验证、地址绑定凭据、模型目录与业务事件契约；本次改变配置供给时机而非模型协议。

@@ -203,7 +203,7 @@ describe("dsh 401 self-heal probe (auth-fix-2)", () => {
   // B-01 regression: the initial iframe src is retargeted onto the serving
   // page origin, but the heal used to hand the RAW backend entry to
   // selfHealDshIframe — the frame jumped to the backend origin, a cross-site
-  // iframe cannot carry the SameSite=Strict cookie (DESIGN-dsh-base.md dev
+  // iframe cannot carry the SameSite=Strict cookie (DESIGN-dsh.md dev
   // topology), and the frame stayed 401 with the episode gate closed. The
   // heal target must ride the same dshIframeSrc retarget as the initial src.
   test("healTargetUrl keeps the heal on the vite proxy origin (B-01)", () => {

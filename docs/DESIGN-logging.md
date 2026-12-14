@@ -1,7 +1,7 @@
 # Ellamaka — Logging Architecture
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-14
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -40,7 +40,7 @@ CLI 入口按当前启动工作目录调用 `detectWopalSpace` 查找 `.wopal/.g
 ## Output Channels, Trace, and Bounds
 
 - **终端进度 vs 持久化文件**：`CorePreparationEvent` 进度流输出到 stderr 或专用 UI（不污染机器/模型 stdout，TTY 支持覆盖行，非 TTY 输出逐行阶段且长任务每 5s 发心跳），不受文件日志级别限制；文件日志采用惰性创建（无实际写入不新建文件），常规文件 `<role>-<YYYY-MM-DDTHHmmss>.log` 按目录保留最新 10 个时间戳文件并保护活跃写入文件，dev 通道固定写 `ellamaka-dev-<role>.log` 且不参与修剪。
-- **`TRACE` 封闭类别与字段白名单**：`bus`、`permission`、`session`、`llm`、`plugin`、`io` 组成封闭集合；仅传 `--log-level TRACE` 而无 `--trace` 拒绝启动，未知类别直接报错；`--trace` 可指定白名单或 `all`/`*`（同时存在显式 `--log-level` 时以显式级别为准）。各高频类目仅允许写入安全标识字段：`bus` 仅记事件类型（`bus/index.ts`），`permission` 仅记 `action`/`permission`/`escalated`/`count`/`reply`（禁写 pattern、命令、路径、session id 或 pending 内容，`permission/index.ts`），`session` 仅记 `step`（`session/prompt.ts`），`llm` 仅记模型选择标识（`session/llm.ts`）。DSH 四级日志界限把宿主 `TRACE` 映射为 `DEBUG`。
+- **`TRACE` 封闭类别与字段白名单**：`bus`、`permission`、`session`、`llm`、`plugin`、`io` 组成封闭集合；仅传 `--log-level TRACE` 而无 `--trace` 拒绝启动，未知类别直接报错并列出合法名称；单独运行无值的 `--trace` 列出可用类别。`--trace` 可指定白名单或 `all`/`*`（同时存在显式 `--log-level` 时以显式级别为准）。各高频类目仅允许写入安全标识字段：`bus` 仅记事件类型（`bus/index.ts`），`permission` 仅记 `action`/`permission`/`escalated`/`count`/`reply`（禁写 pattern、命令、路径、session id 或 pending 内容，`permission/index.ts`），`session` 仅记 `step`（`session/prompt.ts`），`llm` 仅记模型选择标识（`session/llm.ts`）。DSH 四级日志界限把宿主 `TRACE` 映射为 `DEBUG`。
 - **Desktop Bootstrap 脱敏记录**：POSIX 登录 shell 候选探测失败（`account-shell`/`zsh`/`bash`/`sh`）逐次记脱敏 `WARN`（固定事件名、平台族、逻辑 shell 名、尝试序号、原因类别与耗时），全部失败回落继承环境时补一条 `degraded=true` 汇总 `WARN`；禁止记录环境变量明细、`PATH`、Home/shell 绝对路径或命令输出。
 - **DSH 与 `wopal-plugin` 日志**：DSH 运行时遵循「首次物化/安装响亮（INFO）、缓存命中安静（DEBUG）」原则（`materializer.ts`、`manager.ts`），物化/依赖安装/降级与失败记 INFO/ERROR、阶段明细记 DEBUG；预期工具策略拒绝（如 read-before-edit、沙箱拒绝）压低为 `DEBUG`，仅非预期工具错误记 `WARN`，不可用能力记 `ERROR`，分别落盘于全局 `dsh-runtime.log` 与 `dsh-plugins-<profile>.log`（两 profile 均禁时零创建）；`wopal-plugin` 按 `WOPAL_PLUGIN_LOG_LEVEL > pluginConfig["wopal-plugin"].logLevel > ELLAMAKA_LOG_LEVEL > INFO` 解析，默认写同域 `wopal-plugin.log`。
 

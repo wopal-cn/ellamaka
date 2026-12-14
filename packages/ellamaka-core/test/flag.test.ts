@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Flag } from "@wopal/ellamaka-core/flag/flag"
 import { scopedEnv } from "./fixture/process-env"
 
-// ELLAMAKA_DSH_TOOLS is a kill switch, default ON (DESIGN-dsh-base.md, constraint
+// ELLAMAKA_DSH_TOOLS is a kill switch, default ON (DESIGN-dsh.md, constraint
 // #11). `ELLAMAKA_DSH_TOOLS=0` disables dsh; unset or any non-"0" value enables it.
 describe("ELLAMAKA_DSH_TOOLS kill switch", () => {
   test("enabled when ELLAMAKA_DSH_TOOLS is unset (default on)", () => {

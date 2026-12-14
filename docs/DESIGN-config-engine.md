@@ -1,7 +1,7 @@
 # DESIGN — Config Consumption
 
 > **Status**: Active
-> **Updated**: 2026-12-10
+> **Updated**: 2026-12-14
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -11,13 +11,13 @@
 
 Ellamaka 按固定顺序将产品内置默认层、用户全局配置以及 WopalSpace 空间配置合并为实例配置，通过 `pluginConfig` 整表交付给 Server 与 TUI 插件，并经 `config-v2` HTTP 接口暴露只读视图与唯一受控的 `wopal.dsh.web.enabled` 全局写面。
 
-最为关键的约束是写入边界与环境读取隔离：`config-v2` 仅允许修改 `wopal.dsh.web.enabled` 并始终返回 `restart-required`；`wopal.gateway` 由应用专用管理接口持久化；Desktop 在启动 sidecar 前直读同一全局配置中的 `wopal.execution.shellEnv`。详情按层归属 [WopalSpace Application Domain](./DESIGN-wopalspace.md) 与 [DSH Base](./DESIGN-dsh-base.md)（源码加载机理另见内部资料 [ellamaka-config-mechanism](./references/ellamaka-config-mechanism.md)）。
+最为关键的约束是写入边界与环境读取隔离：`config-v2` 仅允许修改 `wopal.dsh.web.enabled` 并始终返回 `restart-required`；`wopal.gateway` 由应用专用管理接口持久化；Desktop 在启动 sidecar 前直读同一全局配置中的 `wopal.execution.shellEnv`。详情按层归属 [WopalSpace Application Domain](./DESIGN-wopalspace.md) 与 [DSH Base](./DESIGN-dsh.md#dependency-closure-and-runtime-ownership)（源码加载机理另见内部资料 [ellamaka-config-mechanism](./references/ellamaka-config-mechanism.md)）。
 
 ## Interfaces and Contracts
 
 - **读取面 `GET /config-v2`**：挂载 Instance Context、Workspace Routing 与认证中间件；从引擎内存加载状态直接回答 `effective.ellamaka`（已执行 `$VAR` 替换，与 `/config` 同源）与 `effective.wopal`（包含全局 `dsh.web.enabled` 与当前实例合并后的 `pluginConfig` 原始配置镜像，`$VAR` 保留到消费插件内解析）。
 - **窄写入面 `PATCH /config-v2`**：仅接受 `target: "global"`、`updates: [{ key: "wopal.dsh.web.enabled", value: boolean }]` 单条布尔更新；通过 `@wopal/wopalspace` 的受控 JSONC writer 原位修改，保留注释与未知字段并返回 `{ changed, apply: "restart-required" }`。
-- **Gateway 管理面**：Workbench 应用管理接口通过 `@wopal/wopalspace` 更新全局 `wopal.gateway` 配置节点并联动 Auth 服务持久化凭据（先校验地址与拉取 `/v1/models`，失败自动尝试恢复旧凭据）。
+- **Gateway 管理面**：Workbench 应用管理接口通过 `@wopal/wopalspace` 更新全局 `wopal.gateway` 配置节点并联动 Auth 服务持久化凭据（先校验地址与拉取 `/v1/models`，设置写入失败时尝试恢复旧凭据，恢复成功返回 `could_not_save`，恢复也失败返回 `incomplete_save`；凭据写入失败直接返回 `could_not_save`。读取方拒绝使用与规范地址绑定不一致的凭据）。
 
 ## Layered Configuration Assembly
 
@@ -25,7 +25,7 @@ Workbench 管理的 General 实例与 WopalSpace 实例统一从产品内置默�
 
 | Layer | Source | Mutability & Scope |
 | --- | --- | --- |
-| 产品默认层 | Ellamaka built-in | 只读内存基线，提供 `dsh-adapter.sandbox` 等默认结构 |
+| 产品默认层 | Ellamaka built-in | 只读内存基线，提供 `dsh-adapter.sandbox.enabled: true` 与 `mode: "workspace-write"` 等内存默认值 |
 | 用户全局层 | `$WOPAL_HOME/config/settings.jsonc` | General 与全部 Space 共享；`config-v2` 与 `wopal.gateway` 的唯一落盘目标 |
 | 空间公共层 | `<space>/.wopal/config/settings.jsonc` | 仅 WopalSpace 加载；本体分发产物，引擎只读并拒写 |
 | 空间本地层 | `<space>/.wopal/config/settings.local.jsonc` | 仅 WopalSpace 加载；私有本机覆盖 |
@@ -42,7 +42,7 @@ Workbench 管理的 General 实例与 WopalSpace 实例统一从产品内置默�
 
 - **Desktop 启动前读取**：Desktop Main 按“显式继承环境变量 → shell 恢复值 → 默认 `~/.wopal`”确定唯一 `home`，直读 `<home>/config/settings.jsonc` 的 `wopal.execution.shellEnv`（支持 `inherit`/`allowlist`/`denylist`）并固定写回 `WOPAL_HOME` 供后续目录探测与 sidecar 启动/重启复用（详细边界见 [Desktop Host Environment](./DESIGN-desktop.md#desktop-host-environment)），不等待 Server 且不读取 `wopal.execution.execWritableRoots`。
 - **Workbench 沙箱判据**：仅当 `/global/health` 报告 `dsh.tools === "ready"` 且 `effective.wopal.pluginConfig["dsh-adapter"]?.sandbox?.enabled === true` 时提供 DSH 沙箱模式，默认取 `sandbox.mode`。
-- **全局 Gateway 连接**：读取全局 `$WOPAL_HOME/config/settings.jsonc` 的 `wopal.gateway`（`baseURL` 仅限 HTTPS 或回环 HTTP，且仅从磁盘 Auth 凭证解析绑定匹配地址的密钥，忽略 `OPENCODE_AUTH_CONTENT` 及空间级覆盖）；生效后进程内按需刷新，无需重启 Server。
+- **全局 Gateway 连接**：读取全局 `$WOPAL_HOME/config/settings.jsonc` 的 `wopal.gateway`（`baseURL` 仅限 HTTPS 或回环 HTTP，且仅从磁盘 Auth 凭证解析绑定匹配地址的密钥，忽略 `OPENCODE_AUTH_CONTENT` 及空间级覆盖）；保存时先校验并读取候选模型目录，然后在连接锁内协调 Auth 凭据与 JSONC 设置写入；清除连接同时移除设置和凭据。保存后进程内按需刷新，无需重启 Server。
 
 ## Data and State Model
 

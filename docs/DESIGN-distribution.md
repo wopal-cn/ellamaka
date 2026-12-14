@@ -1,66 +1,68 @@
 # Ellamaka — Distribution
 
 > **Status**: Active
-> **Updated**: 2026-12-13
+> **Updated**: 2026-12-14
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
-> **Scope**: Independent product release topology for `ellamaka-cli` and `ellamaka-desktop`, SemVer & channel contracts, manifest v2 / ReleaseIdentity, R2 immutability, retention & withdrawal, DSH closure gating, and `@wopal/ellamaka-sdk` npm release separation
+> **Scope**: CLI 与 Desktop 独立发布体系、版本与渠道、manifest v2/ReleaseIdentity、R2 不可变发布、保留与撤回、DSH 闭包门禁、独立 npm 包发布。
 
 ## Overview and Scope
 
-Ellamaka distributes **Ellamaka CLI** (`ellamaka-cli`) and **Ellamaka Desktop** (`ellamaka-desktop`) as independent products with separate SemVer sequences, namespaced Git tags, CI workflows, Cloudflare R2 `latest` aliases, and rollback boundaries. Wopal CLI Product owns multi-component host inventory, installation, and repair, while `ellamaka upgrade` and Desktop's `electron-updater` handle per-product updates. Cross-product conventions (`WOPAL_HOME`, R2 root URLs, installer architecture) live in [../../../docs/products/wopal-space/DESIGN-distribution.md](../../../docs/products/wopal-space/DESIGN-distribution.md) and `.wopal/docs/DESIGN-distribution.md`.
+Ellamaka CLI（`ellamaka-cli`）和 Ellamaka Desktop（`ellamaka-desktop`）独立发布，分别拥有 SemVer 版本线、命名空间 Git tag、CI 工作流、Cloudflare R2 latest 别名及回退边界。Wopal CLI Product 负责多组件清单、安装与修复；`ellamaka upgrade` 和 Desktop 的 electron-updater 分别负责自身更新。跨产品 WOPAL_HOME、R2 根地址和安装架构遵循 [产品分发设计](../../../docs/products/wopal-space/DESIGN-distribution.md) 与本体分发契约。
 
-- **CLI vs Desktop vs Sidecar**: CLI binaries ship Bun-compiled archives (`ellamaka` / `ellamaka.exe`); Desktop packages Electron plus an embedded Node runtime sidecar (`dist/node/`) without exposing a third public version sequence.
-- **Canonical Artifact Host**: Cloudflare R2 (`https://download.coursedao.com/ellamaka/`) stores binaries and manifests exclusively; GitHub/Gitee Releases hold markdown download/checksum index pages only (`buildReleaseNotes`).
+CLI 分发 Bun 编译的 ellamaka/ellamaka.exe；Desktop 分发 Electron 与内嵌 Node sidecar（`dist/node/`），不产生第三条公开版本线。Cloudflare R2（`https://download.coursedao.com/ellamaka/`）是二进制与 manifest 的唯一正式宿主；GitHub/Gitee Release 仅展示下载与校验索引（`buildReleaseNotes`）。
 
 ## Release Backbone and Version Identity
 
 ### Platform Matrix & Naming
 
-`packages/ellamaka-release/src/cli/build.ts` builds 8 CLI targets (`darwin-{arm64,x64,x64-baseline}.tar.gz`, `linux-{arm64,x64,x64-baseline}.tar.gz`, `windows-{x64,x64-baseline}.zip`) with brand injection (`@wopal/ellamaka-brand`). `build.ts` accepts `--web-ui` values `["ellamaka-app", "none"]`.
+`packages/ellamaka-release/src/cli/build.ts` 使用品牌常量构建 8 个 CLI 目标：darwin-{arm64,x64,x64-baseline}.tar.gz、linux-{arm64,x64,x64-baseline}.tar.gz、windows-{x64,x64-baseline}.zip。`--web-ui` 接受 ellamaka-app 或 none。
 
 ### Build Interface
 
-`build-env` (`packages/ellamaka-release/src/build-env.ts`) reads strictly three build environment variables:
-- `ELLAMAKA_VERSION`: must match namespaced release tag version in release builds.
-- `ELLAMAKA_RELEASE`: guards official workflow mode and blocks local tag/Release side effects.
-- `ELLAMAKA_CHANNEL`: restricted to `{stable, beta, main, local}`.
+`packages/ellamaka-release/src/build-env.ts` 读取三项构建环境变量：
 
-`BINARY_NAME` (`"ellamaka"`) is a compile-time constant exported by `@wopal/ellamaka-brand` (not an env var), while `ELLAMAKA_BUILD_ID` is consumed only by Desktop packaging (`packages/ellamaka-desktop/scripts/prebuild.ts`, `electron-builder.config.ts`).
+- `ELLAMAKA_VERSION`：发布构建时须匹配命名空间 tag 版本。
+- `ELLAMAKA_RELEASE`：标识正式工作流模式，限制本地 tag/Release 副作用。
+- `ELLAMAKA_CHANNEL`：仅 stable、beta、main、local。
+
+`BINARY_NAME: "ellamaka"` 为品牌包导出的编译期常量，不是环境变量；`ELLAMAKA_BUILD_ID` 仅用于 Desktop 打包（prebuild.ts、electron-builder.config.ts）。
 
 ### DSH Runtime & Node Preparation
 
-CLI archives omit Node assets; `CorePreparation.prepare()` provisions managed Node `24.21.0` on demand into `$WOPAL_HOME/dsh/runtime/node/<version>/<platform>-<arch>/bin/node` (downloads cached under `$WOPAL_HOME/dsh/cache/node/`) whenever `profiles.includes("web") && !usesElectronNode` (`packages/ellamaka-cordis/src/runtime/preparation.ts`), leaving `ellamaka run` untouched. Desktop runs DSH Web inside Electron's built-in Node 24 runtime without downloading external Node archives. `ellamaka uninstall` removes `Global.Path.{data,cache,config,state}`, the binary, and PATH entries without touching `$WOPAL_HOME/dsh` (unused `dsh/runtime/node` and `dsh/closures` directories are retained on disk and are not automatically cleaned up).
+CLI 压缩包不含 Node 资源；当 `profiles.includes("web") && !usesElectronNode` 时，CorePreparation 按需准备 Node 24.21.0，安装至 `$WOPAL_HOME/dsh/runtime/node/<version>/<platform>-<arch>/bin/node`，下载缓存位于 `$WOPAL_HOME/dsh/cache/node/`（`packages/ellamaka-cordis/src/runtime/preparation.ts`）。ellamaka run 不准备 DSH。Desktop 使用 Electron 内嵌 Node 24，不下载外部 Node 归档。
+
+`ellamaka uninstall` 清理 Global.Path.{data,cache,config,state}、二进制与 PATH 条目，但保留 `$WOPAL_HOME/dsh`；未使用的 dsh/runtime/node 与 dsh/closures 不自动清理。
 
 ### SemVer Subset, OpenCode Policy, & Release Context
 
-Releases follow standard SemVer 2.0 without `+build` metadata: CLI (`X.Y.Z` / `X.Y.Z-rc.N` both in `stable` feed), Desktop (`X.Y.Z` `stable`, `X.Y.Z-beta.N` `beta`). Selective fixes from `labs/ref-repos/opencode/` are reviewed manually and reflected in the Ellamaka commit. Each workflow checks out its exact tag and emits a single `release-context.json` consumed uniformly across build, manifest, notes, and upload steps.
+版本使用标准 SemVer 2.0，禁止 +build 元数据。CLI 接受 X.Y.Z 与 X.Y.Z-rc.N（同属 stable feed）；Desktop 的 X.Y.Z 为 stable，X.Y.Z-beta.N 为 beta。上游 OpenCode 修复经人工审查选择性引入。各工作流 checkout 精确 tag，生成一份 release-context.json，供 build、manifest、notes 与上传步骤共同使用。
 
 ## Release Workflow
 
 ### Tags and Channels
 
-All tags are namespaced (`ellamaka-cli-vX.Y.Z[-rc.N]`, `ellamaka-desktop-vX.Y.Z[-beta.N]`); unscoped `vX.Y.Z` tags are forbidden. Every release workflow enforces `github.repository == 'wopal-cn/ellamaka'` and runs an anchor-match gate comparing the tag version against the target package's `package.json`.
+tag 使用 ellamaka-cli-vX.Y.Z[-rc.N] 或 ellamaka-desktop-vX.Y.Z[-beta.N]，禁止无产品前缀的 vX.Y.Z。工作流校验 `github.repository == 'wopal-cn/ellamaka'`，并检查 tag 版本与目标 package.json 锚点一致。
 
 ### Build Channels
 
-`packages/ellamaka-release/src/identity.ts` owns the closed 4-channel vocabulary (`stable`, `beta` for releases; `main`, `local` for dev/source builds) and `FEED_TO_CHANNEL` mapping (`prod` -> `stable`):
+`packages/ellamaka-release/src/identity.ts` 定义 stable、beta（正式发布）与 main、local（开发/源码构建）及 FEED_TO_CHANNEL（prod -> stable）。
 
 | Channel | CLI Upgrade & DB | Desktop Updater & App ID |
 | --- | --- | --- |
-| `stable` | Update checks enabled (`ellamaka.db`) | Updater enabled (`ellamaka-desktop/latest/`, `ai.ellamaka.desktop`) |
-| `beta` | Not used by CLI | Enabled (`allowPrerelease`, `ellamaka-desktop/beta/latest/`, `ai.ellamaka.desktop.beta`) |
-| `main` | Disabled (`ellamaka-main.db`) | Disabled (`ai.ellamaka.desktop.main`) |
-| `local` | Disabled (`ellamaka-local.db`) | Disabled (`ai.ellamaka.desktop.local` dev dynamic) |
+| stable | 启用更新检查，ellamaka.db | 启用，ellamaka-desktop/latest/，ai.ellamaka.desktop |
+| beta | CLI 不使用 | 启用 allowPrerelease，ellamaka-desktop/beta/latest/，ai.ellamaka.desktop.beta |
+| main | 禁止更新，ellamaka-main.db | 禁止更新，ai.ellamaka.desktop.main |
+| local | 禁止更新，ellamaka-local.db | 禁止更新，ai.ellamaka.desktop.local（开发动态身份） |
 
-Note: CLI `packages/opencode/src/cli/upgrade.ts` must short-circuit `!isUpdateChannel(InstallationChannel)` before network calls; release bumping runs one-step via `scripts/release-cli.sh` / `scripts/release-desktop.sh` using remote successful tags via `version-line.ts`, refusing non-prerelease releases on non-`main` branches, rejecting lower/withdrawn versions, and sharing one repository concurrency group (`cancel-in-progress: false`) across CLI and Desktop workflows so shared `closureVersion` progression stays serialized.
+CLI upgrade 在网络调用前判断 `!isUpdateChannel(InstallationChannel)` 并提前返回。scripts/release-cli.sh 与 release-desktop.sh 通过 version-line.ts 根据远端成功 tag 确定版本，非 main 分支仅接受预发布，拒绝低于已发布版本或已撤回版本。CLI/Desktop 工作流共用仓库级并发组（`cancel-in-progress: false`），串行保护共同 closureVersion。
 
 ## Interfaces and Contracts
 
 ### Canonical Manifest & Runtime Identity Surfaces
 
-Schema v2 (`packages/ellamaka-release/src/manifest.ts`, `identity.ts`) outputs identical envelope fields for CLI and Desktop manifests (`checksumsUrl` + per-artifact `variant`, `ext`, `product`), currently retaining structured `upstream` metadata verified from repo lock state (`sources.opencode`):
+Schema v2（`packages/ellamaka-release/src/manifest.ts`、identity.ts）为 CLI/Desktop 提供统一封装：checksumsUrl 与每个制品的 variant、ext、product 等字段；当前还包含由仓库锁状态验证的结构化 upstream 元数据（sources.opencode）。
 
 ```json
 {
@@ -80,31 +82,37 @@ Schema v2 (`packages/ellamaka-release/src/manifest.ts`, `identity.ts`) outputs i
 }
 ```
 
-- `version` must equal `releaseIdentity.version`. Official artifacts carry `kind: "release"` (`build.sourceTag`, `build.workflowRunId` required); local dev builds carry `kind: "development"` (must omit release-only fields and never publish to R2/latest).
-- Runtime identity surfaces: CLI exposes read-only `ellamaka debug release-info --json --api-version 1`; Desktop embeds `release-identity.json` (`release-info.ts` exports `validateEmbeddedIdentity`, currently exercised in unit tests and not wired into Main startup); `$WOPAL_HOME/ellamaka/state/ellamaka-install.json` acts solely as non-authoritative provenance cache.
+- version 必须等于 releaseIdentity.version。正式产物的 kind 为 release，须含 build.sourceTag 与 build.workflowRunId；开发产物的 kind 为 development，不含发布专用字段，不得发布到 R2/latest。
+- CLI 提供只读 `ellamaka debug release-info --json --api-version 1`；Desktop 内嵌 release-identity.json。release-info.ts 的 validateEmbeddedIdentity 有单测，但 Main 启动不调用它。`$WOPAL_HOME/ellamaka/state/ellamaka-install.json` 仅是非权威安装来源缓存。
 
 ## Immutability, Retention, and Withdrawal
 
 ### Immutable Publication
 
-Published versioned paths commit via **manifest-last**: upload staged artifacts -> verify checksums -> copy non-overwriting to versioned prefix -> write `manifest.json` last and read back. Failed attempts without committed `manifest.json` can clean staging artifacts and re-run (`workflow_dispatch` on existing tag commit or tag re-point before any manifest commit); committed versions are strictly immutable.
+版本化路径采用 manifest-last 提交：先上传 staging 产物，校验 checksum，再以不覆盖方式复制到版本前缀，最后写 manifest.json 并读回。未提交 manifest.json 的失败尝试可清理 staging 后重试（在已有 tag 提交上 workflow_dispatch，或在任何 manifest 提交前调整 tag）；提交后的版本不可修改。
 
 ### Cleanup Contract
 
-Cleanup builds a reference graph from live aliases (`latest` + updater feeds) before evaluating retention by pure SemVer descending:
-- Both `publish-ellamaka-cli.yml` (`--keep-stable 2 --keep-rc 2`) and `publish-ellamaka-desktop.yml` (`--keep-stable 2 --keep-beta 2`) pass `--keep-stable 2` in automated post-release cleanup, while manual invocation of `cleanup/parse.ts` without flags defaults `--keep-stable` to `3`.
-- Live alias targets, archived non-SemVer versions, and unrecognized/corrupt paths are fail-closed protected roots and abort cleanup rather than guessing deletions.
+清理先根据 live alias（latest 与 updater feeds）建立引用图，再按纯 SemVer 降序执行保留策略。
+
+- publish-ellamaka-cli.yml 使用 --keep-stable 2 --keep-rc 2；publish-ellamaka-desktop.yml 使用 --keep-stable 2 --keep-beta 2。手动 cleanup/parse.ts 未指定时 --keep-stable 默认为 3。
+- 活跃别名目标、归档非 SemVer 版本、无法识别或损坏路径受保护；出现无法核实的对象时中止清理，不猜测删除目标。
 
 ### Failed Attempt and Whole-Version Withdrawal
 
-Removing a committed defective release (`scripts/withdraw-release.sh` -> `.github/workflows/cleanup-releases.yml` `withdraw` mode) requires: (1) committing the target version to `release/withdrawn-versions.json` (source of truth preventing reuse in `version-line.ts`), (2) specifying a same-channel healthy `--fallback` version, (3) restoring mutable `latest`/updater aliases + purging Cloudflare CDN, then (4) deleting the versioned R2 prefix, Release index pages, and product tag.
+撤回已提交的缺陷版本使用 scripts/withdraw-release.sh 与 cleanup-releases.yml 的 withdraw 模式：
+
+1. 将目标版本记录到 release/withdrawn-versions.json（version-line.ts 据此禁止复用）。
+2. 提供同渠道健康的 --fallback 版本。
+3. 恢复可变 latest/updater 别名并清除 Cloudflare CDN 缓存。
+4. 删除目标版本的 R2 前缀、Release 索引及产品 tag。
 
 ## Desktop Distribution, Install Contract, & Update Authorization
 
-- **Desktop Packaging (`electron-builder.config.ts`)**: Generates macOS `.dmg`+`.zip`, Windows `.exe`, Linux `.AppImage`+`.deb`, plus channel feeds (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`), ad-hoc signed in current baseline (full notarization/EV signing deferred).
-- **Install & Isolation**: CLI installs to `$WOPAL_HOME/bin/ellamaka` (`.exe`); Desktop stable (`ai.ellamaka.desktop`, `ellamaka://`) and beta (`ai.ellamaka.desktop.beta`) install side-by-side sharing only `WOPAL_HOME` — on macOS both channels install to `/Applications/<AppName>.app` (installers remove any historical `~/Applications/<AppName>.app` copy), on Windows to `%LOCALAPPDATA%\Programs\ellamaka[-beta]`, and on Linux to `${XDG_DATA_HOME:-~/.local/share}/ellamaka[-beta]/<AppName>.AppImage` (`projects/wopal-cli/src/lib/desktop-platform.ts`).
-- **Per-Component Authorization**: CLI upgrade, Desktop updater, and Wopal CLI multi-component installers verify each product's own manifest, checksums, channel, and `ReleaseIdentity` independently; CLI and Desktop SemVers impose no cross-product lockstep gate.
-- **DSH Home Generation Oracle**: Published CLI and Desktop builds share sequential `closureVersion` tracked in `@wopal/ellamaka-cordis`; workflows reject missing history/tags or conflicting generation inputs (`DSH_HOME_GENERATION_CONFLICT`) before publishing, and switching to a higher `closureVersion` writes a Home backup first (retaining 3 recent backups).
+- Desktop 由 electron-builder.config.ts 打包 macOS dmg+zip、Windows exe、Linux AppImage+deb 及渠道 feed（latest-mac.yml、latest.yml、latest-linux.yml）。当前采用 ad-hoc 签名基线。
+- CLI 安装到 `$WOPAL_HOME/bin/ellamaka`（Windows .exe）。Desktop stable（`ai.ellamaka.desktop`、`ellamaka://`）与 beta（`ai.ellamaka.desktop.beta`）独立安装，共享 WOPAL_HOME；macOS 为 `/Applications/<AppName>.app`，安装器清理同名 `~/Applications` 中的副本；Windows 为 `%LOCALAPPDATA%\Programs\ellamaka[-beta]`；Linux 为 `${XDG_DATA_HOME:-~/.local/share}/ellamaka[-beta]/<AppName>.AppImage`。安装路径归 Wopal CLI 的 desktop-platform.ts。
+- CLI upgrade、Desktop updater 和 Wopal CLI 多组件安装器独立验证各产品自身 manifest、checksum、渠道及 ReleaseIdentity，不将另一产品的版本或存在性作为授权条件。
+- 正式 CLI/Desktop 共享 ellamaka-cordis 的单向 closureVersion。工作流在发布前拒绝缺少历史/tag 或代际指纹冲突（DSH_HOME_GENERATION_CONFLICT）。实际启动更高代际产品时先备份 DSH Home，保留最近 3 份；Home 已记录更高代际时拒绝低版本访问，详见 [DSH Base](./DESIGN-dsh.md#dependency-closure-and-runtime-ownership)。
 
 ## NPM Package Publication
 
@@ -112,33 +120,33 @@ Removing a committed defective release (`scripts/withdraw-release.sh` -> `.githu
 
 | Package | Path | Contract |
 | --- | --- | --- |
-| `@wopal/wopalspace` | `packages/wopalspace` | Private workspace package; never published |
-| `@wopal/ellamaka-sdk` | `packages/sdk/js` | Sole public SDK (`./http`, self-contained `./local`, `openapi.json`), independent SemVer |
-| `@wopal/ellamaka-plugin` | `packages/plugin` | Public plugin author contract, independent SemVer that may advance separately from the SDK; fallback dep resolution notes `InstallationVersionBase` alignment gap |
+| @wopal/wopalspace | packages/wopalspace | 私有工作区包，不发布 |
+| @wopal/ellamaka-sdk | packages/sdk/js | 唯一公共 SDK（./http、自包含 ./local、openapi.json），独立 SemVer |
+| @wopal/ellamaka-plugin | packages/plugin | 公共插件作者契约，与 SDK 独立推进 SemVer；兼容依赖解析仍使用 InstallationVersionBase |
 
 ### Registry Probes and Release Outcome
 
-The publish plan decides per package by asking the registry whether `<name>@<version>` already exists. Both that probe and the published-tarball download force an online revalidation (`--prefer-online`): the host npm cache can predate a just-published version, and trusting it makes a released version look unpublished or a stale one look current. The post-release verification installs with a throwaway private cache for the same reason, and asserts the installed manifest version equals the requested one instead of assuming the install resolved it.
+发布计划逐包查询 registry，确认 `<name>@<version>` 是否已存在。存在性探针与发布后 tarball 下载均强制在线重新验证（--prefer-online），因为 npm 本地缓存可能滞后，不能把刚发布版本误判为不存在。发布后检查用一次性私有缓存安装，并断言安装后的 manifest 版本与请求一致。
 
-`release-npm.sh --no-watch` skips only the wait. When the triggered workflow has already finished, its conclusion decides the exit code; while it is still running, the script reports the release outcome as unverified and prints the `gh run watch` command rather than implying the packages reached the registry.
+`release-npm.sh --no-watch` 只跳过等待。如果触发的工作流已经结束，实际 conclusion 决定退出码；仍在运行时只报告发布结果尚未验证，并提供 gh run watch 命令，不声称已经发布到 registry。
 
 ## Archived Version Compatibility
 
-Readers recognize historical `X.Y.Z-N` / `X.Y.Z-N.rcM` records read-only, never allocating new tags in archived shapes, always keeping new SemVer lines strictly higher, and failing closed on cleanup. A binary without an embedded `ReleaseIdentity` falls back in `packages/opencode/src/cli/cmd/debug/release-info.ts` to `{ kind: "development", channel: "local", version: "0.0.0-dev" }` (or injected dev channel/version).
+读取端只读识别历史 X.Y.Z-N / X.Y.Z-N.rcM，新的 tag 使用正式 SemVer 并保持版本单调上升。清理无法核实的历史对象时失败关闭。没有内嵌 ReleaseIdentity 的二进制在 debug/release-info.ts 返回开发身份 `{ kind: "development", channel: "local", version: "0.0.0-dev" }` 或实际注入的开发渠道及版本。
 
 ## Data and State Model
 
 | State / Manifest | Location | Owner & Lifecycle |
 | --- | --- | --- |
-| Withdrawn registry | `release/withdrawn-versions.json` | Git-committed version blocklist preventing version reuse (`version-line.ts`, `cleanup.ts`) |
-| Embedded product identity | Binary define / `release-identity.json` | Embedded per-build read-only `ReleaseIdentity` |
-| Install provenance cache | `$WOPAL_HOME/ellamaka/state/ellamaka-install.json` | Non-authoritative local installation cache |
-| DSH backups & closure lock | `$WOPAL_HOME/dsh/` (`closures/`, `home/`, backups) | CorePreparation & Cordis generation oracle (`closureVersion`) |
+| 撤回登记 | release/withdrawn-versions.json | Git 提交的版本禁用表，version-line.ts/cleanup.ts 防止复用 |
+| 内嵌产品身份 | 二进制 define / release-identity.json | 每次构建内嵌的只读 ReleaseIdentity |
+| 安装来源缓存 | `$WOPAL_HOME/ellamaka/state/ellamaka-install.json` | 非权威本地安装缓存 |
+| DSH 备份及闭包锁 | `$WOPAL_HOME/dsh/`（closures、home、backups） | CorePreparation/Cordis，按 closureVersion 保护 |
 
 ## Business Rules and Failure Boundaries
 
-1. Committed `manifest.json` artifacts and product tags are immutable; defects require advancing version or executing same-channel whole-version withdrawal via `withdrawn-versions.json`.
-2. Non-`main` branches allow prereleases only (`-rc.N` / `-beta.N`); stable tags reject unaligned `package.json` anchors and `DSH_HOME_GENERATION_CONFLICT` mismatches before building.
-3. CLI and Desktop share one publish concurrency group to serialize `closureVersion` frontier advancement while keeping SemVer sequences, feeds, and rollbacks strictly independent.
-4. Cleanup and withdrawal fail closed whenever live aliases cannot be verified, fallback versions cross channels or are withdrawn, or unknown/corrupt R2 objects appear.
-5. `@wopal/ellamaka-sdk` releases remain decoupled from CLI/Desktop releases and bundle zero unpublished private npm dependencies.
+1. manifest.json 已提交的制品和产品 tag 不可变；缺陷通过新版本或同渠道整版本撤回处理。
+2. 非 main 分支仅允许 rc/beta 预发布。stable tag 在构建前检查 package.json 锚点及 DSH_HOME_GENERATION_CONFLICT。
+3. CLI/Desktop 共享发布并发组以串行推进 closureVersion，但版本线、feed 与回退完全独立。
+4. live alias 无法验证、fallback 跨渠道或已撤回、R2 对象未知或损坏时，清理/撤回必须中止。
+5. SDK npm 发布与 CLI/Desktop 发布解耦，不打包未发布的私有 npm 运行依赖。

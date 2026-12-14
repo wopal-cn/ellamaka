@@ -1,7 +1,7 @@
 # Ellamaka SDK — Unified Public API and Client Transport
 
 > **Status**: Active
-> **Updated**: 2026-12-13
+> **Updated**: 2026-12-14
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -81,6 +81,10 @@ Official App BFF 承载 UI 专用组合（Session Tree 导航、创建位置、�
 - **契约发现**：运行中的 Server 暴露 `GET /doc`（公共平台 + 带标记的 App BFF）；npm 发布包内附带 `@wopal/ellamaka-sdk/openapi.json`（公共平台子集，与 `/doc` 保持一致）；源码树内的契约导出使冲突检查与客户端重生成可以干净地进行。
 - **开发流程契约**：`df.*`、`issue.*`、`plan.*`、`proposal.*` 共十个操作。OpenAPI 分开表示字段可省略与显式 `null`，数值查询参数在 SDK 中传数字。三个写操作在 OpenAPI 中要求请求体，在生成 SDK 中要求对应字段；调用时仍把路径变量和请求体字段一起传入一个对象，SDK 负责拆开传输。模式与行为见 [WopalSpace 公开操作](./DESIGN-wopalspace.md#public-operations)。
 - **调用说明**：这十个操作的文档包含字段含义与示例，以及按 HTTP 状态组织的业务错误码和恢复说明。请求无法解码时返回 400，响应体为 `{ name: "BadRequest", data: { message, kind } }`，没有执行写操作。SDK 默认把它放在 `result.error` 中；用 `"name" in error && error.name === "BadRequest"` 区分后读取 `error.data.message`。业务拒绝时按 `error.code` 分支，再读 `message` 或 `suggestion`。列表返回 HTTP 200 时仍要检查 `failures`；`graphStatus` 单独说明关联交付能否读取。
+
+## Errors and Streaming
+
+公开端点的稳定领域错误由各 HttpApiEndpoint 声明，生成客户端的错误联合必须与实际 HTTP 返回一致。Setup 与 CorePreparation 的长任务通过明确的事件 schema 报告进度，不包含凭据。Setup 取消是宿主运行任务的生命周期操作：等待其安全提交或回滚后再返回真实快照，不能通过杀 CLI 子进程模拟；详见 [Onboarding](./DESIGN-wopalspace.md#setup-transport-and-recovery)。
 
 ## Authentication, Versioning, and Publication
 

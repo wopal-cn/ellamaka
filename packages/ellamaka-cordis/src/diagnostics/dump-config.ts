@@ -110,7 +110,7 @@ export function composeDshDumpLayers(input: ComposeDshDumpLayersInput): ConfigDu
 
 /**
  * Home patch rows that give plugins an explicit home rooted at the DSH home
- * (`<dshRoot>/home`, official layout; DESIGN-dsh-base.md).
+ * (`<dshRoot>/home`, official layout; DESIGN-dsh.md#dependency-closure-and-runtime-ownership).
  */
 export function homePatches(homeDir: string): Record<string, unknown>[] {
   return [

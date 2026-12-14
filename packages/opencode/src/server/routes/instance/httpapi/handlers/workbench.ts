@@ -24,7 +24,7 @@ export const workbenchHandlers = HttpApiBuilder.group(AppBffRootApi, "workbench"
       // a non-routable authority into the launch-token URL, or the minted
       // cookie can never match and the Workbench Basic auth dialog loops.
       const request = yield* HttpServerRequest.HttpServerRequest
-      // Prepare on use (DESIGN-onboarding.md `## Core Preparation Timing`).
+      // Prepare on use (DESIGN-app.md `## Core Preparation Timing`).
       // A serve process that skipped the eager mount — because application
       // Setup was unfinished — mounts here the first time the Workbench asks
       // for its DSH entry. This is the same idempotent prepare the eager path
