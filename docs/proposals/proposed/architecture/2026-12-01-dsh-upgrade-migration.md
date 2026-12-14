@@ -1,9 +1,13 @@
 # Ellamaka 内置 DSH 升级与 Home 迁移
 
-Status: proposed
+Status: approved
 
 - **Class**: architecture
 - **Created**: 2026-12-01
+- **Review**: PASS — 2026-12-14
+- **Approved**: 2026-12-14 — Sam
+- **Authorized scope**: 批准以托管单文件 pnpm 与按 DSH 版本分目录取代逐包解包闭包安装、改用仓库代际记录 dsh-home-generations.json 判定升代、引入跨进程安装使用保护与升代迁移中状态契约、实现 Tools 自动迁移与首次启动版本/迁移说明入口、并将 CLI 与 Desktop 内置 DSH 从 0.2.2-rc.3 升级至 0.3.0-rc.1（Home 第 5 代升至第 6 代）及交付对应 Agent 迁移指南；不包含旧指纹目录自动复用或原地转换、通用配置或第三方存储迁移器、App 端人工迁移编排按钮，以及上游生态全量插件与会话兼容认证。
+- **Delivery**: direct
 
 ## Problem
 
@@ -13,6 +17,8 @@ DSH 仍处于预览阶段，升级可能引入 Home 持久配置和数据的破�
 
 目标是使用标准包管理器降低安装和存储成本；以明确的 Home 代际保护共享数据；兼容的不同 DSH 版本可分时使用同一 Home；按标准 SOP 交付官方迁移说明在 Ellamaka 中的适配，不替上游承担完整生态的兼容验证。
 
+本次交付同时将 CLI 与 Desktop 的内置 DSH 从 `0.2.2-rc.3` 升级至 `0.3.0-rc.1`，以真实版本升级验证本提案的安装及迁移机制。
+
 ## Design Basis
 
 - [DSH 基础设计](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)定义活动 Home、固定运行时闭包、版本保护和切换前备份。本提案修改依赖安装方式、升代判定及迁移流程，沿用 Home 版本门禁和按能力降级的原则。
@@ -20,18 +26,41 @@ DSH 仍处于预览阶段，升级可能引入 Home 持久配置和数据的破�
 - [Desktop 集成提案](../feature/2026-10-31-dsh-desktop-integration.md)讨论上游能力差异的审计。本提案确定 Home 持久化兼容、迁移和升代的决策流程。
 - [DSH Web 设计](../../../DESIGN-dsh.md#web-profile)规定多个宿主直接挂载各自 profile。保留独立运行进程和官方插件管理，限制不同 DSH 安装同时访问 Home。DSH 仍拥有会话和插件的持久数据语义。
 - [WopalSpace 产品设计](../../../../../../docs/products/wopal-space/DESIGN.md)与 [Ellamaka 分发设计](../../../DESIGN-distribution.md)将独立产品安装更新归产品管理方。运行中的 Ellamaka 只准备自己请求的 DSH profile，各发布通道独立发版。
+- [分发设计的 DSH Runtime & Node Preparation](../../../DESIGN-distribution.md#dsh-runtime--node-preparation)原先仅在 CLI 启用 Web 时准备托管 Node；本提案将其扩大到所有实际使用 DSH 的 CLI 入口，包括仅启用 Tools 的 TUI 和独立 `ellamaka dsh plugin`。Desktop 沿用 Electron 内置 Node，`ellamaka run` 及无 DSH 的入口不准备 DSH。Server `listen`/`ready` 不等待 DSH，保留原生启动边界。
 
 ## Proposal
+
+### 本次升级范围
+
+CLI 与 Desktop 均固定使用 `@deepseek-ai/dsh@0.3.0-rc.1`，同步调整实际需要的依赖、Bridge、Web/Tools profile 装配和工具接口适配，保留现有 Ellamaka 功能及启动、权限边界。目标版本要求 Node.js 24.22.3 或兼容的更高受支持版本（官方另支持 26.13.1 起的版本）；CLI 托管 Node 从 24.21.0 升至满足要求的版本，Desktop 核对 Electron 内置 Node，必要时升级 Electron。覆盖新版 Cordis、Native/PTC 工具注册及现有插件接口所需的适配；不单独引入上游新增功能，第三方插件按官方兼容性要求处理。
+
+### 本次升级兼容性与代际决定
+
+依据升级 SOP，已核对本地官方源码标签 `dsh-v0.2.2-rc.3`（`38a6a5c965`）至 `dsh-v0.3.0-rc.1`（`bb6cdc3826`）的差异、rc.4/rc.5/rc.1 发布说明、其间 0.2.3 alpha 与 0.3.0 alpha 的 95 项新增或调整的中文升级指南条目，以及 16 份新增持久化类型记录。以下结论只针对这两个精确发行标签。
+
+| 变更及官方依据 | 对 Ellamaka 的影响及处理 |
+| --- | --- |
+| Session 写入格式仍为 V4，但新增必需的 `workspace-root/change`、`action-cards/decision` 事件，旧读取器不认识时拒绝日志；新增 `origin: side` 的头部旧读取器也会拒绝。旧 `working-directory/change` 不再恢复目录移动。 | 默认 Web 的 JSONL 历史本身无需批量重写，但新版可产生旧版不能读取的数据；旧会话曾进入 worktree 时应重新确认目录，按官方方式重新进入。**这是 Home 升代的直接理由**，并非 API 变化或 V4 版本号变化。 |
+| 可选 SQLite 存储由 schema 1 升至 3，首次打开时事务迁移，旧版拒绝新版数据库；移除 `frameEvents`。 | 官方 base bundle 两端都使用 `dshHomePath('sessions')` 下的 JSONL，来源标签不含官方 SQLite 包；仅实际自行配置此后端且存在相应旧库时适用 SQLite 指南，不对默认 Home 新增 SQLite 或转换 JSONL。 |
+| Native/PTC 根注册器改名、`schemas()` 等旧 API 移除、Cordis Loader API 更新，文件编辑默认行为变化。 | 当前 `tools-profile.ts` 使用旧 Native 执行器，`dsh-adapter/index.ts` 与 `dsh-web.ts` 使用 `schemas()`。更新内置组合及 Bridge，使用新版根注册表查询实际工具定义，继续采用现有工具白名单和审批边界；明确设置 `tool-fs.applyPatch: false`（现有 Tools 不采用该工具），保留 edit/str_replace_editor 等原有采用能力。 |
+| `dsh-session` 插件拆为 session-store 与 session-data-persisted；移除 agent-loop 的 `config.agents`；工作目录上下文插件拆分；PTC 默认 scoped REPL。 | Web 官方组合已提供新的 Session/data 与目录上下文行，Ellamaka 不重复插入；Tools 保持无 Session、无 Agent、无模型请求的容器边界，按实际服务依赖适配。自定义 Web/Tools 行按官方指南处理；现有明确的 PTC 配置保留，未指定时沿用目标版本官方默认，不强制用户切换。 |
+| Web 的同名 bundle 包解析规则、React 19 客户端接口、pi-ai 目录、旧个性化推荐与会话导入 bundle 等变化。 | 官方 Web 默认组合随版本更新；用户自定义覆盖、模型及插件可能需要人工调整。保留现有用户选择，不擅自替换模型或升级第三方插件。官方 Desktop 自身更新渠道/settings 迁移不适用于 Ellamaka Desktop。 |
+
+本次提议将 Home 从第 5 代升至第 6 代，路径标识为 `dsh-0.2.2-rc.3-to-0.3.0-rc.1`，随本提案审批确认。第 5 代与第 6 代不得正常共用 Home；即使仍为 V4，也不允许旧 App 在新版写入后直接接管。
+
+按[本次迁移说明草案](../../../references/dsh-migration-0.2.2-rc.3-to-0.3.0-rc.1.md)先检查两个 profile 的持久 patch、用户自定义组合和存储后端。默认配置走纯自动升代：备份实际改写的 Tools patch 与代际记录，迁移已知的 `tool-executor-native` 行 ID/包名（若存在）到 `tool-registry-native`，保留行内启停和其余配置；不存在则不写盘。新旧行冲突、用户自定义替代实现或未识别的参数须转人工，不能覆盖。产品在正常挂载前验证有效配置及工具边界，原子登记第 6 代。默认 JSONL 不修改会话文件、不切换存储后端。
+
+自定义 Web patch、预设、bundle 或 Tools 未知配置命中官方破坏性变更时，走先人工后自动的混合路径。仅实际存在的旧 SQLite 库需要额外备份数据库及 WAL/SHM，并在正常 Web 挂载前以目标官方存储提供方的 `start()` 在迁移专用进程中完成升级（临时采用 `recovery: report`，不允许损坏时创建空库替代原库）；验证 schema 3、会话数量及无恢复异常，再按本次路径提交目标代际。该分支不为历史第三方存储开发通用迁移器。未覆盖的自定义配置保持保护并报告，不阻塞原生功能。
 
 ### DSH 安装和 Closure
 
 每个完整的内置 DSH 版本（含预发布后缀）对应一份独立安装，目录为 `$WOPAL_HOME/dsh/closures/<DSH版本>/`。产品版本、发行通道、Electron 版本、Home 代际及依赖指纹均不作为目录身份。各 App 声明精确的 DSH 版本及确有必要的额外依赖约束；其他依赖遵守官方包的版本范围。pnpm 在用户机器上安装并记录实际依赖锁，不要求所有机器的间接依赖与发布测试环境完全相同。
 
-Ellamaka 使用产品管理的独立 Node.js 和 pnpm 执行安装，不要求用户预装 Node.js、npm、pnpm 或 Corepack。沿用已有托管 Node 能力，独立交付或准备固定版本的 pnpm 发行组件。包管理器由产品以明确的可执行路径和受控配置启动，使用统一的共享 store，避免受用户全局包管理器配置干扰；沿用产品明确支持的仓库、代理和认证设置，不为安装成功关闭供应链安全策略。基础依赖与官方 Profile 插件管理使用同一个 pnpm 工具和 store，插件操作继续通过官方接口，插件自己的依赖仍归目标 profile，不向基础 Closure 安装插件。基础依赖安装不擅自运行生命周期脚本，必要例外按实际官方要求验证。
+Ellamaka 随制品交付固定版本的 pnpm 单文件 `pnpm.cjs`，不要求用户预装 Node.js、npm、pnpm 或 Corepack。Desktop 通过 `packages/ellamaka-desktop/electron-builder.config.ts` 的 `extraResources` 放入应用资源目录 `pnpm/pnpm.cjs`，以 Electron 内置 Node 执行；CLI 单文件二进制内嵌同一固定版本的 `pnpm.cjs`，首次使用时释放到 `$WOPAL_HOME/dsh/runtime/pnpm/<版本>/pnpm.cjs`，以托管 Node 执行（含 Tools-only TUI 与独立插件命令）。包管理器由产品以明确的可执行路径和受控配置启动，使用统一的共享 store，避免受用户全局包管理器配置干扰；沿用产品明确支持的仓库、代理和认证设置，不为安装成功关闭供应链安全策略。基础依赖与官方 Profile 插件管理使用同一个 pnpm 工具和 store，插件操作继续通过官方接口，插件自己的依赖仍归目标 profile，不向基础 Closure 安装插件。基础依赖安装不擅自运行生命周期脚本，必要例外按实际官方要求验证。
 
 正常启动时，已安装的 DSH 版本及必要约束满足当前 App、实际安装内容完整，则直接使用，不重新解析依赖、不下载。缺少安装、确需调整依赖或发现损坏时才调用 pnpm。允许同一个 DSH 版本的依赖在必要时增量更新，保留本地锁中仍满足要求的版本；不为每次依赖调整创建一个长期保留的新目录。确有不同约束的 App 在交替使用时可在无人使用该安装时调整依赖；不承诺永久保留过去的每种依赖组合。
 
-pnpm 负责依赖解析、平台过滤、包复用和安装布局，Ellamaka 不再自行实现逐包下载解包。产品须检查实际安装内容与本地依赖锁、必要约束和适用平台一致，不能仅凭 pnpm 的成功退出、根依赖存在或缓存记录认定完整。修复优先利用共享 store；不能安全增量修复时重新准备安装，校验通过后才使用。安装、修复和替换受进程间保护，不改变正在使用的依赖；失败不得把未完成的安装当成可用。不同 DSH 版本的目录互不覆盖。两个 DSH 功能均禁用的入口继续跳过全部 DSH 准备。
+pnpm 负责依赖解析、平台过滤、包复用和安装布局，Ellamaka 不再自行实现逐包下载解包。产品须检查实际安装内容与本地依赖锁、必要约束和适用平台一致，不能仅凭 pnpm 的成功退出、根依赖存在或缓存记录认定完整。修复优先利用共享 store；不能安全增量修复时重新准备安装，校验通过后才使用。安装、修复和替换受进程间保护，不改变正在使用的依赖；同版本目录原地增量更新前先清除就绪标记，再改写依赖，只有完整校验通过才重新登记就绪。更新失败或中断留下无就绪标记的目录，下次启动必须走完整校验与重装修复（可复用共享 store），不得直接加载现有 `node_modules`。不同 DSH 版本的目录互不覆盖。两个 DSH 功能均禁用的入口继续跳过全部 DSH 准备。
 
 本次交付接受一次重新安装，直接使用新的版本目录，不为旧指纹目录开发识别、原地转换或自动复用机制。迁移说明包含一次清理已停用旧指纹目录的操作，由 Agent 在确认没有使用者后协助用户完成，并实际试走。共享 store 减少不同版本的重复存储；不承诺所有文件系统均具备相同的磁盘去重效果，不因清理可重装的程序包而删除 Home 数据。
 
@@ -41,7 +70,7 @@ Home 代际是产品发布时依据官方升级资料确定的兼容性声明，
 
 每次升级内置 DSH 前，按 [DSH 升级 SOP](../../../references/dsh-upgrade-sop.md) 查阅来源到目标之间的官方发布说明、变更记录和迁移指南。确认存在影响 Home 的破坏性变更则提出升代，否则保留代际。Agent 给出依据和迁移说明，项目负责人确认后按升级 Plan 实施，代际固化到发布制品。DSH 未升级时保留现有 Home 代际；普通 App/Electron/Bridge 更新、依赖调整和插件安装不触发升代，产品自己的改动应保持既有 Home 契约。
 
-不再以源码或依赖指纹变化强制升代。发布检查保留对已发布版本及代际的核对，并检查升级使用的是已确认的代际决定；不能把指纹变化当作不兼容，也不要求同代不同 DSH 版本的指纹相同。保留现有 `state/current.json` 中的代际字段和保护锁。首次交付沿用当前第 5 代，不为历史第 4 代设计特殊兼容或过渡机制。
+不再以源码或依赖指纹变化强制升代。仓库内 `packages/ellamaka-cordis/dsh-home-generations.json` 是已确认代际决定的最小机器可读记录，按 DSH 完整版本登记 `{dshVersion, closureVersion, proposal}`（`proposal` 为已批准升级提案的唯一文件名，随提案生命周期定位）。首次登记以升级前的 DSH `0.2.2-rc.3` 和第 5 代为基线，不追补历史第 4 代；本次 `0.3.0-rc.1` 及后续升级经项目负责人确认、提案获批后，在升级变更中追加对应记录；同版本不得改代际。`check-dsh-home-generation.ts` 读取该记录，核对精确 `@deepseek-ai/dsh` 版本、`DSH_CLOSURE_VERSION`、唯一记录及已批准或已实施提案，拒绝缺失、重复、未批准或不一致的决定；继续核对已发布版本及代际，禁止低于已发布最高代际。不能以指纹变化判定不兼容，也不要求同代不同版本的指纹相同。保留现有 Home 代际字段和保护锁。
 
 App 声明的 Home 代际与磁盘记录相等，才允许正常使用；不相等即视为不兼容。全新 Home 按当前 App 的代际初始化。需要升代的旧 Home 只按本次已确认的迁移路径处理；比 App 更新的 Home 拒绝访问，原生功能继续使用。代际未知时不猜测、不自动改成当前值。单个会话或插件的实际兼容问题按 DSH 官方行为处理，不要求 Ellamaka 全面测试上游的插件、会话格式或所有版本组合。
 
@@ -70,19 +99,19 @@ Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，
 
 每次升级内置 DSH 随产品交付 TypeScript 迁移脚本。脚本只处理明确知道的 Tools 产品配置及受支持用户参数；没有变更则直接返回。已是新写法时不重复修改；已知旧写法转换为等效设置，保留用户的启停、权限及含义；未知值、冲突和第三方插件不擅自覆盖。只改变内置默认值时无需修改用户文件。能在加载时完成的兼容转换不必写盘。
 
-本机 Home 已确定且可以自动处理时，脚本在 Server 开始服务之前完成并验证。必要写入受现有排他保护；自动转换所需的备份和失败恢复由产品负责，不要求 Agent 参与。只有转换结果核对通过且 Home 允许正常访问时才启动 Tools。无法自动完成时报告原因，保留原生 OpenCode 和 Workbench。已就绪 Tools 的采用及已开始请求沿用现有规则。同代的 Web 人工操作不阻止已就绪 Tools；需要整份 Home 升代时遵守下节保护。
+本机 Home 已确定且可以自动处理时，脚本在受影响的 DSH Tools/Web 挂载并发布 `ready` 之前完成并验证。DSH 准备、锁等待、备份及转换独立于 Server `listen`/`ready` 和原生启动；锁忙时按现有有界等待及降级规则报告 DSH 不可用，备份及转换不得阻塞原生 Server 的启动或请求处理。必要写入受现有排他保护；自动转换所需的备份和失败恢复由产品负责，不要求 Agent 参与。只有转换结果核对通过且 Home 允许正常访问时才启动 Tools。无法自动完成时报告原因，保留原生 OpenCode 和 Workbench。已就绪 Tools 的采用及已开始请求沿用现有规则。同代的 Web 人工操作不阻止已就绪 Tools；需要整份 Home 升代时遵守下节保护。
 
-首次 Onboarding 尚未确定 Home 时允许先启动完成设置所需的 Server；确定 Home 后，在启用 DSH 功能前执行同样的准备和迁移。正常启动时不把必须的自动迁移延迟到 Server 已开始服务之后。
+首次 Onboarding 尚未确定 Home 时允许先启动完成设置所需的 Server；确定 Home 后，同样在受影响的 DSH Tools/Web 挂载并发布 `ready` 之前完成准备和迁移。同代仅涉及 Tools 的转换只门禁 Tools；整份 Home 升代门禁两个 profile。
 
 ### 升代期间的保护和收尾
 
-只在确需升代的迁移中使用现有 `state/current.json` 保存「迁移中」状态。在现有 Home 排他锁下复查来源代际、确认没有 DSH 使用者，备份当次将改动的不可重建文件及原代际记录，再以原子替换方式登记迁移中状态，之后才能第一次写入不兼容内容。迁移中记录来源和目标代际，不含旧版会认作正常可用的数字 `closureVersion` 字段；保留现有 managed 标记。经过现有 Home 门禁的旧版将其视为未知状态，新版将其视为未完成迁移，均拒绝正常 DSH 访问，即使原进程退出、锁被回收也如此。新版独立 CLI 的正常插件操作也必须拒绝；只允许产品自动迁移及当次指南明确授权、在现有排他保护下执行的人工迁移操作，不把未知或不匹配的迁移记录当作授权，不提供通用绕过门禁的开关。
+只在确需升代的迁移中使用现有 `state/current.json` 保存「迁移中」状态。`state/current.json` 正常记录为 `{"closureVersion": N}`；迁移中记录仅含 `{"status":"migrating","fromGeneration":N,"toGeneration":M,"migrationId":"<本次迁移路径标识>","phase":"manual-pending"}`，其中 N、M 为正整数且 M > N。`phase` 仅允许 `manual-pending`（人工未完成）、`manual-complete`（人工已完成并核对，纯自动迁移也使用此值）、`withdrawing`（撤回中）。三种迁移中记录均无 `closureVersion` 字段，保留独立的 managed 标记。`migrationId` 由产品与当次指南共享，唯一标识已确认的来源、目标及迁移路径；产品仅接受与自己随包交付的路径及两端代际完全匹配的记录，只在 `manual-complete` 阶段执行自动步骤，不推断旧 DSH 版本。字段缺失、非法或不匹配均保持拒绝正常访问。经过现有 Home 门禁的旧版将迁移中记录视为未知状态，新版将其视为未完成迁移，均拒绝正常 DSH 访问（含新版独立 CLI 插件操作）；锁回收、进程退出均不解除保护。
 
-- 只需自动迁移：新版在正常启动、Server 开始服务前完成备份、保护、Tools 转换与检查，并在同一排他保护下登记正常目标代际，再启动 DSH。
-- 需要人工迁移（含同时需要 Tools 自动迁移）：新版先提供原生功能与说明，不在人工步骤未完成时开始本次不兼容的自动写入。Agent 依说明退出相关 DSH 使用者，备份人工步骤涉及的文件及原代际记录，持有现有 Home 排他锁，复查来源及备份后登记迁移中状态，离线完成人工步骤，检查结果后在同一记录中标明人工步骤已完成，仍不登记正常目标代际。释放锁后重启对应新版 App，产品核对记录与本次迁移路径一致，在 Server 开始服务前执行必要的 Tools 自动迁移（无需转换时直接返回），备份并验证自己的改动。由产品在所有必需步骤完成后、现有排他锁内原子登记正常目标代际，再启用 DSH。整份 Home 升代未完成时 Web 和 Tools 都不进行正常 DSH 运行，原生功能仍可用。
-- 失败和中断：迁移中状态持续有效。产品负责自动步骤的必要备份和恢复；自动写入前保留足以恢复本次改动的备份，重启时若发现自动步骤中断，先安全恢复或按已知规则完成自动步骤，不能确认结果则保持迁移中并报告。纯自动迁移失败且已完整恢复时，产品最后恢复原代际；含人工步骤时不能因自动失败而直接恢复原代际，须先由产品确认自动部分已恢复，再由 Agent 在现有 Home 排他锁下复查恢复条件，撤除人工步骤已完成的标记后才开始还原人工改动，最后恢复原代际记录。撤回中断时不得被新版识别为可继续自动升代。任何部分尚未确认恢复时均保持保护，不启用 DSH。Agent 负责人工步骤的备份与恢复，不接管自动迁移的内部备份或恢复流程。
+- 只需自动迁移：产品在现有排他保护下复查来源、确认无 DSH 使用者，保留原代际记录并原子登记 `manual-complete`，备份本次自动步骤涉及的不可重建文件后才写入不兼容内容；在 DSH Tools/Web 挂载并发布 `ready` 之前完成转换和验证，全部完成后原子登记正常目标代际。产品自动步骤仍由存活进程持现有排他保护，Server ready 不等待。
+- 需要人工迁移（含 Tools 自动迁移）：新版先提供原生功能与指南。用户委托的单一 Agent 离线执行，退出相关使用者，保存原代际记录；通过一次短时 `home.lock` 排他操作复查原记录未变、无 DSH 使用者并原子登记 `manual-pending`，立即释放锁。登记后备份人工步骤涉及的文件，备份完整才允许不兼容写入；离线逐步执行指南授权的文件或专用迁移操作，不跨步骤持锁、不运行正常 DSH 入口，也不允许另一 Agent 并行迁移。核对人工结果后，通过另一次短时排他操作复查迁移路径与阶段、原子改为 `manual-complete`，立即释放锁。重启对应新版，产品在现有排他保护下核对路径和阶段，备份、完成并验证必要的自动步骤（无需转换则直接返回）；全部必需步骤完成后才原子写入 `{"closureVersion": M}` 并允许 DSH Tools/Web 挂载和发布 `ready`。人工未完成时不执行不兼容自动写入。
+- 失败和中断：迁移中状态持续有效，人工未完成或备份未完成时按指南核对后续做或撤回。自动步骤中断时，产品先安全恢复或按已知规则完成，不能确认则保持迁移中并报告；产品负责自动步骤的备份与恢复。纯自动迁移失败且完整恢复时，产品在排他保护下恢复原代际记录。含人工步骤时，若发生自动写入，先由产品确认自动改动已恢复；Agent 再通过短时 `home.lock` 排他操作复查相同路径、阶段和恢复条件，原子改为 `withdrawing` 后立即释放锁，才可还原人工改动。`withdrawing` 不允许产品继续自动升代；撤回可中断后继续。确认全部恢复后，再短时持锁复查记录并原子恢复原 `{"closureVersion": N}` 记录；未确认恢复时保持 `withdrawing`（或尚未开始撤回时的迁移中状态），不启用 DSH。Agent 负责人工备份与恢复，不接管自动迁移内部恢复。
 
-人工操作仍按发行说明离线执行，不增加 App 的开始、完成、撤回按钮或通用迁移管理器；现有锁保护状态登记和产品写入，持久保护在人工操作期间与异常退出后继续阻止正常 DSH 启动及受门禁保护的独立 CLI 操作。未实现现有 Home 门禁的历史程序及不经过该门禁的旧版独立 CLI 命令不在此保护范围内，仍须遵守离线退出和禁止运行要求。迁移提示与发行指南明确说明该限制，直到迁移完成或完整撤回。
+人工操作仍按发行说明离线执行，不增加 App 的开始、完成、撤回按钮或通用迁移管理器；人工迁移仅在单次原子状态切换（含锁内复查）时短暂持 `home.lock`，不在备份、逐步修改或恢复文件期间持续持锁。 每次状态切换由指南指定的单次操作进程复用现有锁协议及原子写入，锁忙或前置状态复查不通过即退出，不改记录及用户文件；不由 Agent 手工创建、删除锁文件。产品正常运行及自动写入仍遵守现有进程级保护。持久记录在人工操作期间与异常退出后继续阻止正常 DSH 启动及受门禁保护的独立 CLI 操作。未实现现有 Home 门禁的历史程序及不经过该门禁的旧版独立 CLI 命令不在此保护范围内，仍须遵守离线退出和禁止运行要求。迁移提示与发行指南明确说明该限制，直到迁移完成或完整撤回。
 
 ### 官方迁移说明及用户协作
 
@@ -90,7 +119,7 @@ Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，
 
 新版 App 首次启动时，通过现有 Workbench 信息中心发布本版本的 DSH 升级说明及迁移指南链接（如有需要人工处理的事项），提供打开说明和复制给 Agent 的入口；CLI 显示对应链接。通知依据当前 App 发布版本，不根据 Home 记录猜测此前使用的是哪个 DSH 版本。是否需要迁移由 Agent 按指南检查本机确定；不适用时不改文件。
 
-人工迁移由用户委托 Agent 按指南完成，不由 App 发起或编排。Agent 核对实际版本与配置，确认需要退出哪些 App，在用户授权后停止相关使用者，备份人工步骤涉及的文件，再执行适用步骤。需要升代时，按上节保护顺序登记迁移中和人工步骤完成状态，重启新版，由产品完成剩余自动步骤并登记目标代际；失败按上节恢复顺序处理。同代的人工操作不改变代际。用户只需按说明委托 Agent，不要求自行理解版本与配置细节。
+人工迁移由用户委托 Agent 按指南完成，不由 App 发起或编排。Agent 核对实际版本与配置，确认需要退出哪些 App，在用户授权后停止相关使用者，需要升代时按上节顺序先登记迁移中，再备份并执行人工步骤，核对后登记人工完成状态；同代人工操作仍先备份再执行。升代时重启新版，由产品完成剩余自动步骤并登记目标代际；失败按上节恢复顺序处理。同代的人工操作不改变代际。用户只需按说明委托 Agent，不要求自行理解版本与配置细节。
 
 手动说明发布在项目 GitHub 的 `docs/dsh-migrations/`，以本次产品和完整发行版本命名，列明适用的来源/目标 DSH 版本与代际。跨版本升级按实际适用的官方步骤处理；指南未覆盖的来源或配置由 Agent 先报告，不推测或强行修改。Home 代际记录不承担安装目录索引或旧版本使用历史的职责。
 
@@ -107,16 +136,20 @@ Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，
 
 ## Acceptance criteria
 
-1. 从无安装的隔离环境通过实际 CLI 和 Desktop 发行制品安装 DSH，用户不需预装 Node/npm/pnpm；验证平台过滤、完整依赖检查、同版本复用、必要的增量更新、缺失间接包修复和共享 store。失败或中断不启用不完整安装，运行中的安装不被修改。首次采用新目录接受重新安装，按指南实测旧指纹目录清理。
+1. 从无安装的隔离环境通过实际 CLI 和 Desktop 发行制品安装 DSH，用户不需预装 Node/npm/pnpm；核对 Desktop 资源内及 CLI 内嵌释放的固定版本 pnpm 与实际 Node 执行路径，覆盖 Tools-only TUI、独立插件命令及禁用 DSH 的入口；验证平台过滤、完整依赖检查、同版本复用、必要的增量更新、缺失间接包修复和共享 store。原地增量更新先清除就绪标记，强制中断后下次启动走完整校验与重装修复，失败或中断不启用不完整安装，运行中的安装不被修改。首次采用新目录接受重新安装，按指南实测旧指纹目录清理。
 2. Workbench 和 CLI 使用托管 pnpm 经官方接口安装用户插件，插件依赖仍在目标 profile；基础安装及 Home 代际不变。验证官方插件版本不兼容提示和锁行为。通过新版实际独立 CLI 入口及其官方子进程验证：同代且安装满足要求时正常操作可用；不同代际、不同安装正在使用或迁移中时，普通 add/remove/install/enable/disable 及可能写入的旧插件存储转换在修改前被拒绝，用户配置、插件文件、公共解析链接及安装保持不变。覆盖独立 CLI 先开始、其他 App 后启动的竞争顺序，确认操作及其子进程退出前不会切换或修改其正在使用的安装；退出后按正常规则继续。
 3. 验证使用同一安装的支持入口可并行运行；同代不同 DSH 版本竞争启动时拒绝后一个的 DSH，原生功能可用，两个启动顺序均成立。退出先启动实例后重新启动另一实例，沿用原 Home、不迁移、不重装健康依赖。不同代际的正常访问被拒绝，准备过程中 Home 改变时复查阻止误用。
-4. 核对实际发布检查使用批准的代际；普通代码和依赖变化不强制升代，官方升级资料确定的破坏性 Home 变更才按确认决定升代。不要求全面双向兼容测试、插件兼容矩阵或逐会话验证。
-5. 验证 Ellamaka 自己的 Tools 转换规则：旧字段转换、用户设置保留、重复启动、未知值和失败处理；正常启动在 Server 开始服务前完成可自动迁移，首次 Onboarding 在确定 Home 后、启用 DSH 前完成。验证代际保护及实际 Tools 启用，不把转换失败当成正常可用。使用隔离 Home 在首次不兼容写入后、完成前强制终止迁移进程，确认锁回收后经过现有 Home 门禁的旧版及新版正常 DSH 运行入口仍被拒绝；自动步骤恢复失败保持保护。
-6. 按适用的官方迁移说明编写本次发布的 Agent 指南；用隔离 Home 实际试走指南中 Ellamaka 自己负责的操作、升代保护及失败后的恢复，不扩展为对上游生态的兼容认证。新版首次启动信息中心提供版本说明，指南不依赖推断旧 DSH 版本；人工迁移不增加 App 编排或确认按钮。原生功能在 DSH 不可用时仍可启动。覆盖纯自动、纯人工和自动与人工共同升代：人工未完成时不执行不兼容自动写入；人工完成后重启，自动步骤在 Server 服务前完成；仅全部完成才登记正常目标代际；任一失败或中断均不得提前登记，撤回须先恢复产品自动改动、再恢复人工改动、最后恢复原代际。验证迁移中及锁回收后的新版独立 CLI 写入拒绝，核对指南明确禁止不受保护的旧版独立 CLI 操作，并实测指南所需的受控人工操作能够在现有排他锁下完成。
+4. 验证发布检查读取仓库代际记录，精确版本、代际、获批提案匹配；缺失、重复、不一致、未批准或低于已发布最高代际均拒绝；普通代码和依赖变化不强制升代，官方升级资料确定的破坏性 Home 变更才按确认决定升代。不要求全面双向兼容测试、插件兼容矩阵或逐会话验证。
+5. 验证 Ellamaka 自己的 Tools 转换规则：旧字段转换、用户设置保留、重复启动、未知值和失败处理；正常启动和首次 Onboarding 确定 Home 后均在受影响的 DSH Tools/Web 挂载并发布 `ready` 前完成可自动迁移；模拟 Home 锁忙、备份慢或失败，确认 Server listen/ready 及时发布且原生请求能独立完成，不等待 DSH。验证代际保护及实际 Tools 启用，不把转换失败当成正常可用。使用隔离 Home 在首次不兼容写入后、完成前强制终止迁移进程，确认锁回收后经过现有 Home 门禁的旧版及新版正常 DSH 运行入口仍被拒绝；自动步骤恢复失败保持保护。
+6. 按适用的官方迁移说明编写本次发布的 Agent 指南；用隔离 Home 实际试走指南中 Ellamaka 自己负责的操作、升代保护及失败后的恢复，不扩展为对上游生态的兼容认证。新版首次启动信息中心提供版本说明，指南不依赖推断旧 DSH 版本；人工迁移不增加 App 编排或确认按钮。原生功能在 DSH 不可用时仍可启动。覆盖纯自动、纯人工和自动与人工共同升代：人工未完成时不执行不兼容自动写入；人工完成后重启，自动步骤在 DSH Tools/Web 挂载并发布 `ready` 前完成；仅全部完成才登记正常目标代际；任一失败或中断均不得提前登记，撤回须先确认产品自动改动已恢复，再登记 `withdrawing`、恢复人工改动、最后恢复原代际；撤回中断不得触发自动升代。验证迁移中及锁回收后的新版独立 CLI 写入拒绝，核对指南明确禁止不受保护的旧版独立 CLI 操作，并实测单独进程短时持锁切换三种迁移阶段、人工步骤跨进程且无持锁仍拒绝正常入口；非法或路径不匹配记录不得触发自动升代。
 7. 同步相关 DESIGN、Agent 规则与 SOP；核对正式指南链接及版本信息。真实发行制品的 Electron、支持平台、PTC、安装失败及并发保护按实际产品边界验收。
+8. CLI 和 Desktop 实际发行制品均安装并运行精确的 DSH `0.3.0-rc.1`，核对实际 Node 版本满足目标要求，验证既有 Web、Tools、Bridge、PTC 和独立插件操作可用及原生启动边界不变；用隔离的 `0.2.2-rc.3` 第 5 代默认 JSONL Home 验证升到第 6 代、旧会话可读、旧版 DSH 被代际门禁拒绝、已知 Tools patch 转换及重复运行无额外写入。覆盖含旧/新行冲突的人工分支、未知配置的保护、实际支持的自定义 Web patch 与可选 SQLite schema 1→3 的定向隔离验证（备份、失败不替换原库、完成后才允许正常使用），交付对应 Agent 指南。代际决定和指南与实际目标制品一致。
 
 ## References
 
 - [DSH Releases](https://github.com/deepseek-ai/deepseek-harness/releases)提供各版本的发布记录。
+- [DSH 0.2.2-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.4)、[0.2.2-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5)、[0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)是本次跨版本升级的官方发布依据；目标版本包含 Node 最低版本、Cordis、工具注册和 PTC 等变化。
 - [DSH 安装包内容](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.3/apps/cli/README.zh.md#安装包内容)说明随官方 CLI 和 Desktop 附带的升级指南。
 - [DSH 持久化变更记录](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.3/docs/persistence-changes/README.zh.md)说明上游如何记录持久化兼容性和迁移决定。
+- [目标版本 Session 格式](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/session-format-status.zh.md)、[工作目录事件](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/persistence-changes/2026-11-13-workspace-root-change.zh.md)、[操作卡片事件](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/persistence-changes/2026-11-17-action-card-decision-event.zh.md)、[侧边会话头部](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/persistence-changes/2026-11-20-side-session-origin.zh.md)说明默认 V4 日志的实际向后不兼容。
+- [目标版本官方升级指南目录](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.1/docs/upgrade-guide)包含跨版本配置、运行时和 API 迁移；其中 [SQLite 存储迁移](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/upgrade-guide/v0.2.3-alpha.2/sqlite-event-rows/guide.zh.md)、[工具根注册表](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/upgrade-guide/v0.2.3-alpha.2/tool-registry-roots/guide.zh.md)及 [Session Store 拆分](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/upgrade-guide/v0.2.3-alpha.3/session-store-package/guide.zh.md)直接影响本次迁移。
