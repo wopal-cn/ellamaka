@@ -20,7 +20,7 @@ Ellamaka 另有实验性 `@wopal/llm` 执行路径，默认不启用。它包含
 
 ## Design Basis
 
-- [Ellamaka DESIGN](../../../DESIGN.md#provider-credential-storage)：沿用唯一 Home、现有凭据存储、Runtime Provider 服务与 API 投影的职责；变更内置 `wopal` 的模型来源和执行路径，不改变会话、工具、权限的归属。双引擎生命周期仍独立。
+- [Native Runtime](../../../DESIGN-runtime.md#interfaces-and-contracts) 与 [Gateway 凭据存储](../../../DESIGN-config-engine.md#bootstrap-shellenv-and-global-gateway)：沿用唯一 Home、现有凭据存储、Runtime Provider 服务与 API 投影的职责；变更内置 `wopal` 的模型来源和执行路径，不改变会话、工具、权限的归属。双引擎生命周期仍独立。
 - [Config Consumption](../../../DESIGN-config-engine.md)：沿用 canonical settings 与受控全局写入；本提案扩展其写面，不允许空间配置覆盖 Gateway 连接。Runtime 不得向上依赖 private WopalSpace service，由宿主装配连接能力。
 - [DSH Web](../../../DESIGN-dsh.md#web-profile)、[DSH 基础设计](../../../DESIGN-dsh.md#dependency-closure-and-runtime-ownership)、[工具容器](../../../DESIGN-dsh.md#tool-container)：遵守唯一 DSH 闭包、插件装配、profile 生命周期及凭据边界；不把 LLM 调用放进 session-free Tools profile。
 - [Gateway 客户端模型目录提案](../../../../../../projects/wopal-gateway/docs/proposals/implemented/feature/2026-11-27-client-model-catalog.md) 是早期模型元数据、标准推理档位及协议样本的上游契约（其中公开目录结构、字段演进与缓存键能力门禁已由[Gateway 客户端模型元数据标准化决策](../../../../../../projects/wopal-gateway/docs/proposals/implemented/architecture/2026-12-09-client-model-metadata.md)和本仓[Gateway 新模型目录与双引擎适配](./2026-12-09-gateway-catalog-adaptation.md)部分替代）。本提案依赖上游契约，不在客户端自行补全上游能力。
