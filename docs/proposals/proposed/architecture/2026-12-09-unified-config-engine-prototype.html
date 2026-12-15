@@ -1,0 +1,2489 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ellamaka · 配置中心界面原型</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #2e3440;
+        --shell: #272c36;
+        --panel: #303744;
+        --surface: #343c4a;
+        --raised: #3b4252;
+        --hover: #404958;
+        --active: #43546b;
+        --line: #414a59;
+        --weak: #8b95a7;
+        --text: #c9d1dc;
+        --base: #a9b4c3;
+        --blue: #81a1c1;
+        --primary: #5e81ac;
+        --green: #a3be8c;
+        --yellow: #ebcb8b;
+        --red: #d08770;
+        --shadow: 0 22px 70px #11151c70;
+        --r: 8px;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #eceff4;
+        --shell: #dfe5ee;
+        --panel: #f5f7fa;
+        --surface: #fff;
+        --raised: #e8edf4;
+        --hover: #e0e7f0;
+        --active: #d5e2f1;
+        --line: #d6dde7;
+        --weak: #626f84;
+        --text: #2e3440;
+        --base: #3b4252;
+        --blue: #4c709b;
+        --primary: #5e81ac;
+        --green: #527444;
+        --yellow: #966c20;
+        --red: #a94d52;
+        --shadow: 0 22px 70px #2e344026;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--shell);
+        color: var(--text);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled,
+      input:disabled,
+      select:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      button {
+        border: 0;
+        background: transparent;
+      }
+      button:hover:not(:disabled) {
+        background: var(--hover);
+      }
+      button,
+      input,
+      select {
+        border-radius: 6px;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.65;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex-shrink: 0;
+      }
+      code,
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .top {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--bg);
+        font-size: 12px;
+        color: var(--weak);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 650;
+        color: var(--text);
+      }
+      .mark {
+        width: 20px;
+        height: 20px;
+        background: var(--primary);
+        color: white;
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+        font-size: 14px;
+      }
+      .top .right {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .top button {
+        padding: 4px 9px;
+        color: var(--base);
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .demo {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 1px 6px;
+        font-size: 11px;
+      }
+      .workbench {
+        position: absolute;
+        inset: 40px 0 0;
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        grid-template-rows: 37px 1fr 26px;
+        opacity: 0.34;
+        pointer-events: none;
+      }
+      .worktabs {
+        grid-column: 1/-1;
+        display: flex;
+        align-items: center;
+        padding: 0 14px;
+        gap: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .worktabs span {
+        padding: 4px 12px;
+        border-radius: 5px;
+        background: var(--raised);
+      }
+      .worktabs span:first-child {
+        background: transparent;
+      }
+      .workside {
+        border-right: 1px solid var(--line);
+        padding: 18px 14px;
+      }
+      .workside p {
+        padding: 7px 10px;
+        margin: 5px 0;
+        background: var(--bg);
+        border-radius: 4px;
+      }
+      .workmain {
+        padding: 40px;
+        max-width: 800px;
+      }
+      .workmain h2 {
+        font-size: 20px;
+        font-weight: 500;
+      }
+      .workmain .line {
+        height: 9px;
+        background: var(--raised);
+        border-radius: 4px;
+        margin: 14px 0;
+      }
+      .workfoot {
+        grid-column: 1/-1;
+        border-top: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        padding: 3px 14px;
+        font-size: 11px;
+        color: var(--weak);
+      }
+      .stage {
+        position: relative;
+        min-height: calc(100dvh - 40px);
+        display: grid;
+        place-items: center;
+        padding: 24px 24px 30px;
+        background: #161b2350;
+      }
+      .window {
+        width: min(1080px, 100%);
+        height: min(790px, calc(100dvh - 94px));
+        min-height: 420px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .windowbar {
+        height: 49px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        padding: 0 16px 0 20px;
+        border-bottom: 1px solid var(--line);
+        background: var(--bg);
+        gap: 10px;
+      }
+      .windowbar h1 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+      }
+      .windowbar .subtle {
+        color: var(--weak);
+        font-size: 12px;
+      }
+      .windowbar .end {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .iconbtn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 6px;
+        color: var(--base);
+      }
+      .body {
+        display: grid;
+        grid-template-columns: 212px minmax(0, 1fr);
+        flex: 1;
+        min-height: 0;
+      }
+      .nav {
+        background: var(--bg);
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        padding: 14px 12px 12px;
+      }
+      .scope {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        padding: 3px;
+        gap: 3px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--shell);
+        margin-bottom: 13px;
+      }
+      .scope button {
+        padding: 6px 4px;
+        font-size: 13px;
+        color: var(--weak);
+        white-space: nowrap;
+      }
+      .scope button[aria-pressed="true"] {
+        background: var(--raised);
+        color: var(--text);
+        font-weight: 550;
+        box-shadow: 0 1px 2px #0002;
+      }
+      .navscroll {
+        overflow: auto;
+        flex: 1;
+        min-height: 0;
+      }
+      .group {
+        margin: 13px 0 16px;
+      }
+      .group:first-child {
+        margin-top: 1px;
+      }
+      .glabel {
+        padding: 0 8px 6px;
+        font-size: 12px;
+        color: var(--weak);
+        font-weight: 500;
+      }
+      .navitem {
+        height: 33px;
+        display: flex;
+        width: 100%;
+        align-items: center;
+        text-align: left;
+        gap: 10px;
+        padding: 0 9px;
+        border-radius: 6px;
+        color: var(--base);
+        font-weight: 500;
+        margin: 2px 0;
+      }
+      .navitem[aria-current="page"] {
+        background: var(--active);
+        color: var(--text);
+      }
+      .navitem[aria-current="page"] svg {
+        color: var(--blue);
+      }
+      .navitem .tail {
+        margin-left: auto;
+        color: var(--weak);
+        width: 14px;
+      }
+      .navbottom {
+        border-top: 1px solid var(--line);
+        padding: 10px 0 0;
+      }
+      .navbottom .version {
+        font-size: 11px;
+        color: var(--weak);
+        padding: 8px 8px 0;
+      }
+      .spacepick {
+        margin: 1px 0 10px;
+        padding: 9px 8px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+      }
+      .spacepick label {
+        font-size: 11px;
+        color: var(--weak);
+        display: block;
+        margin-bottom: 4px;
+      }
+      .spacepick select {
+        width: 100%;
+        background: var(--bg);
+        padding: 5px 6px;
+        font-size: 12px;
+      }
+      .spacepath {
+        font-size: 10px;
+        color: var(--weak);
+        margin-top: 5px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .main {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+      }
+      .scroll {
+        overflow: auto;
+        flex: 1;
+        scrollbar-width: thin;
+        scrollbar-color: var(--line) transparent;
+      }
+      .content {
+        max-width: 850px;
+        margin: auto;
+        padding: 25px 38px 30px;
+      }
+      .breadcrumb {
+        font-size: 12px;
+        color: var(--weak);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 9px;
+      }
+      .breadcrumb svg {
+        width: 12px;
+        height: 12px;
+      }
+      h2 {
+        font-size: 18px;
+        line-height: 1.4;
+        font-weight: 600;
+        margin: 0 0 5px;
+      }
+      h3 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 0;
+      }
+      .desc {
+        color: var(--weak);
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .head {
+        margin-bottom: 25px;
+      }
+      .section {
+        margin-bottom: 24px;
+      }
+      .sectionhead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 7px;
+      }
+      .sectionhead h3 {
+        margin: 0;
+      }
+      .list {
+        border-radius: 8px;
+        background: var(--surface);
+        padding: 0 14px;
+        overflow: hidden;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 57px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .row:last-child {
+        border-bottom: 0;
+      }
+      .rowtext {
+        min-width: 0;
+        flex: 1;
+      }
+      .label {
+        color: var(--text);
+        font-weight: 500;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--weak);
+        margin-top: 4px;
+        line-height: 1.55;
+      }
+      .control {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+        justify-content: flex-end;
+      }
+      .control select,
+      .control input {
+        max-width: 240px;
+      }
+      .input,
+      select,
+      input[type="text"],
+      input[type="password"],
+      input[type="search"],
+      input[type="number"] {
+        background: var(--bg);
+        border: 1px solid var(--line);
+        padding: 7px 10px;
+        min-height: 32px;
+        outline-offset: 1px;
+        min-width: 0;
+      }
+      select {
+        padding-right: 22px;
+      }
+      input::placeholder {
+        color: var(--weak);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 11px;
+        min-height: 32px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        white-space: nowrap;
+        font-size: 13px;
+      }
+      .btn:hover:not(:disabled) {
+        background: var(--hover);
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: white;
+      }
+      .btn.primary:hover:not(:disabled) {
+        filter: brightness(1.12);
+        background: var(--primary);
+      }
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--blue);
+      }
+      .btn.danger {
+        color: var(--red);
+      }
+      .switch {
+        width: 34px;
+        height: 20px;
+        padding: 2px;
+        background: var(--raised);
+        border: 1px solid var(--weak);
+        border-radius: 20px;
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .switch::after {
+        content: "";
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--weak);
+        transition: transform 0.15s;
+      }
+      .switch[aria-checked="true"] {
+        background: var(--primary);
+        border-color: var(--primary);
+      }
+      .switch[aria-checked="true"]::after {
+        background: white;
+        transform: translateX(14px);
+      }
+      .switch:hover:not(:disabled) {
+        filter: brightness(1.13);
+        background: var(--raised);
+      }
+      .switch[aria-checked="true"]:hover:not(:disabled) {
+        background: var(--primary);
+      }
+      .source {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--weak);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .source::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--weak);
+      }
+      .source.local {
+        color: var(--blue);
+      }
+      .source.local::before {
+        background: var(--blue);
+      }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--weak);
+        white-space: nowrap;
+      }
+      .status i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .status.ok {
+        color: var(--green);
+      }
+      .status.warn {
+        color: var(--yellow);
+      }
+      .status.bad {
+        color: var(--red);
+      }
+      .status.wait {
+        color: var(--blue);
+      }
+      .sourcebar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 8px 0 0;
+        font-size: 12px;
+        color: var(--weak);
+      }
+      .sourcebar .sep {
+        color: var(--line);
+      }
+      .callout {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 11px 12px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        border-radius: 7px;
+        margin-bottom: 17px;
+        color: var(--base);
+        font-size: 12px;
+      }
+      .callout svg {
+        color: var(--blue);
+        margin-top: 2px;
+      }
+      .callout.warn svg {
+        color: var(--yellow);
+      }
+      .callout strong {
+        font-weight: 600;
+        color: var(--text);
+      }
+      .pathline {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--weak);
+        margin-top: 8px;
+      }
+      .pathline code {
+        color: var(--base);
+      }
+      .source-detail {
+        font-size: 12px;
+        background: var(--bg);
+        padding: 10px 12px;
+        margin: 0 0 10px;
+        border-radius: 6px;
+        display: grid;
+        gap: 6px;
+      }
+      .source-detail div {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .pathlist {
+        padding: 0 14px;
+        background: var(--surface);
+        border-radius: 8px;
+      }
+      .pathrow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 10px;
+        align-items: center;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .pathrow:last-child {
+        border-bottom: 0;
+      }
+      .pathrow input {
+        width: 100%;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+      }
+      .addrow {
+        display: flex;
+        gap: 8px;
+        padding: 10px 0;
+      }
+      .addrow input {
+        flex: 1;
+        width: 0;
+      }
+      .error {
+        color: var(--red);
+        font-size: 12px;
+        margin-top: 5px;
+      }
+      .footer {
+        height: 61px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 26px;
+        border-top: 1px solid var(--line);
+        background: var(--panel);
+      }
+      .footer .footmsg {
+        font-size: 12px;
+        color: var(--weak);
+        min-width: 0;
+        flex: 1;
+      }
+      .footer .buttons {
+        display: flex;
+        gap: 8px;
+      }
+      .footmsg strong {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .toast {
+        position: fixed;
+        right: 28px;
+        bottom: 23px;
+        z-index: 15;
+        max-width: 380px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow);
+        border-radius: 8px;
+        padding: 12px 16px;
+        display: none;
+      }
+      .toast.show {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .toast svg {
+        color: var(--green);
+      }
+      .search {
+        width: 100%;
+        margin: 0 0 12px;
+      }
+      .kbd {
+        font:
+          12px ui-monospace,
+          monospace;
+        background: var(--bg);
+        padding: 4px 8px;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        color: var(--base);
+      }
+      .providericon {
+        width: 27px;
+        height: 27px;
+        background: var(--raised);
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+        color: var(--blue);
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .providerlabel {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .providerlabel .hint {
+        margin-top: 1px;
+      }
+      .empty {
+        color: var(--weak);
+        font-size: 13px;
+        padding: 24px;
+        text-align: center;
+      }
+      .modelrow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .modelrow:last-child {
+        border: 0;
+      }
+      .modelrow small {
+        display: block;
+        color: var(--weak);
+      }
+      .dsh {
+        display: none;
+        position: absolute;
+        inset: 0;
+        background: var(--panel);
+        z-index: 3;
+        flex-direction: column;
+      }
+      .dsh.visible {
+        display: flex;
+      }
+      .dshbar {
+        height: 48px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--line);
+        padding: 0 17px;
+      }
+      .dshbar .end {
+        margin-left: auto;
+        position: relative;
+      }
+      .dshmenu {
+        position: absolute;
+        right: 0;
+        top: 38px;
+        width: 170px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        padding: 5px;
+        z-index: 8;
+      }
+      .dshmenu button {
+        width: 100%;
+        text-align: left;
+        padding: 9px;
+      }
+      .dshbody {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 235px 1fr;
+        min-height: 0;
+      }
+      .dshside {
+        background: var(--bg);
+        border-right: 1px solid var(--line);
+        padding: 18px;
+      }
+      .dshcenter {
+        padding: 50px;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        color: var(--weak);
+      }
+      .nativeoverlay {
+        position: absolute;
+        inset: 0;
+        background: #11151c66;
+        display: none;
+        place-items: center;
+        z-index: 9;
+      }
+      .nativeoverlay.show {
+        display: grid;
+      }
+      .nativewindow {
+        width: min(700px, 92%);
+        height: 430px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        display: grid;
+        grid-template-columns: 185px 1fr;
+        overflow: hidden;
+      }
+      .nativeside {
+        background: var(--bg);
+        padding: 16px;
+        border-right: 1px solid var(--line);
+      }
+      .nativecontent {
+        padding: 22px;
+      }
+      .nativecontent header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+      }
+      .nativecontent .desc {
+        margin-bottom: 20px;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .small-note {
+        font-size: 11px;
+        color: var(--weak);
+        margin-top: 8px;
+      }
+      .linklike {
+        color: var(--blue);
+        font-size: 12px;
+        padding: 2px 3px;
+      }
+      .footer .status {
+        white-space: normal;
+      }
+      .responsive {
+        display: none;
+      }
+      @media (max-width: 750px) {
+        .stage {
+          padding: 10px 6px;
+          min-height: calc(100dvh - 40px);
+        }
+        .window {
+          height: calc(100dvh - 62px);
+          min-height: 0;
+        }
+        .body {
+          grid-template-columns: 158px minmax(0, 1fr);
+        }
+        .nav {
+          padding: 10px 6px;
+        }
+        .navitem {
+          font-size: 12px;
+          gap: 6px;
+        }
+        .content {
+          padding: 20px 17px;
+        }
+        .row {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .control {
+          width: 100%;
+          justify-content: flex-start;
+        }
+        .footer {
+          padding: 0 12px;
+        }
+        .windowbar .subtle {
+          display: none;
+        }
+        .pathrow {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .pathrow .status {
+          grid-row: 2;
+        }
+        .dshbody {
+          grid-template-columns: 145px 1fr;
+        }
+        .top .demo {
+          display: none;
+        }
+      }
+      @media (max-width: 430px) {
+        .body {
+          grid-template-columns: 115px minmax(0, 1fr);
+        }
+        .scope {
+          grid-template-columns: 1fr;
+        }
+        .navitem {
+          padding: 0 4px;
+        }
+        .navitem svg {
+          width: 13px;
+          height: 13px;
+        }
+        .navitem .tail {
+          display: none;
+        }
+        .footer .footmsg {
+          font-size: 11px;
+        }
+        .footer .btn {
+          padding: 4px 7px;
+        }
+        .content {
+          padding: 16px 11px;
+        }
+        .list {
+          padding: 0 9px;
+        }
+      }
+      .confirmoverlay {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background: #11151c88;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+      }
+      .confirmbox {
+        width: min(420px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow);
+        border-radius: 10px;
+        padding: 22px;
+      }
+      .confirmbox h2 {
+        font-size: 16px;
+        margin: 0 0 10px;
+      }
+      .confirmbox .actions {
+        display: flex;
+        gap: 8px;
+        justify-content: flex-end;
+        margin-top: 24px;
+        flex-wrap: wrap;
+      }
+      .prototype-control {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 0;
+        color: var(--weak);
+        font-size: 12px;
+      }
+      .prototype-control select {
+        font-size: 12px;
+        min-height: 28px;
+        padding: 3px 8px;
+      }
+      .sourcebar svg {
+        width: 11px;
+        height: 11px;
+        vertical-align: middle;
+      }
+      .scope-note {
+        font-size: 11px;
+        color: var(--weak);
+        padding: 4px 7px 12px;
+      }
+      .dshside {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        padding: 12px 8px 8px;
+      }
+      .dshside-main {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 6px 8px;
+      }
+      .dshfoot {
+        position: relative;
+        flex-shrink: 0;
+        padding: 4px 2px 0;
+      }
+      .dshaccount {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        height: 32px;
+        gap: 8px;
+        text-align: left;
+        padding: 4px 10px;
+        color: var(--text);
+        font-size: 14px;
+        border-radius: 6px;
+      }
+      .dshmore {
+        font-size: 19px;
+        line-height: 14px;
+        letter-spacing: 1px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+      }
+      .dshmenu {
+        left: 0;
+        right: auto;
+        top: auto;
+        bottom: calc(100% + 4px);
+        width: 170px;
+        padding: 4px;
+      }
+      .dshmenu button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 8px 10px;
+      }
+      .dshmenu button[disabled] {
+        color: var(--weak);
+        opacity: 0.6;
+      }
+      .dshmenu button span {
+        display: flex;
+        align-items: center;
+      }
+      .dshbar {
+        height: 44px;
+      }
+      .workbench {
+        grid-template-columns: 44px 196px minmax(0, 1fr);
+        grid-template-rows: 37px minmax(0, 1fr) 26px;
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .activitybar {
+        grid-column: 1;
+        grid-row: 1/3;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 0;
+        border-right: 1px solid var(--line);
+        background: var(--shell);
+      }
+      .activitytop {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .activityicon {
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        padding: 0;
+        color: var(--weak);
+      }
+      .activityicon.selected {
+        color: var(--blue);
+        background: var(--raised);
+      }
+      .activityicon svg {
+        width: 16px;
+        height: 16px;
+      }
+      .worktabs {
+        grid-column: 3;
+        grid-row: 1;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .workside {
+        grid-column: 2;
+        grid-row: 1/3;
+        padding: 0 10px;
+        background: var(--bg);
+      }
+      .workside > div:first-child {
+        display: flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 3px;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--weak);
+      }
+      .workside p {
+        font-size: 12px;
+        padding: 7px 5px;
+      }
+      .workmain {
+        grid-column: 3;
+        grid-row: 2;
+      }
+      .workfoot {
+        grid-column: 1/-1;
+        grid-row: 3;
+      }
+      .stage {
+        pointer-events: auto;
+        background: #161b2350;
+      }
+      .stage.closed {
+        background: transparent;
+        pointer-events: none;
+      }
+      .stage.closed .dsh {
+        pointer-events: auto;
+      }
+      .stage.closed .window {
+        pointer-events: none;
+      }
+      .dsh.visible {
+        pointer-events: auto;
+      }
+      .workbench[inert] {
+        pointer-events: none;
+      }
+      .top .demo {
+        font-size: 11px;
+      }
+      .stage:has(.dsh.visible) {
+        background: transparent;
+      }
+      .stage:has(.dsh.visible) .window {
+        display: none;
+      }
+      @media (max-width: 750px) {
+        .workbench {
+          grid-template-columns: 44px 130px minmax(0, 1fr);
+        }
+        .workside p {
+          font-size: 11px;
+        }
+        .workmain {
+          padding: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="mark">E</span> Ellamaka</div>
+      <span>Workbench</span><span class="demo">交互原型 · 示例数据</span>
+      <div class="right"><button id="themeBtn"></button></div>
+    </header>
+    <div class="workbench" id="workbench">
+      <nav class="activitybar" aria-label="Workbench Activity Bar">
+        <div class="activitytop">
+          <span class="activityicon selected" id="wbChatIcon" title="会话" aria-hidden="true"></span
+          ><span class="activityicon" id="wbFilesIcon" title="文件" aria-hidden="true"></span>
+        </div>
+        <button class="activityicon" id="openSettings" aria-label="ellamaka 设置" title="ellamaka 设置"></button>
+      </nav>
+      <div class="worktabs"><span>◈ General</span><span>wopal-workspace</span><span>DSH</span></div>
+      <aside class="workside">
+        <div>会话　　＋</div>
+        <p>统一配置引擎设计</p>
+        <p>Workbench 界面评审</p>
+        <p>配置继承规则研究</p>
+      </aside>
+      <div class="workmain">
+        <h2>统一配置引擎设计</h2>
+        <div class="line" style="width: 78%"></div>
+        <div class="line" style="width: 63%"></div>
+        <div class="line" style="width: 87%"></div>
+      </div>
+      <div class="workfoot"><span>Space / wopal-workspace</span><span>● Server online</span></div>
+    </div>
+    <div class="stage" id="stage">
+      <section class="window" id="window" aria-label="ellamaka 设置">
+        <div class="windowbar">
+          <h1>ellamaka 设置</h1>
+          <div class="end">
+            <span class="status ok"><i></i>本机 Server</span
+            ><button class="iconbtn" id="closeSettings" title="关闭设置" aria-label="关闭设置"></button>
+          </div>
+        </div>
+        <div class="body">
+          <aside class="nav">
+            <div class="scope" aria-label="设置作用域">
+              <button data-scope="global" aria-pressed="true">全局设置</button
+              ><button data-scope="space" aria-pressed="false">空间设置</button>
+            </div>
+            <div id="spacePick"></div>
+            <nav class="navscroll" id="nav"></nav>
+            <div class="navbottom">
+              <button class="navitem" id="toDsh"></button>
+              <div class="version">Ellamaka · 设计评审</div>
+            </div>
+          </aside>
+          <main class="main">
+            <div class="scroll" id="scroll"><div class="content" id="content"></div></div>
+            <footer class="footer" id="footer"></footer>
+          </main>
+        </div>
+      </section>
+      <section class="dsh" id="dsh" aria-label="DSH 页面示意">
+        <header class="dshbar">
+          <button class="btn ghost" id="backWorkbench">‹ Workbench</button><strong>DeepSeek Harness</strong
+          ><span class="demo">导航流程示意</span>
+        </header>
+        <div class="dshbody">
+          <div class="dshside">
+            <div class="dshside-main">
+              <h3>会话</h3>
+              <div class="navitem">当前 DSH 会话</div>
+            </div>
+            <div class="dshfoot">
+              <div class="dshmenu hidden" id="accountMenu" role="menu">
+                <button id="nativeSettings" role="menuitem"><span id="nativeSettingsIcon"></span>设置</button
+                ><button type="button" disabled role="menuitem">意见反馈</button
+                ><button type="button" disabled role="menuitem">登录</button>
+              </div>
+              <button class="dshaccount" id="account" aria-label="账号菜单" aria-haspopup="menu" aria-expanded="false">
+                <span class="dshmore">···</span><span>更多</span>
+              </button>
+            </div>
+          </div>
+          <div class="dshcenter">
+            <div>
+              <h2>DSH 页面</h2>
+              <p>保留左侧栏底部的「更多」设置入口。</p>
+              <p class="small-note">仅演示设置导航。</p>
+            </div>
+          </div>
+        </div>
+        <div class="nativeoverlay" id="nativeOverlay">
+          <div class="nativewindow">
+            <div class="nativeside">
+              <div class="glabel">Settings</div>
+              <button class="navitem" data-native="General">General</button
+              ><button class="navitem" data-native="Models">Models</button
+              ><button class="navitem" data-native="Plugins">Plugins</button
+              ><button class="navitem" data-native="ellamaka 设置">ellamaka 设置</button>
+            </div>
+            <div class="nativecontent">
+              <header>
+                <h2 id="nativeTitle">General</h2>
+                <button class="iconbtn" id="nativeClose" aria-label="关闭 DSH 设置">×</button>
+              </header>
+              <div id="nativeBody"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <div class="confirmoverlay hidden" id="confirmOverlay">
+      <section
+        class="confirmbox"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirmTitle"
+        aria-describedby="confirmDescription"
+      >
+        <h2 id="confirmTitle">保存设置？</h2>
+        <p class="desc" id="confirmDescription">当前有未保存的修改。离开前请选择保存、放弃或取消。</p>
+        <div class="actions">
+          <button class="btn" id="confirmCancel">取消</button
+          ><button class="btn danger" id="confirmDiscard">放弃修改</button
+          ><button class="btn primary" id="confirmSave">保存并继续</button>
+        </div>
+      </section>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const icons = {
+        settings:
+          '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2.2 2.2m9.6 9.6L19 19M5 19l2.2-2.2m9.6-9.6L19 5"/><circle cx="12" cy="12" r="7"/>',
+        keyboard:
+          '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 13h.1M10 13h.1M14 13h.1M18 13h.1M8 16h8"/>',
+        providers:
+          '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="15" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/>',
+        models: '<path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+        terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 4 3-4 3m7 0h3"/>',
+        shield: '<path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
+        memory: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+        logs: '<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/>',
+        dsh: '<path d="M3 9c4 0 4-5 9-5s5 5 9 5c-1 7-4 11-9 11S4 16 3 9zM8 12h.1m8 0h.1"/>',
+        external: '<path d="M13 5h6v6m0-6-9 9M10 5H5v14h14v-5"/>',
+        close: '<path d="m6 6 12 12M18 6 6 18"/>',
+        chev: '<path d="m9 6 6 6-6 6"/>',
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        check: '<path d="m5 12 4 4L19 6"/>',
+        reset: '<path d="M3 11a9 9 0 1 1 3 7m-3-7V5m0 6h6"/>',
+        moon: '<path d="M20 15a9 9 0 1 1-11-11 8 8 0 0 0 11 11z"/>',
+        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+        search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+      }
+      const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (icons[n] || icons.settings) + "</svg>"
+      const esc = (v) =>
+        String(v ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        )
+      const clone = (o) => JSON.parse(JSON.stringify(o))
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+      const spaces = { "wopal-workspace": "~/coding/wopal/wopal-workspace", "demo-space": "~/coding/demo-space" }
+      const defaults = {
+        shell: "自动检测",
+        defaultModel: "自动选择",
+        defaultAgent: "wopal",
+        sandbox: true,
+        sandboxMode: "workspace-write",
+        memory: true,
+        log: "INFO",
+        compaction: true,
+      }
+      const initial = {
+        global: {
+          dshWeb: true,
+          roots: ["~/.npm", "~/.bun", "~/tmp"],
+          shellEnv: "inherit",
+          shellList: "",
+          gateway: "https://gateway.example.invalid/v1",
+          ...defaults,
+        },
+        space: { "wopal-workspace": { sandboxMode: "read-only" }, "demo-space": {} },
+        prefs: {
+          language: "简体中文",
+          scheme: "深色",
+          theme: "Ellamaka",
+          font: 14,
+          reasoning: true,
+          shellParts: false,
+          editParts: false,
+          progress: true,
+          notifyAgent: true,
+          notifyPermission: true,
+          notifyError: true,
+          soundAgent: "默认",
+          soundPermission: "默认",
+          soundError: "无",
+          updates: true,
+          releaseNotes: true,
+          model1: true,
+          model2: true,
+          model3: false,
+        },
+      }
+      let saved = clone(initial),
+        draft = clone(initial),
+        scope = "global",
+        page = "execution",
+        space = "wopal-workspace",
+        details = new Set(),
+        outcomes = {},
+        toastTimer,
+        filter = "",
+        gatewayConnected = true,
+        gatewayDraft = initial.global.gateway,
+        guardNext = null,
+        guardFocus = null,
+        rootDemo = "pending",
+        providers = { OpenAI: true, Anthropic: false, Google: false, 自定义供应商: false },
+        startedDsh = true
+      const distributed = {
+        "wopal-workspace": { defaultAgent: "wopal", sandbox: true, memory: true },
+        "demo-space": { defaultAgent: "wopal" },
+      }
+      const navs = {
+        global: [
+          [
+            "客户端",
+            [
+              ["general", "常规", "settings"],
+              ["shortcuts", "快捷键", "keyboard"],
+            ],
+          ],
+          [
+            "模型与连接",
+            [
+              ["providers", "模型供应商", "providers"],
+              ["models", "模型", "models"],
+            ],
+          ],
+          [
+            "产品配置",
+            [
+              ["runtime", "运行时", "settings"],
+              ["execution", "执行", "terminal"],
+              ["memory", "记忆", "memory"],
+              ["logging", "日志", "logs"],
+            ],
+          ],
+        ],
+        space: [
+          [
+            "空间配置",
+            [
+              ["runtime", "运行时", "settings"],
+              ["execution", "执行", "terminal"],
+              ["memory", "记忆", "memory"],
+            ],
+          ],
+        ],
+      }
+      const pageTitles = {
+        general: "常规",
+        shortcuts: "快捷键",
+        providers: "模型供应商",
+        models: "模型",
+        runtime: "运行时",
+        execution: "执行",
+        memory: "记忆",
+        logging: "日志",
+      }
+      const fieldPolicies = {
+        dshWeb: "restart",
+        roots: "reload",
+        shellEnv: "restart",
+        shellList: "restart",
+        shell: "pending",
+        defaultModel: "pending",
+        defaultAgent: "pending",
+        sandbox: "pending",
+        sandboxMode: "pending",
+        memory: "pending",
+        log: "pending",
+        compaction: "pending",
+        gateway: "live",
+      }
+      function scopeData(o) {
+        return scope === "global" ? o.global : o.space[space]
+      }
+      function own(key, o = draft) {
+        return Object.hasOwn(scopeData(o), key)
+      }
+      function inherited(key, o = draft) {
+        if (scope === "global") return defaults[key]
+        return Object.hasOwn(distributed[space] || {}, key) ? distributed[space][key] : (o.global[key] ?? defaults[key])
+      }
+      function val(key, o = draft) {
+        return own(key, o) ? scopeData(o)[key] : inherited(key, o)
+      }
+      function dirty() {
+        return !same(scopeData(draft), scopeData(saved))
+      }
+      function gatewayDirty() {
+        return gatewayDraft !== saved.global.gateway || Boolean($("gatewayKey")?.value)
+      }
+      function changed(key) {
+        return !same(val(key), val(key, saved)) || own(key) !== own(key, saved)
+      }
+      function update(key, value) {
+        scopeData(draft)[key] = value
+        render(false)
+      }
+      function pref(key, value) {
+        draft.prefs[key] = value
+        saved.prefs[key] = value
+        render(false)
+        toast("客户端偏好已更新")
+      }
+      function source(key) {
+        if (scope === "global") return '<span class="source">全局设置</span>'
+        if (own(key)) return '<span class="source local">空间本地覆盖</span>'
+        return (
+          '<span class="source">' +
+          (Object.hasOwn(distributed[space] || {}, key) ? "空间分发默认" : "继承全局") +
+          "</span>"
+        )
+      }
+      function status(label, type = "") {
+        return '<span class="status ' + type + '"><i></i>' + esc(label) + "</span>"
+      }
+      function policy(key) {
+        if (key === "roots" && rootDemo !== "pending" && !changed(key)) {
+          return status(
+            {
+              applying: "应用中（模拟）",
+              applied: "已生效（模拟）",
+              partial: "部分生效（模拟）",
+              failed: "应用失败（模拟）",
+            }[rootDemo],
+            { applying: "wait", applied: "ok", partial: "warn", failed: "bad" }[rootDemo],
+          )
+        }
+        if (changed(key)) return status("未保存", "warn")
+        const o = outcomes[scope + ":" + (scope === "space" ? space : "") + ":" + key]
+        if (o) return status(o.label, o.type)
+        if (fieldPolicies[key] === "restart") return status("变更需重启")
+        if (fieldPolicies[key] === "reload") return status("局部重载 · 待验证")
+        if (fieldPolicies[key] === "pending") return status("生效方式待确认")
+        return ""
+      }
+      function switcher(key, value, kind = "field", disabled = false) {
+        return (
+          '<button type="button" class="switch" role="switch" aria-label="' +
+          esc(key) +
+          '" aria-checked="' +
+          Boolean(value) +
+          '" data-' +
+          kind +
+          '="' +
+          esc(key) +
+          '" data-toggle="1" ' +
+          (disabled ? "disabled" : "") +
+          "></button>"
+        )
+      }
+      function select(key, value, options, kind = "field", disabled = false) {
+        return (
+          '<select aria-label="' +
+          esc(key) +
+          '" data-' +
+          kind +
+          '="' +
+          esc(key) +
+          '" ' +
+          (disabled ? "disabled" : "") +
+          ">" +
+          options
+            .map((v) => "<option " + (String(v) === String(value) ? "selected" : "") + ">" + esc(v) + "</option>")
+            .join("") +
+          "</select>"
+        )
+      }
+      function textinput(key, value, kind = "field", placeholder = "") {
+        return (
+          '<input type="text" aria-label="' +
+          esc(key) +
+          '" data-' +
+          kind +
+          '="' +
+          esc(key) +
+          '" value="' +
+          esc(value) +
+          '" placeholder="' +
+          esc(placeholder) +
+          '">'
+        )
+      }
+      function button(label, action, cls = "", ic = "") {
+        return (
+          '<button class="btn ' +
+          cls +
+          '" data-action="' +
+          esc(action) +
+          '">' +
+          (ic ? icon(ic) : "") +
+          esc(label) +
+          "</button>"
+        )
+      }
+      function row(title, description, control, extra = "") {
+        return (
+          '<div class="row"><div class="rowtext"><div class="label">' +
+          title +
+          "</div>" +
+          (description ? '<div class="hint">' + description + "</div>" : "") +
+          extra +
+          '</div><div class="control">' +
+          control +
+          "</div></div>"
+        )
+      }
+      function group(title, rows, extra = "") {
+        return (
+          '<section class="section"><div class="sectionhead"><h3>' +
+          title +
+          "</h3>" +
+          extra +
+          '</div><div class="list">' +
+          rows +
+          "</div></section>"
+        )
+      }
+      function callout(message, warn = false) {
+        return '<div class="callout ' + (warn ? "warn" : "") + '">' + icon("info") + "<div>" + message + "</div></div>"
+      }
+      function field(key, title, hint, control) {
+        let more =
+          '<div class="sourcebar">' +
+          source(key) +
+          (policy(key) ? '<span class="sep">·</span>' + policy(key) : "") +
+          (scope === "space"
+            ? '<button class="linklike" data-explain="' + key + '">查看来源 ' + icon("chev") + "</button>"
+            : "") +
+          "</div>"
+        if (scope === "space" && own(key)) control += button("恢复继承", "reset:" + key, "ghost", "reset")
+        let r = row(esc(title), hint, control, more)
+        if (details.has(key) && scope === "space") {
+          const d = distributed[space] || {}
+          r +=
+            '<div class="source-detail"><div><span>用户全局</span><code>' +
+            esc(draft.global[key] ?? defaults[key]) +
+            "</code></div><div><span>空间分发默认 · 只读</span><code>" +
+            esc(Object.hasOwn(d, key) ? d[key] : "未设置") +
+            "</code></div><div><span>空间本地</span><code>" +
+            esc(own(key) ? val(key) : "未覆盖") +
+            "</code></div><div><strong>文件求值结果</strong><code>" +
+            esc(val(key)) +
+            "</code></div></div>"
+        }
+        return r
+      }
+      function prefrow(key, title, hint, options) {
+        return row(
+          title,
+          hint,
+          options ? select(key, draft.prefs[key], options, "pref") : switcher(key, draft.prefs[key], "pref"),
+        )
+      }
+      function scopeHead(description) {
+        return (
+          '<div class="head"><div class="breadcrumb">' +
+          (scope === "global" ? "全局设置" : "空间设置 " + icon("chev") + " " + esc(space)) +
+          icon("chev") +
+          esc(pageTitles[page]) +
+          "</div><h2>" +
+          esc(pageTitles[page]) +
+          '</h2><p class="desc">' +
+          description +
+          "</p></div>"
+        )
+      }
+      function spaceInfo() {
+        return callout(
+          "修改仅写入 <strong>" +
+            esc(space) +
+            '</strong> 的本地覆盖。恢复继承会删除覆盖，不复制上层值。<div class="pathline"><code>.wopal/config/settings.local.jsonc</code></div>',
+        )
+      }
+      function general() {
+        return (
+          scopeHead("管理当前客户端的外观和使用偏好，不修改服务器产品配置。") +
+          group(
+            "常规",
+            prefrow("language", "语言", "设置 Workbench 的显示语言。", ["简体中文", "English"]) +
+              prefrow("reasoning", "显示推理摘要", "在聊天中显示模型推理摘要。") +
+              prefrow("shellParts", "展开 Shell 工具", "默认展开命令执行详情。") +
+              prefrow("editParts", "展开编辑工具", "默认展开文件变更详情。") +
+              prefrow("progress", "会话进度条", "显示会话运行进度。"),
+          ) +
+          group(
+            "外观",
+            prefrow("scheme", "颜色模式", "浅色、深色或跟随系统。", ["深色", "浅色", "跟随系统"]) +
+              prefrow("theme", "主题", "保持 Workbench 的主题偏好。", ["Ellamaka", "其他主题（示意）"]) +
+              row(
+                "字号",
+                "聊天与工作区域的字体大小。",
+                '<input type="number" min="10" max="24" value="' +
+                  draft.prefs.font +
+                  '" data-pref="font" aria-label="字号">',
+              ),
+          ) +
+          group(
+            "通知",
+            prefrow("notifyAgent", "Agent 完成", "任务完成时通知。") +
+              prefrow("notifyPermission", "权限请求", "需要授权时通知。") +
+              prefrow("notifyError", "错误通知", "发生错误时通知。"),
+          ) +
+          group(
+            "提示音",
+            prefrow("soundAgent", "Agent 完成", "完成提示音。", ["默认", "无"]) +
+              prefrow("soundPermission", "权限请求", "权限提示音。", ["默认", "无"]) +
+              prefrow("soundError", "错误", "错误提示音。", ["默认", "无"]),
+          ) +
+          group(
+            "更新",
+            prefrow("updates", "启动时检查更新", "仅 Desktop 支持实际检查。") +
+              prefrow("releaseNotes", "版本说明", "更新后显示版本说明。") +
+              row("检查更新", "原型不访问发布服务。", button("检查更新", "checkUpdate")),
+          )
+        )
+      }
+      function shortcuts() {
+        return (
+          scopeHead("沿用 Workbench 的客户端快捷键设置；以下键位仅为布局示意。") +
+          group(
+            "应用与导航",
+            [
+              ["打开设置", "⌘ ,"],
+              ["命令面板", "⌘ ⇧ P"],
+              ["搜索", "⌘ K"],
+              ["新建会话", "⌘ N"],
+            ]
+              .map((x) =>
+                row(
+                  x[0],
+                  "示例键位",
+                  '<button class="kbd" data-action="key:' + esc(x[0]) + '">' + esc(x[1]) + "</button>",
+                ),
+              )
+              .join(""),
+          ) +
+          group("操作", row("恢复默认快捷键", "仅演示交互，不修改系统快捷键。", button("恢复默认", "resetKeys")))
+        )
+      }
+      function providersPage() {
+        return (
+          scopeHead("管理模型供应商及共享 Gateway 连接。连接凭据由各专用管理入口维护。") +
+          '<section class="section"><div class="sectionhead"><h3>Wopal Gateway</h3>' +
+          status(gatewayConnected ? "已连接 · 示例" : "未连接", gatewayConnected ? "ok" : "") +
+          '</div><div class="list">' +
+          row(
+            "服务地址",
+            "供 Native 和 DSH 共同使用。",
+            textinput("gateway", gatewayDraft, "gateway", "https://gateway.example.invalid/v1"),
+          ) +
+          row(
+            "API Key",
+            "凭据由 Auth 保存，不写入 settings.jsonc。",
+            '<input type="password" id="gatewayKey" placeholder="' +
+              (gatewayConnected ? "已保存（示例）" : "输入密钥（原型）") +
+              '" autocomplete="off">',
+          ) +
+          row(
+            "连接与模型目录",
+            "验证连接后保存；原型不会发送网络请求。",
+            button("测试并保存", "gatewaySave", "primary") + button("刷新模型", "gatewayRefresh"),
+          ) +
+          row("断开 Gateway", "仅专用入口可以清除连接与凭据。", button("断开", "gatewayDisconnect", "danger")) +
+          "</div></section>" +
+          group(
+            "其他模型供应商",
+            Object.entries(providers)
+              .map(([name, connected]) =>
+                row(
+                  '<span class="providerlabel"><span class="providericon">' +
+                    esc(name.slice(0, 1)) +
+                    "</span>" +
+                    esc(name) +
+                    "</span>",
+                  connected ? "已连接（示例）" : "通过现有供应商连接流程管理。",
+                  button(
+                    connected ? "断开" : "连接",
+                    "provider:" + name,
+                    connected ? "ghost" : "",
+                    connected ? "" : "plus",
+                  ),
+                ),
+              )
+              .join(""),
+          )
+        )
+      }
+      function models() {
+        const items = [
+          ["Wopal Gateway", "示例编码模型 A", "model1"],
+          ["Wopal Gateway", "示例通用模型 B", "model2"],
+          ["OpenAI", "示例模型 C", "model3"],
+        ]
+        return (
+          scopeHead("控制模型选择器中显示的模型。这里不设置空间默认模型，也不修改当前会话的选择。") +
+          '<input class="search" type="search" id="modelSearch" placeholder="搜索模型…" value="' +
+          esc(filter) +
+          '">' +
+          group(
+            "模型可见性",
+            items
+              .filter((x) => x.slice(0, 2).join(" ").toLowerCase().includes(filter.toLowerCase()))
+              .map(
+                (x) =>
+                  '<div class="modelrow"><div>' +
+                  esc(x[1]) +
+                  "<small>" +
+                  esc(x[0]) +
+                  "</small></div>" +
+                  switcher(x[2], draft.prefs[x[2]], "pref") +
+                  "</div>",
+              )
+              .join("") || '<div class="empty">没有匹配的模型</div>',
+          )
+        )
+      }
+      function runtime() {
+        return (
+          scopeHead(
+            scope === "space"
+              ? "设置当前空间的运行默认值，不修改既有会话的模型、推理档位或授权。"
+              : "设置 Native Runtime 的默认行为及 DSH Web 宿主开关。",
+          ) +
+          (scope === "space" ? spaceInfo() : "") +
+          group(
+            "默认模型与 Agent",
+            field(
+              "defaultModel",
+              "默认模型",
+              "新会话的默认值；已有会话选择保持不变。",
+              select("defaultModel", val("defaultModel"), ["自动选择", "示例编码模型 A", "示例通用模型 B"]),
+            ) +
+              field(
+                "defaultAgent",
+                "默认 Agent",
+                "默认 Agent 候选，最终字段范围待确认。",
+                select("defaultAgent", val("defaultAgent"), ["wopal", "fae", "rook"]),
+              ) +
+              field(
+                "compaction",
+                "自动压缩",
+                "在适用的会话中管理上下文；消费策略待核实。",
+                switcher("compaction", val("compaction")),
+              ),
+          ) +
+          (scope === "global"
+            ? group(
+                "DSH Web",
+                field(
+                  "dshWeb",
+                  "启用 DSH Web",
+                  "保存后需重启当前 Server；实际运行状态独立显示。" +
+                    '<div class="sourcebar">' +
+                    status(startedDsh ? "当前运行：已启用" : "当前运行：已禁用", startedDsh ? "ok" : "") +
+                    "</div>",
+                  switcher("dshWeb", val("dshWeb")),
+                ),
+              )
+            : "")
+        )
+      }
+      function rootPreview() {
+        if (rootDemo === "pending") return ""
+        const messages = {
+          applying: "Web：应用中 · Tools：应用中",
+          applied: "Web：已应用 · Tools：已应用（模拟）",
+          partial: "Web：已应用 · Tools：应用失败，旧权限可能仍存在（模拟）",
+          failed: "Web / Tools：应用失败，权限状态尚未确认（模拟）",
+        }
+        return callout(
+          "<strong>应用结果示例：</strong> " +
+            messages[rootDemo] +
+            (rootDemo === "partial" || rootDemo === "failed"
+              ? '<div class="hint">不能确认撤销成功。请检查错误并重新应用或重启对应服务。</div>'
+              : ""),
+          rootDemo === "partial" || rootDemo === "failed",
+        )
+      }
+      function execution() {
+        if (scope === "space")
+          return (
+            scopeHead("管理空间采用的工具后端与默认沙箱模式。全局额外可写目录不在此处编辑。") +
+            spaceInfo() +
+            group(
+              "工具执行",
+              field(
+                "shell",
+                "默认 Shell",
+                "设置本空间默认命令执行环境（候选）。",
+                select("shell", val("shell"), ["自动检测", "/bin/zsh", "/bin/bash"]),
+              ) +
+                field(
+                  "sandbox",
+                  "使用 DSH 沙箱",
+                  "控制当前空间是否采用 DSH Tools 后端。",
+                  switcher("sandbox", val("sandbox")),
+                ) +
+                field(
+                  "sandboxMode",
+                  "默认沙箱模式",
+                  "影响默认选择，不替代会话显式授权。",
+                  select("sandboxMode", val("sandboxMode"), ["read-only", "workspace-write", "full-access"]),
+                ),
+            ) +
+            callout(
+              "全局额外可写目录由全局「执行」页管理。当前空间不可覆盖。 " +
+                button("前往全局执行", "globalExecution", "ghost", "external"),
+            )
+          )
+        let list = val("roots")
+          .map(
+            (p, i) =>
+              '<div class="pathrow"><div><input aria-label="可写目录 ' +
+              (i + 1) +
+              '" type="text" data-root="' +
+              i +
+              '" value="' +
+              esc(p) +
+              '"><div class="hint">' +
+              (p.startsWith("~") ? "物理路径示例：/Users/demo" + esc(p.slice(1)) : "路径校验仅为示意") +
+              "</div></div>" +
+              status(validPath(p) ? "路径有效（示例）" : "格式无效", validPath(p) ? "ok" : "bad") +
+              '<button class="iconbtn" title="删除目录" aria-label="删除目录" data-remove-root="' +
+              i +
+              '">' +
+              icon("close") +
+              "</button></div>",
+          )
+          .join("")
+        return (
+          scopeHead("管理服务器本机执行环境与沙箱可写目录。全局独占设置不允许空间覆盖。") +
+          '<section class="section"><div class="sectionhead"><h3>沙箱额外可写目录</h3>' +
+          policy("roots") +
+          '</div><p class="desc" style="margin-bottom:10px">为 workspace-write 模式添加工作区之外的可写目录。删除只撤销此设置贡献的权限。</p><div class="pathlist">' +
+          (list || '<div class="empty">没有额外可写目录</div>') +
+          '<form class="addrow" id="addRootForm"><input id="newRoot" type="text" placeholder="输入绝对路径或 ~/…"><button class="btn" type="submit">' +
+          icon("plus") +
+          '添加目录</button></form><div class="error" id="rootError"></div></div><div class="pathline"><code>wopal.execution.execWritableRoots</code><span>· 全局独占</span></div><div class="prototype-control"><span>原型状态演示（非真实服务）</span><select id="rootDemo" aria-label="模拟生效状态">' +
+          [
+            ["pending", "默认 / 等待验证"],
+            ["applying", "应用中"],
+            ["applied", "已生效"],
+            ["partial", "部分生效"],
+            ["failed", "应用失败"],
+          ]
+            .map(([v, n]) => '<option value="' + v + '" ' + (v === rootDemo ? "selected" : "") + ">" + n + "</option>")
+            .join("") +
+          "</select></div>" +
+          rootPreview() +
+          "</section>" +
+          callout(
+            "<strong>权限生效需要真实验证。</strong> 原型只演示保存、应用中及失败状态，不代表 DSH Web / Tools 已获得或撤销权限。",
+          ) +
+          group(
+            "Shell 环境",
+            field(
+              "shellEnv",
+              "登录 Shell 环境",
+              "启动时继承、允许列表或拒绝列表。变更需要重启对应服务。",
+              select("shellEnv", val("shellEnv"), ["inherit", "allowlist", "denylist"]),
+            ) +
+              (val("shellEnv") !== "inherit"
+                ? field(
+                    "shellList",
+                    "变量列表",
+                    "支持精确变量名及尾部 *；逗号分隔示意。",
+                    textinput("shellList", val("shellList")),
+                  )
+                : "") +
+              field(
+                "shell",
+                "默认 Shell",
+                "Native Runtime 默认执行环境（候选）。",
+                select("shell", val("shell"), ["自动检测", "/bin/zsh", "/bin/bash"]),
+              ),
+          ) +
+          group(
+            "工具执行默认值",
+            field("sandbox", "默认采用 DSH 沙箱", "空间可以覆盖该默认值。", switcher("sandbox", val("sandbox"))) +
+              field(
+                "sandboxMode",
+                "默认沙箱模式",
+                "空间可继承或覆盖，不影响已有会话的显式选择。",
+                select("sandboxMode", val("sandboxMode"), ["read-only", "workspace-write", "full-access"]),
+              ),
+          )
+        )
+      }
+      function memory() {
+        return (
+          scopeHead("记忆插件行为配置示意，具体字段及插件 Schema 仍需核实。") +
+          (scope === "space" ? spaceInfo() : "") +
+          group(
+            "记忆服务",
+            field(
+              "memory",
+              "启用记忆",
+              "设置 wopal-plugin 的记忆能力；不配置时不影响基本使用。",
+              switcher("memory", val("memory")),
+            ),
+          ) +
+          callout("LLM / Embedding 端点和密钥引用暂不在此原型中确定具体字段；实际插件定义核实后补齐。")
+        )
+      }
+      function logging() {
+        return (
+          scopeHead("管理产品日志的全局持久配置。命令行或环境变量可能覆盖该值。") +
+          group(
+            "日志级别",
+            field(
+              "log",
+              "默认日志级别",
+              "TRACE 仍通过命令行按类别选择。",
+              select("log", val("log"), ["DEBUG", "INFO", "WARN", "ERROR"]),
+            ),
+          ) +
+          callout("运行中的实际日志级别和配置生效方式仍需按消费者核实。CLI 自身轮转策略暂未确定是否提供专用页面。")
+        )
+      }
+      const renderers = { general, shortcuts, providers: providersPage, models, runtime, execution, memory, logging }
+      function render(resetScroll = true) {
+        const top = $("scroll").scrollTop
+        document
+          .querySelectorAll("[data-scope]")
+          .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.scope === scope)))
+        $("spacePick").innerHTML =
+          scope === "space"
+            ? '<div class="spacepick"><label for="spaceSelect">当前配置目标</label><select id="spaceSelect">' +
+              Object.keys(spaces)
+                .map((x) => "<option " + (x === space ? "selected" : "") + ">" + esc(x) + "</option>")
+                .join("") +
+              '</select><div class="spacepath" title="' +
+              esc(spaces[space]) +
+              '">' +
+              esc(spaces[space]) +
+              "</div></div>"
+            : ""
+        $("nav").innerHTML = navs[scope]
+          .map(
+            ([g, items]) =>
+              '<div class="group"><div class="glabel">' +
+              g +
+              "</div>" +
+              items
+                .map(
+                  ([id, title, ic]) =>
+                    '<button class="navitem" data-page="' +
+                    id +
+                    '" ' +
+                    (page === id ? 'aria-current="page"' : "") +
+                    ">" +
+                    icon(ic) +
+                    title +
+                    "</button>",
+                )
+                .join("") +
+              "</div>",
+          )
+          .join("")
+        $("content").innerHTML = renderers[page]()
+        $("scroll").scrollTop = resetScroll ? 0 : top
+        renderFooter()
+        $("toDsh").innerHTML = icon("dsh") + "DSH 设置" + icon("external").replace("<svg", '<svg class="tail"')
+        $("themeBtn").innerHTML =
+          icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon") +
+          (document.documentElement.dataset.theme === "dark" ? "浅色" : "深色")
+      }
+      function renderFooter() {
+        const managed = !["general", "shortcuts", "models", "providers"].includes(page)
+        $("footer").innerHTML =
+          '<div class="footmsg">' +
+          (dirty() || (page === "providers" && gatewayDirty())
+            ? status("有未保存的设置修改", "warn")
+            : managed
+              ? "<strong>" +
+                (scope === "space" ? "空间本地配置" : "用户全局配置") +
+                "</strong><br>" +
+                (scope === "space" ? "仅影响 " + esc(space) : "$WOPAL_HOME/config/settings.jsonc")
+              : "客户端或专用管理操作 · 独立保存") +
+          '</div><div class="buttons">' +
+          (managed
+            ? '<button class="btn" data-action="discard" ' +
+              (!dirty() ? "disabled" : "") +
+              '>放弃修改</button><button class="btn primary" data-action="save" ' +
+              (!dirty() ? "disabled" : "") +
+              ">保存修改</button>"
+            : button("完成", "close", "")) +
+          "</div>"
+      }
+      function toast(msg) {
+        $("toast").innerHTML = icon("check") + "<span>" + esc(msg) + "</span>"
+        $("toast").classList.add("show")
+        clearTimeout(toastTimer)
+        toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3200)
+      }
+      function validPath(p) {
+        return !p.includes("\0") && (p.startsWith("/") || p === "~" || p.startsWith("~/"))
+      }
+      function save() {
+        if (scope === "global" && draft.global.roots.some((p) => !validPath(p))) {
+          alert("存在格式无效的路径，请使用绝对路径或 ~/…")
+          return false
+        }
+        const keys = new Set([...Object.keys(scopeData(draft)), ...Object.keys(scopeData(saved))])
+        const changes = [...keys].filter(changed)
+        if (!changes.length) return true
+        if (scope === "global") saved.global = clone(draft.global)
+        else saved.space[space] = clone(draft.space[space])
+        const prefix = scope + ":" + (scope === "space" ? space : "") + ":"
+        for (const k of changes) {
+          const p = fieldPolicies[k]
+          outcomes[prefix + k] =
+            p === "restart"
+              ? {
+                  label: k === "dshWeb" && val(k) === startedDsh ? "与当前运行一致" : "已保存 · 需重启",
+                  type: k === "dshWeb" && val(k) === startedDsh ? "ok" : "warn",
+                }
+              : p === "reload"
+                ? { label: "已保存 · 等待验证", type: "wait" }
+                : { label: "已保存 · 生效待确认", type: "wait" }
+        }
+        render(false)
+        toast("示例配置已保存；不代表真实宿主已生效")
+        return true
+      }
+      function saveGateway() {
+        if (!/^https:\/\//.test(gatewayDraft) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(gatewayDraft)) {
+          alert("地址格式无效：仅 HTTPS 或本机 HTTP。")
+          return false
+        }
+        saved.global.gateway = gatewayDraft
+        draft.global.gateway = gatewayDraft
+        gatewayConnected = true
+        render(false)
+        toast("连接验证及保存成功（模拟）")
+        return true
+      }
+      function guard(next) {
+        if (!dirty() && !(page === "providers" && gatewayDirty())) {
+          next()
+          return
+        }
+        guardNext = next
+        guardFocus = document.activeElement
+        $("confirmDescription").textContent =
+          page === "providers"
+            ? "当前 Gateway 连接有未保存的修改。请选择保存、放弃或取消。"
+            : "当前配置有未保存的修改。离开前请选择保存、放弃或取消。"
+        $("confirmOverlay").classList.remove("hidden")
+        $("confirmCancel").focus()
+      }
+      function finishGuard(mode) {
+        const next = guardNext
+        if (mode === "save" && !(page === "providers" ? saveGateway() : save())) return
+        if (mode === "discard") {
+          if (scope === "global") draft.global = clone(saved.global)
+          else draft.space[space] = clone(saved.space[space])
+          gatewayDraft = saved.global.gateway
+        }
+        guardNext = null
+        $("confirmOverlay").classList.add("hidden")
+        if (mode === "cancel") {
+          render(false)
+          guardFocus?.focus()
+          return
+        }
+        if (next) next()
+      }
+      $("confirmCancel").onclick = () => finishGuard("cancel")
+      $("confirmDiscard").onclick = () => finishGuard("discard")
+      $("confirmSave").onclick = () => finishGuard("save")
+      function navigate(nextScope, nextPage) {
+        guard(() => {
+          scope = nextScope
+          page = nextPage
+          details.clear()
+          filter = ""
+          render()
+        })
+      }
+      function openProduct() {
+        $("dsh").classList.remove("visible")
+        $("nativeOverlay").classList.remove("show")
+        $("window").classList.remove("hidden")
+        $("stage").classList.remove("closed")
+        $("workbench").setAttribute("inert", "")
+        render()
+      }
+      function closeProduct() {
+        guard(() => {
+          $("window").classList.add("hidden")
+          $("stage").classList.add("closed")
+          $("workbench").removeAttribute("inert")
+          $("openSettings").focus()
+        })
+      }
+      function openDsh() {
+        guard(() => {
+          if (!startedDsh) {
+            toast("DSH Web 未运行；请在运行时设置中启用并重启")
+            return
+          }
+          $("window").classList.add("hidden")
+          $("stage").classList.remove("closed")
+          $("workbench").setAttribute("inert", "")
+          $("dsh").classList.add("visible")
+          $("accountMenu").classList.add("hidden")
+          $("account").setAttribute("aria-expanded", "false")
+          $("nativeOverlay").classList.add("show")
+          nativePage("General")
+        })
+      }
+      function nativePage(p) {
+        $("nativeTitle").textContent = p
+        document
+          .querySelectorAll("[data-native]")
+          .forEach((b) => b.setAttribute("aria-current", b.dataset.native === p ? "page" : "false"))
+        $("nativeBody").innerHTML =
+          p === "ellamaka 设置"
+            ? '<p class="desc">共享配置在 ellamaka 设置中管理。关闭 DSH 设置窗口后打开 ellamaka 设置，不重新加载 DSH 会话。</p>' +
+              button("打开 ellamaka 设置", "nativeReturn", "primary", "external")
+            : '<p class="desc">DSH ' + esc(p) + " 页面保持原有功能。这里仅示意导航，不重新设计 DSH 页面。</p>"
+      }
+      $("workbench").setAttribute("inert", "")
+      $("openSettings").innerHTML = icon("settings")
+      $("wbChatIcon").innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></svg>'
+      $("wbFilesIcon").innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></svg>'
+      $("closeSettings").innerHTML = icon("close")
+      $("closeSettings").onclick = closeProduct
+      $("openSettings").onclick = () => {
+        if ($("window").classList.contains("hidden")) openProduct()
+      }
+      $("toDsh").onclick = openDsh
+      $("backWorkbench").onclick = openProduct
+      $("nativeSettingsIcon").innerHTML = icon("settings")
+      $("account").onclick = () => {
+        const hidden = $("accountMenu").classList.toggle("hidden")
+        $("account").setAttribute("aria-expanded", String(!hidden))
+      }
+      $("nativeSettings").onclick = () => {
+        $("accountMenu").classList.add("hidden")
+        $("account").setAttribute("aria-expanded", "false")
+        $("nativeOverlay").classList.add("show")
+        nativePage("General")
+      }
+      $("nativeClose").onclick = () => $("nativeOverlay").classList.remove("show")
+      $("themeBtn").onclick = () => {
+        document.documentElement.dataset.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark"
+        render(false)
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button")
+        if (!b || b.disabled) return
+        if (b.dataset.scope) {
+          if (scope !== b.dataset.scope)
+            navigate(b.dataset.scope, b.dataset.scope === "space" ? "execution" : "general")
+          return
+        }
+        if (b.dataset.page) {
+          if (page !== b.dataset.page) navigate(scope, b.dataset.page)
+          return
+        }
+        if (b.dataset.native) {
+          if (b.dataset.native === "ellamaka 设置") {
+            scope = "global"
+            page = "general"
+            openProduct()
+          } else nativePage(b.dataset.native)
+          return
+        }
+        if (b.dataset.field && b.dataset.toggle) {
+          update(b.dataset.field, !val(b.dataset.field))
+          return
+        }
+        if (b.dataset.pref && b.dataset.toggle) {
+          pref(b.dataset.pref, !draft.prefs[b.dataset.pref])
+          return
+        }
+        if (b.dataset.explain) {
+          const k = b.dataset.explain
+          details.has(k) ? details.delete(k) : details.add(k)
+          render(false)
+          return
+        }
+        if (b.dataset.removeRoot !== undefined) {
+          draft.global.roots.splice(Number(b.dataset.removeRoot), 1)
+          rootDemo = "pending"
+          render(false)
+          return
+        }
+        const a = b.dataset.action
+        if (!a) return
+        if (a === "save") save()
+        else if (a === "discard") {
+          if (scope === "global") draft.global = clone(saved.global)
+          else draft.space[space] = clone(saved.space[space])
+          render(false)
+          toast("已放弃未保存修改")
+        } else if (a === "close") closeProduct()
+        else if (a.startsWith("reset:")) {
+          delete draft.space[space][a.slice(6)]
+          render(false)
+        } else if (a === "globalExecution") navigate("global", "execution")
+        else if (a === "nativeReturn") {
+          scope = "global"
+          page = "general"
+          openProduct()
+        } else if (a === "checkUpdate") toast("原型不执行真实更新检查")
+        else if (a === "resetKeys") toast("快捷键恢复操作示意")
+        else if (a.startsWith("key:")) toast("快捷键编辑入口示意：" + a.slice(4))
+        else if (a === "gatewaySave") {
+          saveGateway()
+        } else if (a === "gatewayRefresh") toast("模型目录刷新完成（模拟）")
+        else if (a === "gatewayDisconnect") {
+          if (confirm("断开示例 Gateway？")) {
+            gatewayConnected = false
+            toast("已断开示例连接")
+            render(false)
+          }
+        } else if (a.startsWith("provider:")) {
+          const k = a.slice(9)
+          providers[k] = !providers[k]
+          render(false)
+          toast(k + " 连接状态已更新（模拟）")
+        }
+      })
+      document.addEventListener("change", (e) => {
+        const x = e.target
+        if (x.id === "spaceSelect") {
+          const target = x.value
+          guard(() => {
+            space = target
+            details.clear()
+            render()
+          })
+          x.value = space
+          return
+        }
+        if (x.id === "rootDemo") {
+          rootDemo = x.value
+          render(false)
+          return
+        }
+        if (x.dataset.field) {
+          update(x.dataset.field, x.value)
+          return
+        }
+        if (x.dataset.pref) {
+          const k = x.dataset.pref
+          pref(k, x.type === "number" ? Math.max(10, Math.min(24, Number(x.value) || 14)) : x.value)
+          if (k === "scheme") {
+            document.documentElement.dataset.theme =
+              x.value === "跟随系统"
+                ? matchMedia("(prefers-color-scheme:dark)").matches
+                  ? "dark"
+                  : "light"
+                : x.value === "深色"
+                  ? "dark"
+                  : "light"
+            render(false)
+          }
+          return
+        }
+        if (x.dataset.root !== undefined) {
+          draft.global.roots[Number(x.dataset.root)] = x.value.trim()
+          renderFooter()
+        }
+      })
+      document.addEventListener("input", (e) => {
+        const x = e.target
+        if (x.dataset.gateway) {
+          gatewayDraft = x.value
+          renderFooter()
+          return
+        }
+        if (x.id === "gatewayKey") {
+          renderFooter()
+          return
+        }
+        if (x.dataset.root !== undefined) {
+          draft.global.roots[Number(x.dataset.root)] = x.value.trim()
+          rootDemo = "pending"
+          renderFooter()
+          return
+        }
+        if (x.id === "modelSearch") {
+          filter = x.value
+          const position = x.selectionStart
+          render(false)
+          $("modelSearch").focus()
+          $("modelSearch").setSelectionRange(position, position)
+        }
+      })
+      document.addEventListener("submit", (e) => {
+        if (e.target.id !== "addRootForm") return
+        e.preventDefault()
+        const v = $("newRoot").value.trim()
+        if (!v || !validPath(v)) {
+          $("rootError").textContent = "请输入绝对路径或 ~/…"
+          return
+        }
+        if (draft.global.roots.includes(v)) {
+          $("rootError").textContent = "该路径已存在（这里只检查字符串重复）"
+          return
+        }
+        draft.global.roots.push(v)
+        rootDemo = "pending"
+        render(false)
+        toast("已添加到待保存列表")
+      })
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (!$("confirmOverlay").classList.contains("hidden")) {
+            finishGuard("cancel")
+            return
+          }
+          if ($("nativeOverlay").classList.contains("show")) $("nativeOverlay").classList.remove("show")
+          else if (!$("window").classList.contains("hidden")) closeProduct()
+        }
+      })
+      render()
+    </script>
+  </body>
+</html>
