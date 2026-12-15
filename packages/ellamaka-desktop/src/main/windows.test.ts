@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { wireZoom } from "./windows"
+import { migrateRendererOriginStorage, wireZoom } from "./windows"
 
 type WebContentsHandler = (...args: unknown[]) => void
 
@@ -73,5 +73,101 @@ describe("wireZoom", () => {
     const zoomChanged = sent.find(([channel]) => channel === "zoom-factor-changed")
     expect(zoomChanged).toBeDefined()
     expect(zoomChanged?.[1]).toBe(1)
+  })
+})
+
+describe("migrateRendererOriginStorage", () => {
+  test("copies oc://renderer localStorage entries to em://renderer once and unhandles oc://", async () => {
+    let migratedFlag = false
+    let legacyRegistered = false
+    let legacyUnregistered = false
+    let readFrom: string | undefined
+    let writtenTo: string | undefined
+    let writtenEntries: Array<[string, string]> | undefined
+
+    const result = await migrateRendererOriginStorage({
+      isPackaged: true,
+      isMigrated: () => migratedFlag,
+      markMigrated: () => {
+        migratedFlag = true
+      },
+      registerLegacyProtocol: () => {
+        legacyRegistered = true
+      },
+      unregisterLegacyProtocol: () => {
+        legacyUnregistered = true
+      },
+      readEntries: async (url) => {
+        readFrom = url
+        return [
+          ["opencode-theme-id", "dracula"],
+          ["opencode-color-scheme", "dark"],
+        ]
+      },
+      writeEntries: async (url, entries) => {
+        writtenTo = url
+        writtenEntries = entries
+        return entries.length
+      },
+      log: () => {},
+    })
+
+    expect(result).toEqual({ migrated: true, copied: 2 })
+    expect(migratedFlag).toBe(true)
+    expect(legacyRegistered).toBe(true)
+    expect(legacyUnregistered).toBe(true)
+    expect(readFrom).toBe("oc://renderer/__migrate-origin")
+    expect(writtenTo).toBe("em://renderer/__migrate-origin")
+    expect(writtenEntries).toEqual([
+      ["opencode-theme-id", "dracula"],
+      ["opencode-color-scheme", "dark"],
+    ])
+
+    // Subsequent launches short-circuit without touching protocols or storage.
+    let touched = false
+    const second = await migrateRendererOriginStorage({
+      isPackaged: true,
+      isMigrated: () => migratedFlag,
+      registerLegacyProtocol: () => {
+        touched = true
+      },
+      log: () => {},
+    })
+    expect(second).toEqual({ migrated: false, copied: 0 })
+    expect(touched).toBe(false)
+  })
+
+  test("skips in unpackaged dev runs and fails open without marking migrated on error", async () => {
+    let devRegistered = false
+    const devResult = await migrateRendererOriginStorage({
+      isPackaged: false,
+      registerLegacyProtocol: () => {
+        devRegistered = true
+      },
+      log: () => {},
+    })
+    expect(devResult).toEqual({ migrated: false, copied: 0 })
+    expect(devRegistered).toBe(false)
+
+    let marked = false
+    let unregistered = false
+    const failed = await migrateRendererOriginStorage({
+      isPackaged: true,
+      isMigrated: () => false,
+      markMigrated: () => {
+        marked = true
+      },
+      registerLegacyProtocol: () => {},
+      unregisterLegacyProtocol: () => {
+        unregistered = true
+      },
+      readEntries: async () => {
+        throw new Error("boom")
+      },
+      log: () => {},
+    })
+    expect(failed).toEqual({ migrated: false, copied: 0 })
+    expect(marked).toBe(false)
+    expect(unregistered).toBe(true)
   })
 })

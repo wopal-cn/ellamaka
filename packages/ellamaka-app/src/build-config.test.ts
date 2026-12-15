@@ -31,7 +31,7 @@ describe("app theme preload inline replacement", () => {
   })
 
   test("inlines the script for the Electron renderer's relative reference", () => {
-    // `oc://` resolves `/foo.js` from the protocol root, so the renderer must
+    // `em://` resolves `/foo.js` from the protocol root, so the renderer must
     // reference the script relatively; both forms have to be matched or the
     // theme flashes before the bundle applies it.
     const html = '<head><script id="oc-theme-preload-script" src="./oc-theme-preload.js"></script></head>'

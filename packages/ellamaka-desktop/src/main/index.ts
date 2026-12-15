@@ -39,6 +39,7 @@ import { SidecarSupervisor } from "./sidecar-supervisor"
 import {
   createLoadingWindow,
   createMainWindow,
+  migrateRendererOriginStorage,
   registerRendererProtocol,
   setDshProxyTarget,
   getDshHttpProxyOrigin,
@@ -223,6 +224,7 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
     migrate()
     app.setAsDefaultProtocolClient("ellamaka")
     registerRendererProtocol()
+    yield* Effect.promise(() => migrateRendererOriginStorage())
     setDockIcon()
     setupAutoUpdater()
     yield* Effect.promise(() =>

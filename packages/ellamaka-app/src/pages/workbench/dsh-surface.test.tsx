@@ -62,11 +62,11 @@ describe("dshIframeSrc", () => {
     // Tokenless fallback derivation also lands on the page origin.
     expect(dshIframeSrc("http://127.0.0.1:4097", undefined, "http://localhost:3000")).toBe("http://localhost:3000/dsh/")
     // The packaged Desktop renderer owns the proxy through its privileged
-    // `oc://renderer` origin.
-    expect(dshIframeSrc("http://127.0.0.1:4097", "http://127.0.0.1:4097/dsh/?token=abc", "oc://renderer")).toBe(
-      "oc://renderer/dsh/?token=abc",
+    // `em://renderer` origin.
+    expect(dshIframeSrc("http://127.0.0.1:4097", "http://127.0.0.1:4097/dsh/?token=abc", "em://renderer")).toBe(
+      "em://renderer/dsh/?token=abc",
     )
-    expect(dshIframeSrc("http://127.0.0.1:4097", undefined, "oc://renderer")).toBe("oc://renderer/dsh/")
+    expect(dshIframeSrc("http://127.0.0.1:4097", undefined, "em://renderer")).toBe("em://renderer/dsh/")
   })
 
   test("returns undefined for an empty server URL", () => {

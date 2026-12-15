@@ -196,7 +196,7 @@ async function start(command: StartCommand) {
         hostname: command.hostname,
         username: "ellamaka",
         password: command.password,
-        cors: ["oc://renderer"],
+        cors: ["em://renderer"],
       }),
     )
     listener = serverListener

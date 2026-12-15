@@ -9,14 +9,18 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import type { TitlebarTheme } from "../preload/types"
 import { createDshHttpProxy, createDshProxy, DSH_PROXY_SECRET_HEADER, isDshHttpProxyUrl, isDshPath } from "./dsh-proxy"
 import { exportDebugLogs, write as writeLog } from "./logging"
+import { getStore } from "./store"
 import { createUnresponsiveSampler } from "./unresponsive"
 import { createWindowShowGuard } from "./window-show-guard"
 import { mainWindowChrome } from "./window-chrome"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const rendererRoot = join(root, "../renderer")
-const rendererProtocol = "oc"
+const rendererProtocol = "em"
+const legacyRendererProtocol = "oc"
 const rendererHost = "renderer"
+const migrateOriginPath = "/__migrate-origin"
+const RENDERER_ORIGIN_MIGRATED_KEY = "rendererOriginMigrated"
 const clipboardWritePermission = "clipboard-sanitized-write"
 const notificationPermission = "notifications"
 const rendererPermissions = new Set([clipboardWritePermission, notificationPermission])
@@ -33,9 +37,9 @@ const jsCallStacksDocumentPolicy = "include-js-call-stacks-in-crash-reports"
 // the Node/undici `fetch` — it returns the 303 response as-is and lets the
 // proxy capture the session cookie for subsequent requests.
 const dshProxy = createDshProxy((url, init) => fetch(url.toString(), init))
-// The packaged renderer origin (`oc://renderer`) refuses WebSocket URLs, so
+// The packaged renderer origin (`em://renderer`) refuses WebSocket URLs, so
 // the DSH iframe targets this standard-HTTP proxy (with WS upgrade support)
-// instead of the oc:// handler. Both proxies share the same sidecar target.
+// instead of the em:// handler. Both proxies share the same sidecar target.
 const dshHttpProxySecret = randomBytes(24).toString("hex")
 const dshHttpProxy = createDshHttpProxy({ secret: dshHttpProxySecret })
 let dshHttpProxyPort: number | undefined
@@ -55,6 +59,16 @@ void dshHttpProxy
 protocol.registerSchemesAsPrivileged([
   {
     scheme: rendererProtocol,
+    privileges: {
+      secure: true,
+      standard: true,
+      supportFetchAPI: true,
+    },
+  },
+  // Kept privileged solely so the one-time startup migration can read legacy
+  // `oc://renderer` localStorage before unhandling the scheme.
+  {
+    scheme: legacyRendererProtocol,
     privileges: {
       secure: true,
       standard: true,
@@ -244,6 +258,10 @@ export function registerRendererProtocol() {
       return new Response("Not found", { status: 404 })
     }
 
+    if (url.pathname === migrateOriginPath) {
+      return new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=utf-8" } })
+    }
+
     if (isDshPath(url.pathname)) {
       try {
         const response = await dshProxy.handle(request)
@@ -283,6 +301,133 @@ export function registerRendererProtocol() {
       return new Response("Not found", { status: 404 })
     }
   })
+}
+
+export interface OriginStorageMigrationDeps {
+  readonly isPackaged?: boolean
+  readonly isMigrated?: () => boolean
+  readonly markMigrated?: () => void
+  readonly registerLegacyProtocol?: () => void
+  readonly unregisterLegacyProtocol?: () => void
+  readonly readEntries?: (url: string) => Promise<Array<[string, string]>>
+  readonly writeEntries?: (url: string, entries: Array<[string, string]>) => Promise<number>
+  readonly log?: (level: "info" | "warn", message: string, data?: Record<string, unknown>) => void
+}
+
+/**
+ * One-time startup migration of Chromium `localStorage` from the legacy
+ * `oc://renderer` origin to `em://renderer` (theme ID/scheme/CSS cache,
+ * pinned sessions, expanded spaces). Only writes keys missing on the target
+ * origin, immediately unhandles `oc://`, and fails open so startup is never
+ * blocked.
+ */
+export async function migrateRendererOriginStorage(
+  deps: OriginStorageMigrationDeps = {},
+): Promise<{ migrated: boolean; copied: number }> {
+  const isPackaged = deps.isPackaged ?? app.isPackaged
+  if (!isPackaged) return { migrated: false, copied: 0 }
+
+  const isMigrated = deps.isMigrated ?? (() => Boolean(getStore().get(RENDERER_ORIGIN_MIGRATED_KEY)))
+  if (isMigrated()) return { migrated: false, copied: 0 }
+
+  const log =
+    deps.log ??
+    ((level: "info" | "warn", message: string, data?: Record<string, unknown>) =>
+      writeLog("migration", message, data, level))
+
+  const legacyUrl = `${legacyRendererProtocol}://${rendererHost}${migrateOriginPath}`
+  const targetUrl = `${rendererProtocol}://${rendererHost}${migrateOriginPath}`
+
+  const registerLegacy =
+    deps.registerLegacyProtocol ??
+    (() => {
+      if (protocol.isProtocolHandled(legacyRendererProtocol)) return
+      protocol.handle(legacyRendererProtocol, (request) => {
+        const url = new URL(request.url)
+        if (url.host === rendererHost && url.pathname === migrateOriginPath) {
+          return new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=utf-8" } })
+        }
+        return new Response("Not found", { status: 404 })
+      })
+    })
+  const unregisterLegacy =
+    deps.unregisterLegacyProtocol ??
+    (() => {
+      if (protocol.isProtocolHandled(legacyRendererProtocol)) protocol.unhandle(legacyRendererProtocol)
+    })
+
+  let hiddenWin: BrowserWindow | undefined
+  const ensureHiddenWindow = () => {
+    hiddenWin ??= new BrowserWindow({
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+    return hiddenWin
+  }
+
+  const readEntries =
+    deps.readEntries ??
+    (async (url: string) => {
+      const win = ensureHiddenWindow()
+      await win.loadURL(url)
+      const raw = (await win.webContents.executeJavaScript("JSON.stringify(Object.entries(localStorage))")) as unknown
+      if (typeof raw !== "string") return []
+      const parsed = JSON.parse(raw) as unknown
+      if (!Array.isArray(parsed)) return []
+      return parsed.filter(
+        (item): item is [string, string] =>
+          Array.isArray(item) && item.length === 2 && typeof item[0] === "string" && typeof item[1] === "string",
+      )
+    })
+
+  const writeEntries =
+    deps.writeEntries ??
+    (async (url: string, entries: Array<[string, string]>) => {
+      const win = ensureHiddenWindow()
+      await win.loadURL(url)
+      const payload = JSON.stringify(entries)
+      const copied = (await win.webContents.executeJavaScript(
+        `(() => {
+          const items = ${payload};
+          let count = 0;
+          for (const [k, v] of items) {
+            if (localStorage.getItem(k) === null) {
+              localStorage.setItem(k, v);
+              count++;
+            }
+          }
+          return count;
+        })()`,
+      )) as unknown
+      return typeof copied === "number" ? copied : 0
+    })
+
+  registerLegacy()
+  try {
+    const entries = await readEntries(legacyUrl)
+    const copied = entries.length > 0 ? await writeEntries(targetUrl, entries) : 0
+    const markMigrated = deps.markMigrated ?? (() => getStore().set(RENDERER_ORIGIN_MIGRATED_KEY, true))
+    markMigrated()
+    log("info", "renderer origin localStorage migration complete", {
+      from: `${legacyRendererProtocol}://${rendererHost}`,
+      to: `${rendererProtocol}://${rendererHost}`,
+      found: entries.length,
+      copied,
+    })
+    return { migrated: true, copied }
+  } catch (error) {
+    log("warn", "renderer origin localStorage migration failed; continuing startup", { error })
+    return { migrated: false, copied: 0 }
+  } finally {
+    if (hiddenWin && !hiddenWin.isDestroyed()) hiddenWin.destroy()
+    try {
+      unregisterLegacy()
+    } catch {}
+  }
 }
 
 function loadWindow(win: BrowserWindow, html: string) {

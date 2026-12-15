@@ -13,7 +13,7 @@
 
 ## Package Positioning and Version Baseline
 
-Desktop 是独立版本线的 Electron 应用，与 CLI 共享 App、UI、Core、WopalSpace 与 Release 包。渠道身份（`stable`、`beta`、`main`）由 `electron-builder.config.ts`、`src/main/user-data.ts` 管理，App ID 位于 `ai.ellamaka.desktop.*` 命名空间。打包后的 Renderer 资源通过 `oc://renderer` 加载；从 CLI 或 Finder/Dock 启动时使用同一套 `WOPAL_HOME` 解析规则。
+Desktop 是独立版本线的 Electron 应用，与 CLI 共享 App、UI、Core、WopalSpace 与 Release 包。渠道身份（`stable`、`beta`、`main`）由 `electron-builder.config.ts`、`src/main/user-data.ts` 管理，App ID 位于 `ai.ellamaka.desktop.*` 命名空间。打包后的 Renderer 资源通过 `em://renderer` 加载；从 CLI 或 Finder/Dock 启动时使用同一套 `WOPAL_HOME` 解析规则。
 
 ## System Architecture
 
@@ -21,13 +21,13 @@ Desktop 是独立版本线的 Electron 应用，与 CLI 共享 App、UI、Core�
 Electron Main Process (index.ts)
  ├── Host Environment (shell-env.ts + onboarding-gate.ts) -> WOPAL_HOME + 过滤后的环境变量
  ├── SidecarSupervisor (sidecar-supervisor.ts + server.ts) -> utilityProcess (sidecar.ts)
- ├── Windows & Protocol (windows.ts + dsh-proxy.ts)        -> oc://renderer + 127.0.0.1 HTTP/WS 代理
+ ├── Windows & Protocol (windows.ts + dsh-proxy.ts)        -> em://renderer + 127.0.0.1 HTTP/WS 代理
  └── Preload & IPC (preload/index.ts + ipc.ts)             -> 白名单通道
 ```
 
 ### Electron Main Process
 
-主进程（`src/main/index.ts`）获取单实例锁，配置渠道 App ID 与 OS userData（`resolveUserDataPath`，按 App ID 隔离，不受 `WOPAL_HOME` 重定向）。设置 Chromium 启动参数、可选 netlog（`startOptionalNetLog` 失败不阻断启动）与 GPU 兼容措施（`gpu-detect.ts`），初始化 electron-log 与 Sentry，必要时执行 Tauri `.dat` 存储迁移（`migrate.ts`）。注册 `oc://` 协议和 IPC 后创建加载窗口，监督 sidecar，再通过 `window-show-guard.ts` 显示主窗口。macOS 窗口使用 `titleBarStyle: "hidden"`、`trafficLightPosition: { x: 12, y: 14 }`，Renderer 标题栏拖动区为 28px。
+主进程（`src/main/index.ts`）获取单实例锁，配置渠道 App ID 与 OS userData（`resolveUserDataPath`，按 App ID 隔离，不受 `WOPAL_HOME` 重定向）。设置 Chromium 启动参数、可选 netlog（`startOptionalNetLog` 失败不阻断启动）与 GPU 兼容措施（`gpu-detect.ts`），初始化 electron-log 与 Sentry，必要时执行 Tauri `.dat` 存储迁移（`migrate.ts`）。注册 `em://` 协议后执行一次性 `oc://renderer` → `em://renderer` `localStorage` 迁移（`migrateRendererOriginStorage`，仅打包版首启执行、只补缺失键、完成后立即卸载 `oc://` 且失败不阻断启动）与 IPC，再创建加载窗口、监督 sidecar 并通过 `window-show-guard.ts` 显示主窗口。macOS 窗口使用 `titleBarStyle: "hidden"`、`trafficLightPosition: { x: 12, y: 14 }`，Renderer 标题栏拖动区为 28px。
 
 ### Desktop Host Environment
 
@@ -40,14 +40,14 @@ Finder/Dock 启动通常缺少登录 Shell 环境变量。Desktop 在启动 side
 
 ### Preload & Renderer
 
-`preload/index.ts` 经 `contextBridge.exposeInMainWorld` 暴露有限的 `window.api`（`nodeIntegration: false`、`contextIsolation: true`）。`src/renderer/index.tsx` 挂载共享 `AppInterface`，提供 Electron Platform 适配（文件选择、存储、链接、`dshProxyOrigin`、`saveRecentModel`、sidecar 状态订阅），处理 `sqlite-migration-progress`，将 `menu-command`、`deep-link` 转换为导航与动作。打包版从 `oc://renderer` 加载，开发版从 electron-vite 的 `http://localhost:5173` 加载。
+`preload/index.ts` 经 `contextBridge.exposeInMainWorld` 暴露有限的 `window.api`（`nodeIntegration: false`、`contextIsolation: true`）。`src/renderer/index.tsx` 挂载共享 `AppInterface`，提供 Electron Platform 适配（文件选择、存储、链接、`dshProxyOrigin`、`saveRecentModel`、sidecar 状态订阅），处理 `sqlite-migration-progress`，将 `menu-command`、`deep-link` 转换为导航与动作。打包版从 `em://renderer` 加载，开发版从 electron-vite 的 `http://localhost:5173` 加载。
 
 ### Ellamaka Sidecar & DSH Mounting
 
 `server.ts` 通过 Electron `utilityProcess.fork` 启动 `sidecar.ts`，参数为 `--experimental-strip-types --expose-internals --no-warnings`。stdout/stderr 转发有界（`createSidecarOutputForwarder` 每 10 秒 20 条，丢弃时给摘要）。
 
 - 当 `needsJsonMigration()` 检测到 `$WOPAL_HOME/ellamaka/data/storage/` 下非空旧存储目录时，执行 `JsonMigration`，通过 `sqlite` 进度消息刷新 Main 的 60 秒启动停滞计时器（`SIDECAR_START_STALL_TIMEOUT`）。
-- 在 `listenThenClearCredentials()` 中调用 `Server.listen`（`cors: ["oc://renderer"]`）；ServerAuth 捕获 Basic 凭据，随后从环境删除凭据，用户 PTY 子进程不得继承。
+- 在 `listenThenClearCredentials()` 中调用 `Server.listen`（`cors: ["em://renderer"]`）；ServerAuth 捕获 Basic 凭据，随后从环境删除凭据，用户 PTY 子进程不得继承。
 - 在当前 utilityProcess 内安装 `DshMountController`。`parentPort.postMessage({ type: "ready" })` 发布后，若 `setupReady`（`locked && completed`）成立则在后台异步执行 `ensureDshMounted()`（记录失败日志而不触发 sidecar 退出）；Server `ready` 与主窗口启动不等待 DSH 准备或迁移。DSH 复用 Electron `44.11.6` 内置 Node `24.22.3` 与 `<resources>/pnpm` 打包的 `pnpm@11.28.5`。
 - 遇到无版本 DSH Home 需接管时，经 IPC 发出 `dshLegacyAdoptionRequired`，主窗口存在后 Main 请求用户确认（`confirmDshLegacyAdoption`），再转交 `adoptLegacyDshHome`。
 
@@ -90,10 +90,10 @@ Server 身份清理只处理失效的 PTY 与视图状态，不删除会话或�
 
 ### DSH Origin Proxy Contract
 
-打包版 `oc://renderer` 无法直接满足 DSH `remote.mux` 的 WebSocket 要求。`windows.ts` 与 `dsh-proxy.ts` 提供共用 `setDshProxyTarget(sidecarUrl)` 的两个代理：
+打包版 `em://renderer` 无法直接满足 DSH `remote.mux` 的 WebSocket 要求。`windows.ts` 与 `dsh-proxy.ts` 提供共用 `setDshProxyTarget(sidecarUrl)` 的两个代理：
 
-- `dshProxy` 通过 Node/undici `fetch(..., { redirect: "manual" })` 转发 `oc://` 上的 `/dsh/*` 请求，保留 303 与 Set-Cookie 认证交换，在 Main 内存中维护 cookie，向 Renderer 返回前移除 Set-Cookie。
-- `dshHttpProxy` 在 OS 分配的 `127.0.0.1:0` 监听 HTTP 与 WebSocket upgrade，由 `getDshHttpProxyOrigin()` 提供入口；Workbench iframe 使用标准 HTTP origin 维持同源 cookie 与 WS。主窗口经 `session.webRequest.onBeforeSendHeaders` 为发往该代理的 `http://`/`ws://` `/dsh/*` 请求附加进程级随机头 `x-ellamaka-dsh-proxy`，代理验证通过后剥离该头与跨站标记 `sec-fetch-site` 再转发至 sidecar（既允许 `oc://renderer` iframe 跨协议导航通过 DSH `0.3.0-rc.1` 的 `webserver/authorize` 信任围栏，又拒绝外部浏览器直连）。
+- `dshProxy` 通过 Node/undici `fetch(..., { redirect: "manual" })` 转发 `em://` 上的 `/dsh/*` 请求，保留 303 与 Set-Cookie 认证交换，在 Main 内存中维护 cookie，向 Renderer 返回前移除 Set-Cookie。
+- `dshHttpProxy` 在 OS 分配的 `127.0.0.1:0` 监听 HTTP 与 WebSocket upgrade，由 `getDshHttpProxyOrigin()` 提供入口；Workbench iframe 使用标准 HTTP origin 维持同源 cookie 与 WS。主窗口经 `session.webRequest.onBeforeSendHeaders` 为发往该代理的 `http://`/`ws://` `/dsh/*` 请求附加进程级随机头 `x-ellamaka-dsh-proxy`，代理验证通过后剥离该头与跨站标记 `sec-fetch-site` 再转发至 sidecar（既允许 `em://renderer` iframe 跨协议导航通过 DSH `0.3.0-rc.1` 的 `webserver/authorize` 信任围栏，又拒绝外部浏览器直连）。
 
 ## Data and State Model
 

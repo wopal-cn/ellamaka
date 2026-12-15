@@ -10,7 +10,7 @@ const html = async (name: string) => Bun.file(join(dir, name)).text()
 const RENDERER_ENTRIES = ["index.html", "loading.html"]
 
 /**
- * Packaged Electron windows load renderer HTML via the privileged `oc://`
+ * Packaged Electron windows load renderer HTML via the privileged `em://`
  * protocol. Root-relative asset paths like `src="/foo.js"` would resolve from
  * the protocol origin root instead of relative to the current HTML entrypoint.
  *

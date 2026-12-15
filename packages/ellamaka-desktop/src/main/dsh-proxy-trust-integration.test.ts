@@ -4,7 +4,7 @@ import { connect } from "node:net"
 import { createDshHttpProxy, DSH_PROXY_SECRET_HEADER } from "./dsh-proxy"
 
 describe("createDshHttpProxy browser-trust boundary", () => {
-  test("enforces the proxy secret and strips sec-fetch-site for oc://renderer iframe navigations", async () => {
+  test("enforces the proxy secret and strips sec-fetch-site for em://renderer iframe navigations", async () => {
     const seenHeaders: Array<Record<string, string | string[] | undefined>> = []
     const backend = createServer((req, res) => {
       seenHeaders.push({ ...req.headers })

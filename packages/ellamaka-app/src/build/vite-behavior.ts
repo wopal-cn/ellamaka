@@ -17,7 +17,7 @@ export function channelDefine(channel: string): Record<string, string> {
  *
  * The app references the script root-relative (`/oc-theme-preload.js`) while
  * the Electron renderer references it relatively (`./oc-theme-preload.js`,
- * resolved from the `oc://` protocol root). Both forms must be matched, or the
+ * resolved from the `em://` protocol root). Both forms must be matched, or the
  * inline script silently never fires and the theme flashes before the bundle
  * applies it.
  */

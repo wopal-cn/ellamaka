@@ -1,7 +1,7 @@
 # Ellamaka — Native Runtime
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-15
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -21,6 +21,7 @@
 ## Interfaces and Contracts
 
 - **Global Gateway 连接消费**：全局 `wopal.gateway` 保存规范地址与认证配置，API Key 存于 Auth 存储（过滤环境注入，按规范地址校验绑定）。Native（`wopal-gateway.ts` / `ellamaka-llm`）与 DSH（`dsh-llm-wopal-gateway`）共用 `@wopal/wopal-gateway-client` 消费 `/v1/models` 顶层字段（允许 `owned_by` 可选，必需 `id`/`object`/七档 `effort`、`capabilities` 严格三态）：Native 未知容量置 `0`、支持 `capabilities.top_p`/`temperature`、DSH 未知容量保留 `undefined`、未知输入模态按 `["text"]` 保守禁传图片；`POST /provider/wopal/refresh` 手动刷新快照且在刷新失败保留可用旧快照；`variant: "default"` 不发送 `reasoning.effort`；两者均传有效会话 ID 为 `prompt_cache_key` 并保留小写工具名 fallback。共享客户端还可读取 `/v1/models/raw`，保留物理模型 ID 和可选 `protocol`。目录条目 `object` 必须为 `model`，`id` 非空且唯一；固定有序档位为 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。无效目录返回 `invalid_catalog`，不替换有效快照；Native Responses 请求输出上限取 `request.maxOutputTokens ?? model.max_output_tokens`，模型不存在返回 `model_route_unavailable`（404），显式档位不受支持返回 `unsupported_reasoning_effort`（400）。参数与目录校验见 [catalog.ts](../packages/wopal-gateway-client/src/catalog.ts) 和 [gateway.ts](../packages/ellamaka-llm/src/gateway.ts)。详见 [Gateway Catalog Adaptation](./proposals/implemented/architecture/2026-12-09-gateway-catalog-adaptation.md) 与 [DESIGN-dsh.md](./DESIGN-dsh.md#wopal-gateway-provider)。
+- **Server CORS 放行**：[cors.ts](../packages/opencode/src/server/cors.ts) 放行本地回环、打包 Desktop `em://renderer` 及历史 `oc://renderer`（兼容旧版 Desktop 连接新版服务）与显式传入的 `cors` 列表。
 
 ## PTY Lifecycle
 

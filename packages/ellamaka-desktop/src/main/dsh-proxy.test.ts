@@ -21,12 +21,12 @@ describe("createDshProxy", () => {
     proxy.setTarget("http://127.0.0.1:4097")
 
     const exchange = await proxy.handle(
-      new Request("oc://renderer/dsh/?token=launch-token", {
+      new Request("em://renderer/dsh/?token=launch-token", {
         headers: { "sec-fetch-site": "cross-site" },
       }),
     )
     const authenticated = await proxy.handle(
-      new Request("oc://renderer/dsh/api/session", {
+      new Request("em://renderer/dsh/api/session", {
         headers: { "sec-fetch-site": "cross-site" },
       }),
     )
@@ -46,8 +46,8 @@ describe("createDshProxy", () => {
   test("does not claim non-DSH routes or requests without a target", async () => {
     const proxy = createDshProxy(async () => new Response("unexpected"))
 
-    expect(await proxy.handle(new Request("oc://renderer/index.html"))).toBeUndefined()
-    expect(await proxy.handle(new Request("oc://renderer/dsh/"))).toBeUndefined()
+    expect(await proxy.handle(new Request("em://renderer/index.html"))).toBeUndefined()
+    expect(await proxy.handle(new Request("em://renderer/dsh/"))).toBeUndefined()
   })
 })
 

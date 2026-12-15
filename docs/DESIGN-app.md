@@ -9,7 +9,7 @@
 
 ## Overview and Scope
 
-Ellamaka Workbench 是用户管理多个 Space 和会话的唯一正式桌面工作界面（[清理与统一入口决策](./proposals/implemented/simplification/2026-12-14-legacy-gui-cleanup.md)）。浏览器（`ellamaka web`/`serve`）与 Electron Desktop（`oc://renderer`）共享 `@wopal/ellamaka-app` 的 Solid 前端。用户可以打开持久化的 Space 标签、在每个 Space 中并排使用最多三个面板、切换 TUI/Chat/Context 视图、打开分屏终端，通过右侧 Inspector 查看文件，并切换至独立的 DSH 界面。
+Ellamaka Workbench 是用户管理多个 Space 和会话的唯一正式桌面工作界面（[清理与统一入口决策](./proposals/implemented/simplification/2026-12-14-legacy-gui-cleanup.md)）。浏览器（`ellamaka web`/`serve`）与 Electron Desktop（`em://renderer`）共享 `@wopal/ellamaka-app` 的 Solid 前端。用户可以打开持久化的 Space 标签、在每个 Space 中并排使用最多三个面板、切换 TUI/Chat/Context 视图、打开分屏终端，通过右侧 Inspector 查看文件，并切换至独立的 DSH 界面。
 
 初始化归 [Onboarding](#onboarding)，Sidecar 监督与 DSH 代理归 [Desktop](./DESIGN-desktop.md)，DSH Web 启用与宿主归 [DSH Web](./DESIGN-dsh.md#web-profile)，网关模型目录契约归 [Native Runtime](./DESIGN-runtime.md#interfaces-and-contracts)。
 

@@ -98,7 +98,7 @@ export function getSetCookieValues(headers: Headers): string[] {
 
 /**
  * A real HTTP proxy for the DSH surface. The packaged renderer lives on the
- * privileged `oc://renderer` origin, where Chromium refuses WebSocket URLs
+ * privileged `em://renderer` origin, where Chromium refuses WebSocket URLs
  * ("The URL's scheme must be either 'http', 'https', 'ws', or 'wss'"). The
  * DSH realtime channel (remote.mux) needs WebSocket, so the desktop iframe
  * targets this standard-HTTP proxy instead: the same-origin cookie is
@@ -148,7 +148,7 @@ export function createDshHttpProxy(options?: { secret?: string }) {
     delete headers.origin
     delete headers.referer
     delete headers.cookie
-    // Packaged Workbench runs on `oc://renderer`, so Chromium marks the iframe
+    // Packaged Workbench runs on `em://renderer`, so Chromium marks the iframe
     // navigation (and its 303 redirect to `/dsh/`) with `Sec-Fetch-Site:
     // cross-site`. DSH's browser-trust fence refuses cross-site requests on all
     // routes with 403; once this proxy has verified the Electron-only secret,

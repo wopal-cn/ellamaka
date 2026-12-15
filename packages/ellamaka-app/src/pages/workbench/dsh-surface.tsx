@@ -222,13 +222,13 @@ export function DshSurface(props: { children: JSX.Element }): JSX.Element {
       return { key, url: response.data?.url ?? undefined }
     },
   )
-  // The packaged desktop renderer lives on the privileged `oc://renderer`
+  // The packaged desktop renderer lives on the privileged `em://renderer`
   // origin, where Chromium refuses WebSocket URLs; the DSH realtime channel
   // needs WebSocket, so the iframe targets the main-process standard-HTTP
   // proxy instead. Dev desktop (http://localhost:5173) and serve mode use
   // the serving page origin directly.
   const pageOrigin = () => {
-    if (globalThis.location?.protocol === "oc:") return platform.dshProxyOrigin
+    if (globalThis.location?.protocol === "em:") return platform.dshProxyOrigin
     return globalThis.location?.origin
   }
   createEffect(() => {
