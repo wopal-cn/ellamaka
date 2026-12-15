@@ -1,7 +1,7 @@
 # Ellamaka — DSH Integration
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-15
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -9,7 +9,7 @@
 
 ## Overview and Scope
 
-DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` Bridge 固定随产品分发的 `@deepseek-ai/dsh` 版本。本模块负责物化并校验 DSH 依赖闭包、保护唯一 `$WOPAL_HOME/dsh/home`、在升代前原子备份，并按入口实际需要准备和挂载指定 profile。
+DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` Bridge 固定随产品分发的 `@deepseek-ai/dsh` 版本。本模块负责通过内置托管 pnpm 物化并校验按版本键控的 DSH 依赖闭包、保护唯一 `$WOPAL_HOME/dsh/home`、在升代前原子备份，并按入口实际需要准备和挂载指定 profile（[DSH 升级与迁移决策](./proposals/implemented/architecture/2026-12-01-dsh-upgrade-migration.md)）。
 
 最重要的一条红线是唯一 Home 单向升级：高 `closureVersion` 写入后低版本永久拒绝打开，没有任何自动降级路径；产品按各自入口开关只激活需要的 profile，避免无谓的准备或并发冲突。相关 Web 容器与工具容器契约分别归 [Web Profile](#web-profile) 与 [DSH Tool Container](#tool-container)（DSH 架构背景见内部调研 [deepseek-harness-architecture](./research/deepseek-harness-architecture-and-integration-research.md)）。
 
