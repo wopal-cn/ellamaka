@@ -27,7 +27,7 @@ Electron Main Process (index.ts)
 
 ### Electron Main Process
 
-主进程（`src/main/index.ts`）获取单实例锁，配置渠道 App ID 与 OS userData（`resolveUserDataPath`，按 App ID 隔离，不受 `WOPAL_HOME` 重定向）。设置 Chromium 启动参数、可选 netlog（`startOptionalNetLog` 失败不阻断启动）与 GPU 兼容措施（`gpu-detect.ts`），初始化 electron-log 与 Sentry，必要时执行 Tauri `.dat` 存储迁移（`migrate.ts`）。注册 `em://` 协议后执行一次性 `oc://renderer` → `em://renderer` `localStorage` 迁移（`migrateRendererOriginStorage`，仅打包版首启执行、只补缺失键、完成后立即卸载 `oc://` 且失败不阻断启动）与 IPC，再创建加载窗口、监督 sidecar 并通过 `window-show-guard.ts` 显示主窗口。macOS 窗口使用 `titleBarStyle: "hidden"`、`trafficLightPosition: { x: 12, y: 14 }`，Renderer 标题栏拖动区为 28px。
+主进程（`src/main/index.ts`）获取单实例锁，配置渠道 App ID 与 OS userData（`resolveUserDataPath`，按 App ID 隔离，不受 `WOPAL_HOME` 重定向）。设置 Chromium 启动参数、可选 netlog（`startOptionalNetLog` 失败不阻断启动）与 GPU 兼容措施（`gpu-detect.ts`），初始化 electron-log 与 Sentry。注册 `em://` 协议后执行一次性 `oc://renderer` → `em://renderer` `localStorage` 迁移（`migrateRendererOriginStorage`，仅打包版首启执行、只补缺失键、完成后立即卸载 `oc://` 且失败不阻断启动）与 IPC，再创建加载窗口、监督 sidecar 并通过 `window-show-guard.ts` 显示主窗口。macOS 窗口使用 `titleBarStyle: "hidden"`、`trafficLightPosition: { x: 12, y: 14 }`，Renderer 标题栏拖动区为 28px。
 
 ### Desktop Host Environment
 

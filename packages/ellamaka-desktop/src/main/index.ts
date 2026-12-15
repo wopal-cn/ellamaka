@@ -47,7 +47,6 @@ import {
   setBackgroundColor,
   setDockIcon,
 } from "./windows"
-import { migrate } from "./migrate"
 import { needsJsonMigration } from "./migration-check"
 import { enableQuitGuard, interceptWindowClose } from "./quit-guard"
 import { getReleaseInfo } from "./release-info"
@@ -221,7 +220,6 @@ interface StartWorkbenchOpts {
 // IPC handlers, fork sidecar startup, await readiness, then show the window.
 const startWorkbench = (opts: StartWorkbenchOpts) =>
   Effect.gen(function* () {
-    migrate()
     app.setAsDefaultProtocolClient("ellamaka")
     registerRendererProtocol()
     yield* Effect.promise(() => migrateRendererOriginStorage())
