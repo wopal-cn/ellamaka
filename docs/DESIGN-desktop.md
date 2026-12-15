@@ -93,7 +93,7 @@ Server 身份清理只处理失效的 PTY 与视图状态，不删除会话或�
 打包版 `oc://renderer` 无法直接满足 DSH `remote.mux` 的 WebSocket 要求。`windows.ts` 与 `dsh-proxy.ts` 提供共用 `setDshProxyTarget(sidecarUrl)` 的两个代理：
 
 - `dshProxy` 通过 Node/undici `fetch(..., { redirect: "manual" })` 转发 `oc://` 上的 `/dsh/*` 请求，保留 303 与 Set-Cookie 认证交换，在 Main 内存中维护 cookie，向 Renderer 返回前移除 Set-Cookie。
-- `dshHttpProxy` 在 OS 分配的 `127.0.0.1:0` 监听 HTTP 与 WebSocket upgrade，由 `getDshHttpProxyOrigin()` 提供入口；Workbench iframe 使用标准 HTTP origin 维持同源 cookie 与 WS。
+- `dshHttpProxy` 在 OS 分配的 `127.0.0.1:0` 监听 HTTP 与 WebSocket upgrade，由 `getDshHttpProxyOrigin()` 提供入口；Workbench iframe 使用标准 HTTP origin 维持同源 cookie 与 WS。主窗口经 `session.webRequest.onBeforeSendHeaders` 为发往该代理的 `http://`/`ws://` `/dsh/*` 请求附加进程级随机头 `x-ellamaka-dsh-proxy`，代理验证通过后剥离该头与跨站标记 `sec-fetch-site` 再转发至 sidecar（既允许 `oc://renderer` iframe 跨协议导航通过 DSH `0.3.0-rc.1` 的 `webserver/authorize` 信任围栏，又拒绝外部浏览器直连）。
 
 ## Data and State Model
 

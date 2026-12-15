@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { createServer } from "node:http"
-import { createDshHttpProxy, createDshProxy } from "./dsh-proxy"
+import { createDshHttpProxy, createDshProxy, isDshHttpProxyUrl } from "./dsh-proxy"
 
 describe("createDshProxy", () => {
   test("forwards the launch-token exchange and reuses its cookie", async () => {
@@ -20,8 +20,16 @@ describe("createDshProxy", () => {
     })
     proxy.setTarget("http://127.0.0.1:4097")
 
-    const exchange = await proxy.handle(new Request("oc://renderer/dsh/?token=launch-token"))
-    const authenticated = await proxy.handle(new Request("oc://renderer/dsh/api/session"))
+    const exchange = await proxy.handle(
+      new Request("oc://renderer/dsh/?token=launch-token", {
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+    )
+    const authenticated = await proxy.handle(
+      new Request("oc://renderer/dsh/api/session", {
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+    )
 
     expect(exchange?.status).toBe(303)
     expect(exchange?.headers.get("location")).toBe("/dsh/")
@@ -30,7 +38,9 @@ describe("createDshProxy", () => {
     expect(requests).toHaveLength(2)
     expect(requests[0]?.url).toBe("http://127.0.0.1:4097/dsh/?token=launch-token")
     expect(requests[0]?.headers.get("origin")).toBe("http://127.0.0.1:4097")
+    expect(requests[0]?.headers.get("sec-fetch-site")).toBeNull()
     expect(requests[1]?.headers.get("cookie")).toBe("dsh_session=authenticated")
+    expect(requests[1]?.headers.get("sec-fetch-site")).toBeNull()
   })
 
   test("does not claim non-DSH routes or requests without a target", async () => {
@@ -84,5 +94,14 @@ describe("createDshHttpProxy", () => {
       proxy.server.close()
       await new Promise<void>((resolve) => backend.close(() => resolve()))
     }
+  })
+
+  test("isDshHttpProxyUrl matches only HTTP/WS /dsh routes on the proxy port", () => {
+    expect(isDshHttpProxyUrl("http://127.0.0.1:54321/dsh/?token=abc", 54321)).toBe(true)
+    expect(isDshHttpProxyUrl("ws://127.0.0.1:54321/dsh/api/remote.mux", 54321)).toBe(true)
+    expect(isDshHttpProxyUrl("http://127.0.0.1:54321/other", 54321)).toBe(false)
+    expect(isDshHttpProxyUrl("http://127.0.0.1:9999/dsh/", 54321)).toBe(false)
+    expect(isDshHttpProxyUrl("https://evil.example/dsh/", 54321)).toBe(false)
+    expect(isDshHttpProxyUrl("http://127.0.0.1:54321/dsh/", undefined)).toBe(false)
   })
 })

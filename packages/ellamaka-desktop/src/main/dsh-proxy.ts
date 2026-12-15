@@ -1,10 +1,31 @@
 type DshFetch = (input: URL, init: RequestInit) => Promise<Response>
 type HeadersWithSetCookie = Headers & { getSetCookie?: () => string[] }
+import { timingSafeEqual } from "node:crypto"
 import * as nodeHttp from "node:http"
 import type { Duplex } from "node:stream"
 
+export const DSH_PROXY_SECRET_HEADER = "x-ellamaka-dsh-proxy"
+
 export function isDshPath(pathname: string): boolean {
   return pathname === "/dsh" || pathname.startsWith("/dsh/")
+}
+
+export function isDshHttpProxyUrl(value: string, port: number | undefined): boolean {
+  if (port === undefined || !URL.canParse(value)) return false
+  const url = new URL(value)
+  return (
+    (url.protocol === "http:" || url.protocol === "ws:") &&
+    url.hostname === "127.0.0.1" &&
+    url.port === String(port) &&
+    isDshPath(url.pathname)
+  )
+}
+
+function secretMatches(actual: string | string[] | undefined, expected: string): boolean {
+  if (typeof actual !== "string") return false
+  const a = Buffer.from(actual)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 export function createDshProxy(fetch: DshFetch) {
@@ -28,6 +49,8 @@ export function createDshProxy(fetch: DshFetch) {
     headers.delete("host")
     headers.delete("origin")
     headers.delete("referer")
+    headers.delete("sec-fetch-site")
+    headers.delete(DSH_PROXY_SECRET_HEADER)
     headers.set("origin", target.origin)
     if (cookies.size) headers.set("cookie", [...cookies.values()].join("; "))
 
@@ -82,9 +105,25 @@ export function getSetCookieValues(headers: Headers): string[] {
  * managed here, `/dsh/*` requests and WS upgrades are forwarded to the
  * sidecar target.
  */
-export function createDshHttpProxy() {
+export function createDshHttpProxy(options?: { secret?: string }) {
   const cookies = new Map<string, string>()
   let target: URL | undefined
+  let listeningPort: number | undefined
+  const secret = options?.secret
+
+  function isAuthorized(headers: nodeHttp.IncomingHttpHeaders): boolean {
+    if (!secret) return true
+    return secretMatches(headers[DSH_PROXY_SECRET_HEADER], secret)
+  }
+
+  function isUpgradeAuthorized(headers: nodeHttp.IncomingHttpHeaders): boolean {
+    if (isAuthorized(headers)) return true
+    // Some Electron/Chromium builds omit custom webRequest headers on ws://
+    // upgrades. A same-origin iframe already required the HTTP secret to load,
+    // so an exact proxy-origin non-cross-site upgrade is also strictly internal.
+    if (listeningPort === undefined) return false
+    return headers.origin === `http://127.0.0.1:${listeningPort}` && headers["sec-fetch-site"] !== "cross-site"
+  }
 
   function setTarget(value?: string): void {
     const next = value ? new URL(value) : undefined
@@ -98,12 +137,24 @@ export function createDshHttpProxy() {
       res.end()
       return
     }
+    if (!isAuthorized(req.headers)) {
+      res.writeHead(403, { "cache-control": "no-store" })
+      res.end("forbidden")
+      return
+    }
     const url = new URL(req.url ?? "/", target)
     const headers: Record<string, string | string[] | undefined> = { ...req.headers }
     delete headers.host
     delete headers.origin
     delete headers.referer
     delete headers.cookie
+    // Packaged Workbench runs on `oc://renderer`, so Chromium marks the iframe
+    // navigation (and its 303 redirect to `/dsh/`) with `Sec-Fetch-Site:
+    // cross-site`. DSH's browser-trust fence refuses cross-site requests on all
+    // routes with 403; once this proxy has verified the Electron-only secret,
+    // strip the cross-site marker alongside the rewritten origin.
+    delete headers["sec-fetch-site"]
+    delete headers[DSH_PROXY_SECRET_HEADER]
     headers.origin = target.origin
     const cookie = cookieHeader(cookies)
     if (cookie) headers.cookie = cookie
@@ -157,11 +208,19 @@ export function createDshHttpProxy() {
       disconnect()
       return
     }
+    if (!isUpgradeAuthorized(req.headers)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+      disconnect()
+      return
+    }
     const url = new URL(req.url ?? "/", target)
     const headers: Record<string, string | string[] | undefined> = { ...req.headers }
     delete headers.host
     delete headers.origin
     delete headers.cookie
+    delete headers["sec-fetch-site"]
+    delete headers[DSH_PROXY_SECRET_HEADER]
+    headers.origin = target.origin
     const cookie = cookieHeader(cookies)
     if (cookie) headers.cookie = cookie
     const proxyReq = nodeHttp.request({
@@ -217,7 +276,8 @@ export function createDshHttpProxy() {
       server.once("error", reject)
       server.listen(port, "127.0.0.1", () => {
         const address = server.address()
-        resolve(typeof address === "object" && address ? address.port : port)
+        listeningPort = typeof address === "object" && address ? address.port : port
+        resolve(listeningPort)
       })
     })
   }

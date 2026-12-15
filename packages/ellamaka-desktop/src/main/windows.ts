@@ -3,10 +3,11 @@ import { resolveThemeVariant } from "@wopal/ui/theme/resolve"
 import type { DesktopTheme } from "@wopal/ui/theme/types"
 import oc2ThemeJson from "../../../ui/src/theme/themes/oc-2.json"
 import { app, BrowserWindow, dialog, net, nativeImage, nativeTheme, protocol } from "electron"
+import { randomBytes } from "node:crypto"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { TitlebarTheme } from "../preload/types"
-import { createDshHttpProxy, createDshProxy, isDshPath } from "./dsh-proxy"
+import { createDshHttpProxy, createDshProxy, DSH_PROXY_SECRET_HEADER, isDshHttpProxyUrl, isDshPath } from "./dsh-proxy"
 import { exportDebugLogs, write as writeLog } from "./logging"
 import { createUnresponsiveSampler } from "./unresponsive"
 import { createWindowShowGuard } from "./window-show-guard"
@@ -35,7 +36,8 @@ const dshProxy = createDshProxy((url, init) => fetch(url.toString(), init))
 // The packaged renderer origin (`oc://renderer`) refuses WebSocket URLs, so
 // the DSH iframe targets this standard-HTTP proxy (with WS upgrade support)
 // instead of the oc:// handler. Both proxies share the same sidecar target.
-const dshHttpProxy = createDshHttpProxy()
+const dshHttpProxySecret = randomBytes(24).toString("hex")
+const dshHttpProxy = createDshHttpProxy({ secret: dshHttpProxySecret })
 let dshHttpProxyPort: number | undefined
 // Port 0: the OS assigns a free port so the packaged app and dev instances
 // can run side by side without an EADDRINUSE race (the listen() promise
@@ -165,6 +167,9 @@ export function createMainWindow() {
   win.webContents.session.webRequest.onBeforeSendHeaders((details, callback) => {
     const { requestHeaders } = details
     upsertKeyValue(requestHeaders, "Access-Control-Allow-Origin", ["*"])
+    if (isDshHttpProxyUrl(details.url, dshHttpProxyPort)) {
+      upsertKeyValue(requestHeaders, DSH_PROXY_SECRET_HEADER, dshHttpProxySecret)
+    }
     callback({ requestHeaders })
   })
 
