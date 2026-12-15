@@ -60,12 +60,12 @@ const SpaceStoreContext = createSimpleContext({
     const runtime = useWorkbenchRuntime()
     const actions = useWorkbenchActions()
 
-    const [lastSuccessful, setLastSuccessful] = createSignal<WopalSpace[]>([])
+    const [lastSuccessful, setLastSuccessful] = createSignal<WopalSpace[]>()
     const [lastError, setLastError] = createSignal<unknown>()
     const [reconciling, setReconciling] = createSignal(false)
     const [spacesResource, spacesActions] = createResource(
       () => runtime.canReadSpaces(),
-      (available) => (available ? fetchSpaces(sdk) : Promise.resolve(lastSuccessful())),
+      () => fetchSpaces(sdk),
     )
 
     createEffect(() => {
@@ -92,7 +92,7 @@ const SpaceStoreContext = createSimpleContext({
     const spaces = createMemo(() => {
       // `latest` is undefined until the first success; the signal then carries
       // every later failure without touching the throwing read path.
-      return lastSuccessful()
+      return lastSuccessful() ?? []
     })
 
     // 在 spaces 列表加载完毕后，校验 wb 中的 tabs 列表
@@ -137,13 +137,13 @@ const SpaceStoreContext = createSimpleContext({
       get reconciling() {
         return reconciling()
       },
-      get spacesLoading() {
-        return spacesResource.loading
+      get spacesReady() {
+        return lastSuccessful() !== undefined && !spacesResource.loading && !reconciling()
       },
       get error() {
         return lastError()
       },
-      reload: () => (runtime.canReadSpaces() ? spacesActions.refetch() : Promise.resolve(lastSuccessful())),
+      reload: () => (runtime.canReadSpaces() ? spacesActions.refetch() : Promise.resolve(spaces())),
     }
   },
 })

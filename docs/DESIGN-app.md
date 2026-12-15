@@ -1,7 +1,7 @@
 # Ellamaka — Official App
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-15
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -9,7 +9,7 @@
 
 ## Overview and Scope
 
-Ellamaka Workbench 是用户管理多个 Space 和会话的主要工作界面。浏览器（`ellamaka web`/`serve`）与 Electron Desktop（`oc://renderer`）共享 `@wopal/ellamaka-app` 的 Solid 前端。用户可以打开持久化的 Space 标签、在每个 Space 中并排使用最多三个面板、切换 TUI/Chat/Context 视图、打开分屏终端，通过右侧 Inspector 查看文件，并切换至独立的 DSH 界面。
+Ellamaka Workbench 是用户管理多个 Space 和会话的唯一正式桌面工作界面。浏览器（`ellamaka web`/`serve`）与 Electron Desktop（`oc://renderer`）共享 `@wopal/ellamaka-app` 的 Solid 前端。用户可以打开持久化的 Space 标签、在每个 Space 中并排使用最多三个面板、切换 TUI/Chat/Context 视图、打开分屏终端，通过右侧 Inspector 查看文件，并切换至独立的 DSH 界面。
 
 初始化归 [Onboarding](#onboarding)，Sidecar 监督与 DSH 代理归 [Desktop](./DESIGN-desktop.md)，DSH Web 启用与宿主归 [DSH Web](./DESIGN-dsh.md#web-profile)，网关模型目录契约归 [Native Runtime](./DESIGN-runtime.md#interfaces-and-contracts)。
 
@@ -21,15 +21,15 @@ Ellamaka 在 `@wopal/ellamaka-app` 的 /onboarding 路由提供统一初始化�
 
 GUI Onboarding 归 `packages/ellamaka-app/src/pages/onboarding/`，复用 `@wopal/ui` 基础组件及 AppInterface 路由。Browser 与 Desktop 使用同一个向导，而非维护两套初始化界面。
 
-`bootstrap-policy.ts` 将 /onboarding 识别为 Home 绑定前的 bare route；在 Setup 完成前不执行全局配置查询（shouldBootstrapGlobalConfig）或目录实例查询（shouldBootstrapInstance）。
+向导通过 Setup API 读取和绑定 Home；应用根组件在向导中不查询全局配置或启动目录实例。
 
 ### Application Startup Gate
 
 Renderer 启动时，`StartupGate`（`packages/ellamaka-app/src/startup-gate.tsx`）调用 `sdk.client.wopalSpace.setup.inspect()`，读取由服务端事实计算的 locked 与 completed：
 
-- !locked 或 !completed 时，将 /onboarding 外的路由重定向至向导，阻止访问 Workbench 和会话页。
-- locked && completed 时，/startup 跳转 /workbench；离开 /onboarding 时重新 inspect，验证通过才开放主 UI。
-- inspect 失败时显示明确的重试界面，不绕过门禁，也不擅自选择未锁定的默认 Home。
+- Setup 未锁定 Home 或未完成时，引导用户进入 `/onboarding`；Workbench 在两个条件都满足后才挂载。
+- 离开 `/onboarding` 时重新检查 Setup。检查失败时显示重试按钮，不绕过门禁，也不擅自选择未锁定的默认 Home。
+- 根路径、Desktop 的 `/startup` 和未匹配的 GUI 路径只负责跳转。门禁用替换历史记录的客户端导航进入向导或 Workbench；跳转前不挂载业务界面、不启动目录实例、不创建会话。
 
 ### Initialization Flow
 
@@ -62,8 +62,9 @@ Onboarding 和 Workbench 共用 Server 认证，凭据与 Setup 恢复记录的�
 
 `AppInterface`（`packages/ellamaka-app/src/app.tsx`）装配根 Provider（`ServerProvider`、`ServersProvider`、`ConnectionGate`、`ServerKey`、`QueryProvider`、`ServerSDKProvider`），经 `StartupGate` 控制路由：
 
-- `/startup` 为启动跳转入口，`/onboarding` 为初始化向导，`/workbench` 为多空间工作台，`/` 与 `/:dir/session/:id?` 为普通首页与目录会话页。
-- `/workbench` 与 `/onboarding` 是 bare route（`bootstrap-policy.ts`），根组件不预先启动全局单目录实例查询。每个挂载的 Panel 通过 `WorkbenchPanelDirectoryProvider` 按自身规范化目录获取实例上下文。
+- `/onboarding` 是初始化向导，`/workbench` 是工作台；已完成 Setup 的用户可直接打开 `/workbench`，无需经过根路径。只有 Workbench 挂载后才允许根组件读取全局配置。每个 Panel 通过 `WorkbenchPanelDirectoryProvider` 按自身规范化目录获取实例上下文。
+- Browser 在启动路由前消费并清除 `auth_token`。Setup 完成时，根路径只把 `session` 查询参数交给 `/workbench` 的深链解析器；Setup 未完成则进入向导，不记录待处理深链。桌面入口由 Desktop 壳层启动，仍经过同一门禁。
+- 客户端的默认回退只适用于已加载 App 的请求。开启 Server 密码时，公开 GUI 文档仍精确匹配 `GET /` 与 `GET /workbench`；向旧目录地址发起未认证的 HTTP 请求会收到 `401`。App 不接管 Server API、DSH 或静态资源的路由和错误处理。
 - Browser/Desktop 经公共 `@wopal/ellamaka-sdk` 访问平台能力，经 `@/bff/gen` 访问官方 App 专用投影（例如 `workbench.dshUrl`）；BFF 契约归 App 私有。
 
 ## Panel Workspace, View Registry, and Layout
@@ -144,7 +145,7 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-t
 
 ## Key Interaction Flows
 
-1. 双击会话、通知跳转或拖拽到 Panel 时，优先定位已绑定的 Panel（`findSessionBinding`），否则绑定空槽（必要时跨 Space 或覆盖确认），或创建新 Panel（最多三个）。
+1. `/workbench?session=ID`、带会话 ID 的错误通知及命令面板的会话选择共用当前 Workbench 的定位流程。入口通过私有 session tree 查询会话归属；最后一次请求优先，链接参数变更或移除时撤销对应定位。`revealSession` 复用原有 Panel，或在目标工作区绑定空槽、增开 Panel（最多三个）；成功后显示实际归属的 Space 或 General，即使此前在 DSH。面板已满则询问是否替换指定 Panel。提交前取消、请求失效或目标绑定已改变时，保留原绑定和终端。提交时一起更新绑定、清除旧 PTY 引用并关闭分屏终端，然后回收原绑定的 PTY。回收期间的新定位按当前绑定处理，旧请求不会回滚替换、切回原目标或消费新链接。找不到会话、目录不可用或空间未登记时显示提示，不创建会话。没有会话 ID 的错误通知直接打开 Workbench。
 2. 切换 Space 标签由 `openTab`/`setActive` 更新 `activeTabPath`，不卸载兄弟 Space 或重载 DSH iframe。
 3. 关闭绑定面板时通过 `disposePanel` 解绑并清理 PTY；关闭 Space 标签经 `DialogCloseTab` 和 `actions.closeSpace` 释放该 Space 的全部 PTY（`disposeSpace`），再移除标签，固定标签不可关闭。
 4. Server 事件通知会话删除或归档时，Workbench 解除相关绑定、释放 PTY，并展示状态通知。
@@ -158,11 +159,10 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-t
 
 ## Business Rules and Failure Boundaries
 
-- Panel 目录经 `sanitizeDirectory` 与 `reconcileSpacePath` 处理；旧 Space 别名和已退休 PTY ID 不得重新污染布局。
+- Panel 目录经 `sanitizeDirectory` 与 `reconcileSpacePath` 处理；旧 Space 别名和已退休 PTY ID 不得重新污染布局。 清理保护按 PTY ID 生效：只拦正在回收的终端，其他终端的退出与恢复照常处理。恢复探测结束后仍须匹配面板当前的 PTY ID，才能清除引用。迟到的创建结果与清理响应不覆盖新绑定的终端。PTY 删除失败沿用现有诊断处理，不恢复已解绑的引用。
 - 连接失败与认证失败区分处理：SSE 停滞（`degraded`）和 DSH Tools 降级显示非阻塞诊断，`online | degraded` 可执行修改；完全离线（`offline`）时 Workbench 置 `inert` 并显示带 `role="alertdialog"`、`aria-modal="true"` 的阻塞重连界面，恢复后自动解除；401 打开 Server 恢复/重选对话框。
 - 重复 Workbench 标签在支持 `navigator.locks` 的浏览器中按 origin 互斥，保护持久布局。
 
 ### Onboarding Failure Boundaries
 
-1. !locked 或 !completed 时 StartupGate 严格阻止进入 Workbench/会话路由；inspect 错误显示重试，不绕过初始化。
-5. runtime-preparation 降级展示诊断，不阻止 Setup 完成及原生 Workbench 使用。
+Setup 门禁与重试见 [Application Startup Gate](#application-startup-gate)。Runtime preparation 降级时展示诊断，仍可完成 Setup 并使用原生 Workbench。

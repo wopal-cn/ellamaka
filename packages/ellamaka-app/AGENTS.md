@@ -12,7 +12,6 @@ maintenance: Keep only durable constraints unique to ellamaka-app; update AGENTS
 - [Workbench design](../../docs/DESIGN-app.md#shell-architecture-and-routing)
 - [Desktop design](../../docs/DESIGN-desktop.md); for coordinated renderer/shell changes also read the [Desktop package rules](../ellamaka-desktop/AGENTS.md).
 - [opencode package rules](../opencode/AGENTS.md) for backend-facing behavior.
-- DESIGN-workbench owns the detailed state and interaction contracts; the rules below are the working constraints to follow without opening it.
 
 ## Architecture and Directories
 
@@ -54,6 +53,7 @@ The Playwright suite under `e2e/` is a separate layer: it typechecks through `e2
 
 ## Implementation Rules
 
+- Keep the App entry free of business state. The root must not activate a directory Runtime; Workbench Panels own directory SDKs and instance queries. Use Workbench session location for in-App session links.
 - Use generated clients for Server communication: the public SDK for Runtime/WopalSpace platform operations and the app-private generated client for Official App BFF operations. Do not create handwritten fetch contracts, and do not put app-only projection DTOs into the public SDK.
 - Keep Workbench-specific presentation and business adaptations in `ellamaka-app` through component wrappers, extension points (`FileComponentProvider`, `ThemeProvider.registerTheme`), and scoped CSS overrides; fix general-purpose component or Hook defects and extend reusable interaction capabilities in `packages/ui` under the project UI ownership rule.
 - Extend shared Session, command, Dialog, and navigation flows through adapters, callbacks, or small injection points; never copy an entire upstream flow into this package.

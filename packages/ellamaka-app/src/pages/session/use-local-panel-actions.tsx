@@ -1,6 +1,5 @@
-import { useNavigate } from "@solidjs/router"
 import { createEffect, onCleanup } from "solid-js"
-import { useCommand, type CommandOption } from "@/context/command"
+import type { CommandOption } from "@/context/command"
 import { useDialog } from "@wopal/ui/context/dialog"
 import { previewSelectedLines } from "@wopal/ui/pierre/selection-bridge"
 import { useFile, selectionFromLines, type FileSelection, type SelectedLineRange } from "@/context/file"
@@ -27,10 +26,16 @@ export type LocalPanelActionContext = {
   setActiveMessage: (message: UserMessage | undefined) => void
   focusInput: () => void
   review?: () => boolean
-  registerAction?: (id: string, execute: () => void, disabled?: boolean | (() => boolean)) => void
-  unregisterAction?: (id: string) => void
+  registerAction: (id: string, execute: () => void, disabled?: boolean | (() => boolean)) => void
+  unregisterAction: (id: string) => void
   onForked?: (newSessionID: string) => void
   sessionID?: () => string | undefined
+  /**
+   * Locates a Session picked in the command palette. The palette is shared UI,
+   * so the owning surface supplies its own locate operation instead of the
+   * palette building a route.
+   */
+  onSelectSession: (sessionID: string) => void
 }
 
 const withCategory = (category: string) => {
@@ -41,7 +46,6 @@ const withCategory = (category: string) => {
 }
 
 export const useLocalPanelActions = (actions: LocalPanelActionContext) => {
-  const command = useCommand()
   const dialog = useDialog()
   const file = useFile()
   const language = useLanguage()
@@ -53,7 +57,6 @@ export const useLocalPanelActions = (actions: LocalPanelActionContext) => {
   const sync = useSync()
   const terminal = useTerminal()
   const layout = useLayout()
-  const navigate = useNavigate()
   const { params, tabs, view } = useSessionLayout()
 
   const getSessionID = () => actions.sessionID?.() ?? params.id
@@ -231,7 +234,7 @@ export const useLocalPanelActions = (actions: LocalPanelActionContext) => {
 
   const openFile = () => {
     void import("@/components/dialog-select-file").then((x) => {
-      void dialog.show(() => <x.DialogSelectFile onOpenFile={showAllFiles} />)
+      void dialog.show(() => <x.DialogSelectFile onOpenFile={showAllFiles} onSelectSession={actions.onSelectSession} />)
     })
   }
 
@@ -388,13 +391,6 @@ export const useLocalPanelActions = (actions: LocalPanelActionContext) => {
   }
 
   const sessionCmds = () => [
-    sessionCommand({
-      id: "session.new",
-      title: language.t("command.session.new"),
-      keybind: "mod+shift+s",
-      slash: "new",
-      onSelect: () => navigate(`/${params.dir}/session`),
-    }),
     sessionCommand({
       id: "session.undo",
       title: language.t("command.session.undo"),
@@ -580,26 +576,12 @@ export const useLocalPanelActions = (actions: LocalPanelActionContext) => {
     ...permissionsCmds(),
   ]
 
-  if (actions.registerAction) {
-    // Workbench mode: register local implementations to the active panel's action registry.
-    // We run an effect so when reactivity updates (like disabled states), they are captured.
-    createEffect(() => {
-      const cmds = allCmds()
-      cmds.forEach((cmd) => {
-        if (cmd.onSelect) {
-          // Since disabled can be a boolean or an accessor, we wrap it
-          const disabledFn = typeof cmd.disabled === "function" ? cmd.disabled : () => !!cmd.disabled
-          actions.registerAction!(cmd.id, cmd.onSelect, disabledFn)
-        }
-      })
-    })
-    onCleanup(() => {
-      if (actions.unregisterAction) {
-        allCmds().forEach((cmd) => actions.unregisterAction!(cmd.id))
-      }
-    })
-  } else {
-    // Standard Single-Session mode
-    command.register("session", allCmds)
-  }
+  createEffect(() => {
+    for (const cmd of allCmds()) {
+      if (cmd.onSelect) actions.registerAction(cmd.id, cmd.onSelect, cmd.disabled)
+    }
+  })
+  onCleanup(() => {
+    for (const cmd of allCmds()) actions.unregisterAction(cmd.id)
+  })
 }

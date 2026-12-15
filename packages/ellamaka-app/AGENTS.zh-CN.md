@@ -12,7 +12,6 @@ maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更�
 - [Workbench 设计](../../docs/DESIGN-app.md#shell-architecture-and-routing)
 - [Desktop 设计](../../docs/DESIGN-desktop.md)；renderer/壳层协同改动时同时阅读 [Desktop 包规范](../ellamaka-desktop/AGENTS.md)。
 - 涉及后端行为时阅读 [opencode 包规范](../opencode/AGENTS.md)。
-- Workbench 状态与交互的详细契约由 DESIGN-workbench 拥有；下面的规则是无需翻阅设计文档即可照做的工作约束。
 
 ## Architecture and Directories
 
@@ -54,6 +53,7 @@ maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更�
 
 ## Implementation Rules
 
+- 保持 App 入口不持有业务状态。根组件不得启动目录 Runtime；目录 SDK 与实例查询归 Workbench Panel。应用内会话链接应走 Workbench 定位流程。
 - Server 通信使用生成 SDK，不手写 fetch contract。
 - Workbench 专属的表现和业务适配在 `ellamaka-app` 内完成：组件 wrapper、扩展点（`FileComponentProvider`、`ThemeProvider.registerTheme`）和 scoped CSS 覆盖；通用组件或 Hook 的缺陷与可复用交互能力按项目 UI 职责边界在 `packages/ui` 修复或扩展。
 - 扩展 upstream 的 Session、command、Dialog、navigation 流程时，用 adapter、callback 或小的注入点；绝不把整段 upstream 流程复制进本包。

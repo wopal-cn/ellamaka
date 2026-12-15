@@ -4,9 +4,7 @@ import { FileIcon } from "@wopal/ui/file-icon"
 import { Icon } from "@wopal/ui/icon"
 import { Keybind } from "@wopal/ui/keybind"
 import { List } from "@wopal/ui/list"
-import { base64Encode } from "@wopal/ellamaka-core/util/encode"
 import { getDirectory, getFilename } from "@wopal/ellamaka-core/util/path"
-import { useNavigate } from "@solidjs/router"
 import { createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js"
 import { formatKeybind, useCommand, type CommandOption } from "@/context/command"
 import { useServerSDK } from "@/context/server-sdk"
@@ -261,13 +259,21 @@ function createSessionEntries(props: {
   return { sessions }
 }
 
-export function DialogSelectFile(props: { mode?: DialogSelectFileMode; onOpenFile?: (path: string) => void }) {
+export function DialogSelectFile(props: {
+  mode?: DialogSelectFileMode
+  onOpenFile?: (path: string) => void
+  /**
+   * Locates a picked Session through the owning surface's own capability.
+   * The palette is a shared component, so it never reaches into a product
+   * surface's routing or store: the caller supplies the operation.
+   */
+  onSelectSession: (sessionID: string) => void
+}) {
   const command = useCommand()
   const language = useLanguage()
   const layout = useLayout()
   const file = useFile()
   const dialog = useDialog()
-  const navigate = useNavigate()
   const serverSDK = useServerSDK()
   const serverSync = useServerSync()
   const { params, tabs, view } = useSessionLayout()
@@ -369,8 +375,10 @@ export function DialogSelectFile(props: { mode?: DialogSelectFileMode; onOpenFil
     }
 
     if (item.type === "session") {
-      if (!item.directory || !item.sessionID) return
-      navigate(`/${base64Encode(item.directory)}/session/${item.sessionID}`)
+      if (!item.sessionID) return
+      // A picked Session is located by the owning surface's own capability;
+      // the palette never builds a route for it.
+      props.onSelectSession(item.sessionID)
       return
     }
 

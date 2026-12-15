@@ -1,6 +1,4 @@
-import { batch, createMemo, onCleanup, onMount, type Accessor } from "solid-js"
-import { createStore } from "solid-js/store"
-import { makeEventListener } from "@solid-primitives/event-listener"
+import { createMemo, type Accessor } from "solid-js"
 import { same } from "@/utils/same"
 
 const emptyTabs: string[] = []
@@ -17,8 +15,6 @@ type TabsInput = {
   review?: Accessor<boolean>
   hasReview?: Accessor<boolean>
 }
-
-export const getSessionKey = (dir: string | undefined, id: string | undefined) => `${dir ?? ""}${id ? `/${id}` : ""}`
 
 export const createSessionTabs = (input: TabsInput) => {
   const review = input.review ?? (() => false)
@@ -73,122 +69,3 @@ export const createSessionTabs = (input: TabsInput) => {
     closableTab,
   }
 }
-
-export const focusTerminalById = (id: string) => {
-  const wrapper = document.getElementById(`terminal-wrapper-${id}`)
-  const terminal = wrapper?.querySelector('[data-component="terminal"]')
-  if (!(terminal instanceof HTMLElement)) return false
-
-  const textarea = terminal.querySelector("textarea")
-  if (textarea instanceof HTMLTextAreaElement) {
-    textarea.focus()
-    return true
-  }
-
-  terminal.focus()
-  terminal.dispatchEvent(
-    typeof PointerEvent === "function"
-      ? new PointerEvent("pointerdown", { bubbles: true, cancelable: true })
-      : new MouseEvent("pointerdown", { bubbles: true, cancelable: true }),
-  )
-  return true
-}
-
-const skip = new Set(["Alt", "Control", "Meta", "Shift"])
-
-export const shouldFocusTerminalOnKeyDown = (event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">) => {
-  if (skip.has(event.key)) return false
-  return !(event.ctrlKey || event.metaKey || event.altKey)
-}
-
-export const createOpenReviewFile = (input: {
-  showAllFiles: () => void
-  tabForPath: (path: string) => string
-  openTab: (tab: string) => void
-  setActive: (tab: string) => void
-  loadFile: (path: string) => any | Promise<void>
-}) => {
-  return (path: string) => {
-    batch(() => {
-      input.showAllFiles()
-      const maybePromise = input.loadFile(path)
-      const open = () => {
-        const tab = input.tabForPath(path)
-        input.openTab(tab)
-        input.setActive(tab)
-      }
-      if (maybePromise instanceof Promise) void maybePromise.then(open)
-      else open()
-    })
-  }
-}
-
-export const createOpenSessionFileTab = (input: {
-  normalizeTab: (tab: string) => string
-  openTab: (tab: string) => void
-  pathFromTab: (tab: string) => string | undefined
-  loadFile: (path: string) => void
-  openReviewPanel: () => void
-  setActive: (tab: string) => void
-}) => {
-  return (value: string) => {
-    const next = input.normalizeTab(value)
-    input.openTab(next)
-
-    const path = input.pathFromTab(next)
-    if (!path) return
-
-    input.loadFile(path)
-    input.openReviewPanel()
-    input.setActive(next)
-  }
-}
-
-export const getTabReorderIndex = (tabs: readonly string[], from: string, to: string) => {
-  const fromIndex = tabs.indexOf(from)
-  const toIndex = tabs.indexOf(to)
-  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return undefined
-  return toIndex
-}
-
-export const createSizing = () => {
-  const [state, setState] = createStore({ active: false })
-  let t: number | undefined
-
-  const stop = () => {
-    if (t !== undefined) {
-      clearTimeout(t)
-      t = undefined
-    }
-    setState("active", false)
-  }
-
-  const start = () => {
-    if (t !== undefined) {
-      clearTimeout(t)
-      t = undefined
-    }
-    setState("active", true)
-  }
-
-  onMount(() => {
-    makeEventListener(window, "pointerup", stop)
-    makeEventListener(window, "pointercancel", stop)
-    makeEventListener(window, "blur", stop)
-  })
-
-  onCleanup(() => {
-    if (t !== undefined) clearTimeout(t)
-  })
-
-  return {
-    active: () => state.active,
-    start,
-    touch() {
-      start()
-      t = window.setTimeout(stop, 120)
-    },
-  }
-}
-
-export type Sizing = ReturnType<typeof createSizing>

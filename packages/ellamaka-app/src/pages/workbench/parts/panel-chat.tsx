@@ -36,13 +36,13 @@ import { syncSessionModel } from "@/pages/session/session-model-helpers"
 import { same } from "@/utils/same"
 import { PanelChatComposer } from "./panel-chat-composer"
 import { isDraftSessionId } from "@/utils/draft-session"
-import { EmbeddedSessionSurfaceProvider } from "@/pages/session/session-surface-context"
 import type { WorkbenchPanel } from "../view-store"
 import { useWorkbenchState } from "../view-store"
 import { useLocalPanelActions } from "@/pages/session/use-local-panel-actions"
 import type { Session } from "../session-store"
 import { useWorkbenchActions } from "../workbench-actions"
 import { scopeFromTab } from "../workbench-scope"
+import { useWorkbenchSessionLocator } from "../workbench-session-locate"
 import { panelChatRoute } from "./panel-chat-route"
 import { type FollowupDraft, sendFollowupDraft } from "@/components/prompt-input/submit"
 import { Identifier } from "@/utils/id"
@@ -83,6 +83,7 @@ function PanelChatInner(props: {
   const settings = useSettings()
   const actions = useWorkbenchActions()
   const wb = useWorkbenchState()
+  const { locate: locateSession } = useWorkbenchSessionLocator()
   const local = useLocal()
   const providers = useProviders()
   const modelName = (providerID: string, modelID: string) => providers.all().get(providerID)?.models[modelID]?.name
@@ -208,6 +209,11 @@ function PanelChatInner(props: {
           sessionID: newSessionID,
         })
         .catch((error) => reportWorkbenchError("bind forked session", error))
+    },
+    // A Session picked in the palette is located through Workbench's own
+    // capability, never through a retired route.
+    onSelectSession: (sessionID) => {
+      locateSession(sessionID)
     },
   })
 
@@ -774,17 +780,15 @@ function PanelChatRoute(props: {
         <FileProvider>
           <PromptProvider>
             <CommentsProvider>
-              <EmbeddedSessionSurfaceProvider>
-                <PanelChatInner
-                  panel={props.panel}
-                  session={props.session}
-                  directory={props.directory}
-                  spacePath={props.spacePath}
-                  spaceName={props.spaceName}
-                  onPromptReady={props.onPromptReady}
-                  canRestorePromptFocus={props.canRestorePromptFocus}
-                />
-              </EmbeddedSessionSurfaceProvider>
+              <PanelChatInner
+                panel={props.panel}
+                session={props.session}
+                directory={props.directory}
+                spacePath={props.spacePath}
+                spaceName={props.spaceName}
+                onPromptReady={props.onPromptReady}
+                canRestorePromptFocus={props.canRestorePromptFocus}
+              />
             </CommentsProvider>
           </PromptProvider>
         </FileProvider>

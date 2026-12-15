@@ -89,10 +89,6 @@ function deleteKindEntry<T>(spaceMap: SpaceMap<T>, spacePath: string, panelId: s
   if (panelMap.size === 0) spaceMap.delete(spacePath)
 }
 
-function deletePanelEntry<T>(spaceMap: SpaceMap<T>, spacePath: string, panelId: string) {
-  getPanelMap(spaceMap, spacePath)?.delete(panelId)
-}
-
 function listPanelKeys<T>(spaceMap: SpaceMap<T>, spacePath: string): Array<{ panelId: string; kind: PtyKind }> {
   const panelMap = getPanelMap(spaceMap, spacePath)
   if (!panelMap) return []
@@ -143,11 +139,7 @@ export class PtyManager {
       }
       // A retired alias is not a layout. Its probe/create result cannot be
       // cached, so it always revalidates the backend on the next call.
-      const created = await opts.createFn()
-
-      this.activePtys.delete(opts.spacePath)
-      this.pendingEnsures.delete(opts.spacePath)
-      return created
+      return opts.createFn()
     }
     if (!opts.existingPtyId) {
       deleteKindEntry(this.activePtys, opts.spacePath, opts.panelId, opts.kind)
@@ -171,25 +163,18 @@ export class PtyManager {
       if (opts.existingPtyId) {
         try {
           await opts.sdk.client.pty.get({ ptyID: opts.existingPtyId })
-          setKindEntry(this.activePtys, opts.spacePath, opts.panelId, opts.kind, opts.existingPtyId)
-          this.ptyDirectories.set(opts.existingPtyId, opts.directory)
           return opts.existingPtyId
         } catch {
           // Stale ID, ignore and fall through to create
         }
       }
-
-      // 3.2. Create new PTY
-      const newPtyId = await opts.createFn()
-      setKindEntry(this.activePtys, opts.spacePath, opts.panelId, opts.kind, newPtyId)
-      this.ptyDirectories.set(newPtyId, opts.directory)
-      return newPtyId
+      return opts.createFn()
     })().then((id) => {
-      // Work started before migration may finish after it. Preserve the
-      // returned live ID for stale disposal, but clear its captured alias key.
-      if (this.retiredScopes.has(opts.spacePath)) {
-        deleteKindEntry(this.activePtys, opts.spacePath, opts.panelId, opts.kind)
-        deleteKindEntry(this.pendingEnsures, opts.spacePath, opts.panelId, opts.kind)
+      this.ptyDirectories.set(id, opts.directory)
+      // Only the current ensure may publish to this key. A disposal or
+      // migration can detach an in-flight ensure while it is still running.
+      if (getKindEntry(getPanelMap(this.pendingEnsures, opts.spacePath), opts.panelId, opts.kind) === promise) {
+        setKindEntry(this.activePtys, opts.spacePath, opts.panelId, opts.kind, id)
       }
       return id
     })
@@ -211,8 +196,9 @@ export class PtyManager {
     kind: PtyKind
     sdk: PtySDK
     knownPtyId?: string
+    onlyKnown?: boolean
   }): Promise<void> {
-    await this.disposeKey(opts.spacePath, opts.panelId, opts.kind, opts.sdk, opts.knownPtyId)
+    await this.disposeKey(opts.spacePath, opts.panelId, opts.kind, opts.sdk, opts.knownPtyId, opts.onlyKnown)
   }
 
   async disposePanel(spacePath: string, panelId: string, sdk: PtySDK, known: PtyReferences = {}): Promise<void> {
@@ -227,9 +213,6 @@ export class PtyManager {
         }),
       ),
     )
-    // Panel entry is now empty; remove it from both maps to avoid stale residue.
-    deletePanelEntry(this.activePtys, spacePath, panelId)
-    deletePanelEntry(this.pendingEnsures, spacePath, panelId)
   }
 
   async disposeSpace(spacePath: string, sdk: PtySDK, panels: PtyPanel[] = []): Promise<void> {
@@ -313,20 +296,23 @@ export class PtyManager {
     kind: PtyKind,
     sdk: PtySDK,
     knownPtyId?: string,
+    onlyKnown = false,
   ): Promise<void> {
     const ptyIds = new Set<string>()
     if (knownPtyId) ptyIds.add(knownPtyId)
 
     const activePtyId = getKindEntry(getPanelMap(this.activePtys, spacePath), panelId, kind)
-    if (activePtyId) ptyIds.add(activePtyId)
-    deleteKindEntry(this.activePtys, spacePath, panelId, kind)
-
-    const pending = getKindEntry(getPanelMap(this.pendingEnsures, spacePath), panelId, kind)
-    deleteKindEntry(this.pendingEnsures, spacePath, panelId, kind)
-    if (pending) {
-      const pendingPtyId = await pending.catch(() => undefined)
-      if (pendingPtyId) ptyIds.add(pendingPtyId)
+    if (activePtyId && (!onlyKnown || activePtyId === knownPtyId)) {
+      ptyIds.add(activePtyId)
       deleteKindEntry(this.activePtys, spacePath, panelId, kind)
+    }
+    if (!onlyKnown) {
+      const pending = getKindEntry(getPanelMap(this.pendingEnsures, spacePath), panelId, kind)
+      deleteKindEntry(this.pendingEnsures, spacePath, panelId, kind)
+      if (pending) {
+        const pendingPtyId = await pending.catch(() => undefined)
+        if (pendingPtyId) ptyIds.add(pendingPtyId)
+      }
     }
 
     await Promise.all(

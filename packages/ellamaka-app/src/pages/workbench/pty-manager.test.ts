@@ -181,6 +181,73 @@ describe("PtyManager", () => {
     expect(removed).toEqual(["pty-racing"])
   })
 
+  test("retired panel cleanup does not evict a new PTY on the same key", async () => {
+    const manager = new PtyManager()
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const removed: string[] = []
+    let gets = 0
+    const sdk: PtySDK = {
+      client: {
+        pty: {
+          get: async ({ ptyID }) => {
+            gets += 1
+            return { data: { id: ptyID } }
+          },
+          remove: async ({ ptyID }) => {
+            started.resolve()
+            await release.promise
+            removed.push(ptyID)
+            return { data: true }
+          },
+        },
+      },
+    }
+    const key = { spacePath: "/space", panelId: "panel-1", kind: "split" as const, sdk, directory: "/project" }
+    const disposing = manager.disposePanel(key.spacePath, key.panelId, sdk, { split: "pty-old" })
+    try {
+      await started.promise
+      expect(await manager.ensure({ ...key, existingPtyId: undefined, createFn: async () => "pty-new" })).toBe(
+        "pty-new",
+      )
+    } finally {
+      release.resolve()
+    }
+    await disposing
+    expect(await manager.ensure({ ...key, existingPtyId: "pty-new", createFn: async () => "unexpected" })).toBe(
+      "pty-new",
+    )
+    expect(gets).toBe(0)
+    expect(removed).toEqual(["pty-old"])
+  })
+
+  test("a late outgoing ensure cannot replace or delete the new binding's PTY", async () => {
+    const manager = new PtyManager()
+    const { removed, sdk } = createSDK()
+    const oldCreation = Promise.withResolvers<string>()
+    const key = { spacePath: "/space", panelId: "panel-1", kind: "tui" as const, sdk, directory: "/project" }
+    const old = manager.ensure({ ...key, existingPtyId: undefined, createFn: () => oldCreation.promise })
+    const disposing = manager.disposePanel(key.spacePath, key.panelId, sdk)
+    try {
+      expect(await manager.ensure({ ...key, existingPtyId: undefined, createFn: async () => "pty-current" })).toBe(
+        "pty-current",
+      )
+    } finally {
+      oldCreation.resolve("pty-outgoing")
+    }
+    await old
+    await disposing
+    expect(removed).toEqual(["pty-outgoing"])
+
+    // The cancelled caller may also dispose its returned ID. It no longer
+    // owns this Panel's current terminal or any pending ensure on the key.
+    await manager.disposePty({ ...key, knownPtyId: "pty-outgoing", onlyKnown: true })
+    expect(removed).not.toContain("pty-current")
+    expect(await manager.ensure({ ...key, existingPtyId: "pty-current", createFn: async () => "unexpected" })).toBe(
+      "pty-current",
+    )
+  })
+
   test("routes normal disposal through the PTY's real directory", async () => {
     const manager = new PtyManager()
     const removals: Array<{ ptyID: string; directory?: string }> = []

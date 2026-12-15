@@ -61,7 +61,7 @@
     "typescript/unbound-method": "off"
   },
   // Scope is ownership-based (docs/DESIGN-testing-verification.md#lint-scope-and-rule-trade-offs):
-  // upstream-inherited packages and generated/experimental code are not ours to fix, so
+  // upstream-inherited packages and generated code are not ours to fix, so
   // they never enter the check. Negated patterns re-include the directories inside the
   // upstream package that this repository actually develops.
   "ignorePatterns": [
@@ -73,7 +73,6 @@
     "**/sdk.gen.ts",
     "packages/opencode/**",
     "packages/ui/**",
-    "poc/**",
     "**/gen/**",
     "**/*.gen.ts",
     "!packages/opencode/src/wopal/**",

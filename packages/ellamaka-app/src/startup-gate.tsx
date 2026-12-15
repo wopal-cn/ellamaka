@@ -1,11 +1,28 @@
 import { createEffect, createSignal, onCleanup, Show, type ParentProps } from "solid-js"
+import {
+  classifyEntryPath,
+  entryTarget,
+  isRootEntryPath,
+  ONBOARDING_ENTRY_PATH,
+  rootEntrySearch,
+  WORKBENCH_ENTRY_PATH,
+  type SetupFacts,
+} from "./entry-route"
 
-type SetupFacts = { locked: boolean; completed: boolean }
-
+/**
+ * The single application startup gate.
+ *
+ * Only Onboarding and Workbench mount. Every other GUI path is a neutral entry
+ * (the unified root, the Desktop `/startup` route and the retired directory
+ * routes): the gate reads Setup facts, then replaces history with the stage
+ * that owns the product. An entry never mounts a stage, never activates a
+ * directory Runtime and never creates a Session.
+ */
 export function StartupGate(
   props: ParentProps<{
     inspect: () => Promise<SetupFacts>
     path: () => string
+    search?: () => string
     navigate: (path: string) => void
   }>,
 ) {
@@ -29,11 +46,12 @@ export function StartupGate(
       active = false
     })
   })
-  let previousPath = props.path()
+  const stage = () => classifyEntryPath(props.path())
+  let previousStage = stage()
   createEffect(() => {
-    const path = props.path()
-    const leavingOnboarding = previousPath.startsWith("/onboarding") && !path.startsWith("/onboarding")
-    previousPath = path
+    const kind = stage()
+    const leavingOnboarding = previousStage === "onboarding" && kind !== "onboarding"
+    previousStage = kind
     if (leavingOnboarding) {
       setFacts(undefined)
       setAttempt((n) => n + 1)
@@ -42,15 +60,27 @@ export function StartupGate(
   const allowed = () => {
     const current = facts()
     if (!current) return false
-    const onboarding = props.path().startsWith("/onboarding")
-    return onboarding || (current.locked && current.completed && props.path() !== "/startup")
+    const kind = stage()
+    if (kind === "onboarding") return true
+    if (kind === "workbench") return current.locked && current.completed
+    return false
   }
   createEffect(() => {
     const current = facts()
     if (!current) return
     const path = props.path()
-    if ((!current.locked || !current.completed) && !path.startsWith("/onboarding")) props.navigate("/onboarding")
-    else if (current.locked && current.completed && path === "/startup") props.navigate("/workbench")
+    const kind = stage()
+    if (kind === "entry") {
+      const target = entryTarget(current)
+      // Incomplete Setup keeps initialization first: no pending deep-link state.
+      // A completed Setup hands the root entry's session link to Workbench's own
+      // parser unchanged; credentials and arbitrary parameters never cross.
+      const search =
+        target === WORKBENCH_ENTRY_PATH && isRootEntryPath(path) ? rootEntrySearch(props.search?.() ?? "") : ""
+      props.navigate(`${target}${search}`)
+      return
+    }
+    if (kind === "workbench" && (!current.locked || !current.completed)) props.navigate(ONBOARDING_ENTRY_PATH)
   })
   return (
     <Show

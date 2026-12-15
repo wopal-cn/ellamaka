@@ -197,6 +197,7 @@ export function createServerSyncContext(
     queryKey: ["bootstrap", instanceBootstrap()],
     enabled: instanceBootstrap(),
     queryFn: async () => {
+      if (!globalConfigBootstrap() && !instanceBootstrap()) return 0
       await bootstrapGlobal({
         instanceBootstrap: instanceBootstrap(),
         serverSDK: serverSDK.client,

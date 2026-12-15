@@ -8,12 +8,11 @@ import { EllamakaFile } from "@/components/ellamaka-file"
 import { Font } from "@wopal/ui/font"
 import { ThemeProvider, useTheme } from "@wopal/ui/theme/context"
 import { MetaProvider } from "@solidjs/meta"
-import { type BaseRouterProps, Navigate, Route, Router, useLocation, useNavigate } from "@solidjs/router"
+import { type BaseRouterProps, Route, Router, useLocation, useNavigate } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Effect } from "effect"
 import {
   type Component,
-  type Accessor,
   createEffect,
   createMemo,
   createResource,
@@ -29,12 +28,10 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { CommandProvider } from "@/context/command"
-import { CommentsProvider } from "@/context/comments"
-import { FileProvider } from "@/context/file"
 import { ServerSDKProvider } from "@/context/server-sdk"
 import { useServerSDK } from "@/context/server-sdk"
 import { ServerSyncProvider } from "@/context/server-sync"
-import { isBareSurfacePath, shouldBootstrapGlobalConfig, shouldBootstrapInstance } from "@/context/bootstrap-policy"
+import { classifyEntryPath, ONBOARDING_ENTRY_PATH, WORKBENCH_ENTRY_PATH } from "./entry-route"
 import { HighlightsProvider } from "@/context/highlights"
 import { LanguageProvider, type Locale, useLanguage } from "@/context/language"
 import { ELLAMAKA_THEME_ID, ellamakaTheme } from "@/theme/ellamaka-theme"
@@ -42,31 +39,16 @@ import { LayoutProvider } from "@/context/layout"
 import { ModelsProvider } from "@/context/models"
 import { NotificationProvider } from "@/context/notification"
 import { PermissionProvider } from "@/context/permission"
-import { PromptProvider } from "@/context/prompt"
 import { ServerConnection, ServerProvider, serverName, useServer } from "@/context/server"
 import { SettingsProvider } from "@/context/settings"
-import { TerminalProvider } from "@/context/terminal"
-import DirectoryLayout from "@/pages/directory-layout"
-import Layout from "@/pages/layout"
 import { ErrorPage } from "./pages/error"
 import { useCheckServerHealth } from "./utils/server-health"
 import { ServersProvider } from "./context/servers"
 import { setNavigate } from "@/utils/notification-click"
 import { StartupGate } from "./startup-gate"
 
-const HomeRoute = lazy(() => import("@/pages/home"))
-const Session = lazy(() => import("@/pages/session"))
 const WorkbenchPage = lazy(() => import("@/pages/workbench"))
 const OnboardingPage = lazy(() => import("@/pages/onboarding"))
-
-const SessionRoute = Object.assign(
-  () => (
-    <SessionProviders>
-      <Session />
-    </SessionProviders>
-  ),
-  { preload: Session.preload },
-)
 
 function UiI18nBridge(props: ParentProps) {
   const language = useLanguage()
@@ -111,12 +93,12 @@ function BodyDesignClass() {
   return null
 }
 
-function AppShellProviders(props: ParentProps<{ instanceBootstrap?: boolean | Accessor<boolean> }>) {
+function AppShellProviders(props: ParentProps) {
   return (
     <SettingsProvider>
       <BodyDesignClass />
       <PermissionProvider>
-        <LayoutProvider instanceBootstrap={props.instanceBootstrap}>
+        <LayoutProvider>
           <NotificationProvider>
             <ModelsProvider>
               <CommandProvider>
@@ -127,18 +109,6 @@ function AppShellProviders(props: ParentProps<{ instanceBootstrap?: boolean | Ac
         </LayoutProvider>
       </PermissionProvider>
     </SettingsProvider>
-  )
-}
-
-function SessionProviders(props: ParentProps) {
-  return (
-    <TerminalProvider>
-      <FileProvider>
-        <PromptProvider>
-          <CommentsProvider>{props.children}</CommentsProvider>
-        </PromptProvider>
-      </FileProvider>
-    </TerminalProvider>
   )
 }
 
@@ -154,13 +124,12 @@ function RouterRoot(props: ParentProps<{ appChildren?: JSX.Element }>) {
       // Ignore useNavigate failure in server-side/test environments
     }
   })
-  const isBareSurface = () => isBareSurfacePath(location.pathname)
-  const instanceBootstrap = () => shouldBootstrapInstance(location.pathname)
-  const globalConfigBootstrap = () => shouldBootstrapGlobalConfig(location.pathname)
+  const globalConfigBootstrap = () => classifyEntryPath(location.pathname) === "workbench"
 
   return (
     <StartupGate
       path={() => location.pathname}
+      search={() => location.search}
       navigate={(path) => navigate(path, { replace: true })}
       inspect={async () => {
         const result = await sdk.client.wopalSpace.setup.inspect()
@@ -168,12 +137,10 @@ function RouterRoot(props: ParentProps<{ appChildren?: JSX.Element }>) {
         return { locked: result.data.home.binding.locked, completed: result.data.state.completed }
       }}
     >
-      <ServerSyncProvider instanceBootstrap={instanceBootstrap} globalConfigBootstrap={globalConfigBootstrap}>
-        <AppShellProviders instanceBootstrap={instanceBootstrap}>
+      <ServerSyncProvider instanceBootstrap={false} globalConfigBootstrap={globalConfigBootstrap}>
+        <AppShellProviders>
           {props.appChildren}
-          <Show when={isBareSurface()} fallback={<Layout>{props.children}</Layout>}>
-            {props.children}
-          </Show>
+          {props.children}
         </AppShellProviders>
       </ServerSyncProvider>
     </StartupGate>
@@ -386,14 +353,13 @@ export function AppInterface(props: {
                   component={props.router ?? Router}
                   root={(routerProps) => <RouterRoot appChildren={props.children}>{routerProps.children}</RouterRoot>}
                 >
-                  <Route path="/" component={HomeRoute} />
-                  <Route path="/startup" component={() => null} />
-                  <Route path="/onboarding" component={OnboardingPage} />
-                  <Route path="/workbench" component={WorkbenchPage} />
-                  <Route path="/:dir" component={DirectoryLayout}>
-                    <Route path="/" component={() => <Navigate href="session" />} />
-                    <Route path="/session/:id?" component={SessionRoute} />
-                  </Route>
+                  <Route path={ONBOARDING_ENTRY_PATH} component={OnboardingPage} />
+                  <Route path={WORKBENCH_ENTRY_PATH} component={WorkbenchPage} />
+                  {/* Every other GUI path is a neutral entry: the Startup Gate
+                      reads Setup facts and replaces history with Onboarding or
+                      Workbench. Retired directory routes fall back the same
+                      way — no stage, no directory Runtime, no Session. */}
+                  <Route path="/*" component={() => null} />
                 </Dynamic>
               </ServerSDKProvider>
             </QueryProvider>

@@ -376,7 +376,24 @@ describe("HttpApi UI fallback", () => {
     }),
   )
 
-  it.live("rejects wrong credentials on an authenticated API route", () =>
+  it.live("keeps retired document paths behind auth before the UI fallback", () =>
+    Effect.gen(function* () {
+      const server = uiApp({ password: "secret", username: "opencode", disableEmbeddedWebUi: true })
+      const noPassword = uiApp({ disableEmbeddedWebUi: true })
+      for (const path of ["/Zml4dHVyZXM", "/Zml4dHVyZXM/session", "/Zml4dHVyZXM/session/ses_existing"]) {
+        expect((yield* server.request(path)).status).toBe(401)
+        expect((yield* server.request(`${path}?auth_token=invalid`)).status).toBe(401)
+        const token = encodeURIComponent(btoa("opencode:secret"))
+        // With embedded UI disabled, 404 confirms the request reached the UI handler.
+        expect((yield* server.request(`${path}?auth_token=${token}`)).status).toBe(404)
+        expect((yield* noPassword.request(path)).status).toBe(404)
+      }
+      expect((yield* server.request("/workbench")).status).toBe(404)
+      expect((yield* server.request("/workbench/session-tree")).status).toBe(401)
+    }),
+  )
+
+  it.live("rejects missing credentials on an authenticated API route", () =>
     Effect.gen(function* () {
       const response = yield* uiApp({
         password: "secret",

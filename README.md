@@ -64,6 +64,8 @@ wopal setup (or wopal start)
 ellamaka
 ```
 
+Browser and Desktop share the Workbench. Run `ellamaka web` and open the address it prints. The root address opens setup or the Workbench according to your setup status. Existing Workbench session links still work. See the [App design](docs/DESIGN-app.md#shell-architecture-and-routing).
+
 ## Development
 
 | Action            | Command                                          |

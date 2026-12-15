@@ -6,6 +6,7 @@ import {
   type WorkbenchActionSession,
   type WorkbenchActionStorePort,
 } from "./workbench-actions"
+import { PtyManager, ptyReferences, type PtySDK } from "./pty-manager"
 import { scopePath, spaceScope } from "./workbench-scope"
 
 function deferred<T>() {
@@ -1538,6 +1539,42 @@ describe("WorkbenchActions §5.6 additional coverage", () => {
     expect(state.panel().splitTerminal).toBeFalse()
   })
 
+  test("explicit split close ignores the same PTY's exit callback during DELETE", async () => {
+    const state = createStorePort()
+    const panelID = state.panel().id
+    const ptyID = "pty-closing"
+    state.store.commitPanelPty(scope, panelID, "split", ptyID)
+    state.store.commitSplitTerminal?.(scope, panelID, true)
+    const disposal = deferred<void>()
+    const probes: string[] = []
+    const actions = createWorkbenchActions({
+      store: state.store,
+      pty: {
+        disposePanel: async () => {},
+        ensure: async ({ create }) => create(),
+        disposePty: () => disposal.promise,
+        probe: async ({ ptyID }) => {
+          probes.push(ptyID)
+          return "alive"
+        },
+      },
+      session: unusedSessionPort,
+    })
+    const closing = actions.closeSplitTerminal({ scope, panelID })
+    try {
+      expect(await actions.recoverPanelPty({ scope, panelID, kind: "split", ptyID })).toEqual({
+        status: "stale",
+        panelID,
+      })
+    } finally {
+      disposal.resolve()
+    }
+    expect(await closing).toEqual({ status: "committed", panelID })
+    expect(state.panel().splitTerminal).toBeFalse()
+    expect(state.panel().splitPtyId).toBeUndefined()
+    expect(probes).toEqual([])
+  })
+
   test("closeSplitTerminal returns unchanged when no split PTY exists", async () => {
     const state = createStorePort({ withPty: false })
     const actions = createWorkbenchActions({
@@ -1593,6 +1630,30 @@ describe("WorkbenchActions §5.6 additional coverage", () => {
       status: "stale",
       panelID: "panel-space-a",
     })
+  })
+
+  test("a late liveness result cannot clear a replaced PTY reference", async () => {
+    const state = createStorePort()
+    const panelID = state.panel().id
+    const probe = deferred<"dead">()
+    const forgotten: string[] = []
+    const actions = createWorkbenchActions({
+      store: state.store,
+      pty: {
+        disposePanel: async () => {},
+        ensure: async ({ create }) => create(),
+        disposePty: async () => {},
+        probe: () => probe.promise,
+        forgetPty: ({ kind }) => forgotten.push(kind),
+      },
+      session: unusedSessionPort,
+    })
+    const recovering = actions.recoverPanelPty({ scope, panelID, kind: "tui", ptyID: "pty-existing" })
+    state.store.commitPanelPty(scope, panelID, "tui", "pty-new")
+    probe.resolve("dead")
+    expect(await recovering).toEqual({ status: "stale", panelID })
+    expect(state.panel().tuiPtyId).toBe("pty-new")
+    expect(forgotten).toEqual([])
   })
 
   test("recoverPanelPty clears TUI mode when TUI PTY is dead", async () => {
@@ -1709,7 +1770,18 @@ describe("WorkbenchActions revealSession", () => {
         }
       },
       commitSessionUnbinding: () => false,
-      commitPanelPty: () => {},
+      commitPanelPty: (_s, id, kind, ptyID) => {
+        const panel = panels.find((p) => p.id === id)
+        if (panel) panel[kind === "tui" ? "tuiPtyId" : kind === "term" ? "termPtyId" : "splitPtyId"] = ptyID
+      },
+      commitSplitTerminal: (_s, id, open) => {
+        const panel = panels.find((p) => p.id === id)
+        if (panel) panel.splitTerminal = open
+      },
+      commitPanelMode: (_s, id, mode) => {
+        const panel = panels.find((p) => p.id === id)
+        if (panel) panel.viewMode = mode
+      },
       spacePaths: () => [],
     }
     return { store, panels: () => panels, calls, getActive: () => activePanelID }
@@ -1759,6 +1831,7 @@ describe("WorkbenchActions revealSession", () => {
     expect(result).toEqual({ status: "loaded", panelID: "p2", scopePath: path })
     expect(state.calls).toContain("bind:p2:session-new")
     expect(state.calls).toContain("setActivePanel:p2")
+    expect(state.calls).toContain(`setActive:${path}`)
   })
 
   test("adds a panel when no empty panel exists and the limit allows it", async () => {
@@ -1785,22 +1858,217 @@ describe("WorkbenchActions revealSession", () => {
     // addPanel returns undefined → cannot add
     const actions = createWorkbenchActions({ store: state.store, pty: noopPty, session: getSession() })
     const result = await actions.revealSession({ scope, sessionID: "session-new", directory: path })
-    expect(result).toEqual({ status: "replacement_required", panelID: "p1", scopePath: path })
+    expect(result).toMatchObject({ status: "replacement_required", panelID: "p1", scopePath: path })
+    expect(result.confirmReplacement).toBeFunction()
     // no binding change happened
     expect(state.calls.some((c) => c.startsWith("bind:"))).toBe(false)
     expect(state.calls.some((c) => c.startsWith("setActivePanel:"))).toBe(false)
   })
 
-  test("replaces the active Panel when forceReplace is set on a full Space", async () => {
+  test("only replaces the confirmed Panel even when the active Panel changes", async () => {
     const state = makeStore([
       { id: "p1", slotState: "bound", boundSessionId: "session-a", directory: path, mode: "chat", width: 1 },
       { id: "p2", slotState: "bound", boundSessionId: "session-b", directory: path, mode: "chat", width: 1 },
       { id: "p3", slotState: "bound", boundSessionId: "session-c", directory: path, mode: "chat", width: 1 },
     ])
-    const actions = createWorkbenchActions({ store: state.store, pty: noopPty, session: getSession() })
-    const result = await actions.revealSession({ scope, sessionID: "session-new", directory: path, forceReplace: true })
-    expect(result).toEqual({ status: "loaded", panelID: "p1", scopePath: path })
+    const disposed: string[] = []
+    const actions = createWorkbenchActions({
+      store: state.store,
+      pty: {
+        ...noopPty,
+        disposePanel: async ({ panel }) => {
+          disposed.push(panel.id)
+        },
+      },
+      session: getSession(),
+    })
+    const result = await actions.revealSession({ scope, sessionID: "session-new", directory: path })
+    state.store.setActivePanel(scope, "p2")
+    expect(await result.confirmReplacement?.()).toEqual({ status: "loaded", panelID: "p1", scopePath: path })
     expect(state.calls).toContain("bind:p1:session-new")
+    expect(state.panels()[1].boundSessionId).toBe("session-b")
+    expect(state.getActive()).toBe("p1")
+    expect(disposed).toEqual(["p1"])
+  })
+
+  for (const liveness of ["alive", "dead"] as const) {
+    test(`an outgoing PTY cleanup lets the new Panel PTY recover when ${liveness}`, async () => {
+      const panelID = "p1"
+      const state = makeStore([
+        {
+          id: panelID,
+          slotState: "bound",
+          boundSessionId: "session-a",
+          directory: path,
+          mode: "tui",
+          width: 1,
+          splitPtyId: "pty-old",
+          splitTerminal: true,
+          tuiPtyId: "pty-old-tui",
+        },
+        { id: "p2", slotState: "bound", boundSessionId: "session-b", directory: path, mode: "chat", width: 1 },
+        { id: "p3", slotState: "bound", boundSessionId: "session-c", directory: path, mode: "chat", width: 1 },
+      ])
+      const live = new Set(["pty-old", "pty-old-tui"])
+      const probes: string[] = []
+      const started = deferred<void>()
+      const release = deferred<void>()
+      const manager = new PtyManager()
+      const sdk: PtySDK = {
+        client: {
+          pty: {
+            get: async ({ ptyID }) => {
+              probes.push(ptyID)
+              if (!live.has(ptyID)) throw new Error("PTY not found")
+              return { data: { id: ptyID } }
+            },
+            remove: async ({ ptyID }) => {
+              if (ptyID === "pty-old") {
+                started.resolve()
+                await release.promise
+              }
+              live.delete(ptyID)
+              return { data: true }
+            },
+          },
+        },
+      }
+      const actions = createWorkbenchActions({
+        store: state.store,
+        pty: {
+          ...noopPty,
+          disposePanel: ({ panel }) => manager.disposePanel(path, panel.id, sdk, ptyReferences(panel)),
+          ensure: ({ panel, kind, directory, create }) =>
+            manager.ensure({
+              spacePath: path,
+              panelId: panel.id,
+              kind,
+              sdk,
+              directory,
+              createFn: create,
+              existingPtyId: undefined,
+            }),
+          probe: ({ ptyID }) =>
+            sdk.client.pty.get({ ptyID }).then(
+              () => "alive",
+              () => "dead",
+            ),
+          forgetPty: ({ panelID, kind }) => manager.delete(path, panelID, kind),
+        },
+        session: getSession({ type: "tui" }),
+      })
+      const revealed = await actions.revealSession({
+        scope,
+        sessionID: loadedSession.id,
+        directory: loadedSession.directory,
+      })
+      const replacing = revealed.confirmReplacement!()
+      try {
+        await started.promise
+        expect(state.panels()[0].boundSessionId).toBe(loadedSession.id)
+        state.store.commitPanelMode?.(scope, panelID, "tui")
+        state.store.commitSplitTerminal?.(scope, panelID, true)
+        const create = (id: string) => async () => {
+          live.add(id)
+          return id
+        }
+        await actions.ensurePanelPty({ scope, panelID, kind: "tui", create: create("pty-new-tui") })
+        await actions.ensurePanelPty({ scope, panelID, kind: "split", create: create("pty-new") })
+        if (liveness === "dead") live.delete("pty-new")
+        expect(await actions.recoverPanelPty({ scope, panelID, kind: "split", ptyID: "pty-old" })).toEqual({
+          status: "stale",
+          panelID,
+        })
+        expect(await actions.recoverPanelPty({ scope, panelID, kind: "split", ptyID: "pty-new" })).toEqual({
+          status: liveness === "dead" ? "committed" : "unchanged",
+          panelID,
+        })
+        expect(await actions.exitTui({ scope, panelID, ptyID: "pty-old-tui" })).toEqual({ status: "stale", panelID })
+        expect(probes).toEqual(["pty-new"])
+        expect(live.has("pty-old")).toBe(true)
+        expect(state.panels()[0]).toMatchObject({
+          boundSessionId: loadedSession.id,
+          splitTerminal: liveness === "alive",
+          splitPtyId: liveness === "alive" ? "pty-new" : undefined,
+          viewMode: "tui",
+          tuiPtyId: "pty-new-tui",
+        })
+        live.delete("pty-new-tui")
+        expect(await actions.exitTui({ scope, panelID, ptyID: "pty-new-tui" })).toEqual({
+          status: "committed",
+          panelID,
+        })
+        expect(state.panels()[0]).toMatchObject({
+          boundSessionId: loadedSession.id,
+          viewMode: "chat",
+          tuiPtyId: undefined,
+        })
+      } finally {
+        release.resolve()
+        await replacing
+      }
+      expect(live.has("pty-old")).toBe(false)
+      expect(live.has("pty-new")).toBe(liveness === "alive")
+    })
+  }
+
+  for (const slot of ["empty", "new", "confirmed"] as const) {
+    test(`a stale ${slot} lookup leaves bindings and PTY untouched`, async () => {
+      const bound = (id: string): WorkbenchActionPanel => ({
+        id,
+        slotState: "bound",
+        boundSessionId: `session-${id}`,
+        directory: path,
+        mode: "chat",
+        width: 1,
+        tuiPtyId: `pty-${id}`,
+      })
+      const panels = slot === "confirmed" ? [bound("p1"), bound("p2"), bound("p3")] : [bound("p1")]
+      if (slot === "empty") panels.push({ id: "p2", slotState: "empty", directory: path, mode: "", width: 1 })
+      const state = makeStore(panels, { addPanelReturns: "p3" })
+      const fetched = deferred<typeof loadedSession>()
+      const disposed: string[] = []
+      let current = true
+      const actions = createWorkbenchActions({
+        store: state.store,
+        pty: {
+          ...noopPty,
+          disposePanel: async ({ panel }) => {
+            disposed.push(panel.id)
+          },
+        },
+        session: { ...getSession(), get: () => fetched.promise },
+      })
+      const reveal = () =>
+        actions.revealSession({ scope, sessionID: "session-new", directory: path, isCurrent: () => current })
+      const pending = slot === "confirmed" ? (await reveal()).confirmReplacement?.() : reveal()
+      current = false
+      fetched.resolve(loadedSession)
+      expect(await pending).toEqual({ status: "stale" })
+      expect(state.calls).toEqual([])
+      expect(disposed).toEqual([])
+      expect(state.panels()).toEqual(panels)
+    })
+  }
+
+  test("an obsolete confirmation cannot overwrite a rebound target", async () => {
+    const panels = ["p1", "p2", "p3"].map(
+      (id): WorkbenchActionPanel => ({
+        id,
+        slotState: "bound",
+        boundSessionId: `session-${id}`,
+        directory: path,
+        mode: "chat",
+        width: 1,
+      }),
+    )
+    const state = makeStore(panels)
+    const actions = createWorkbenchActions({ store: state.store, pty: noopPty, session: getSession() })
+    const result = await actions.revealSession({ scope, sessionID: "session-new", directory: path })
+    state.store.commitSessionBinding(scope, "p1", { ...loadedSession, id: "intervening-session" })
+    expect(await result.confirmReplacement?.()).toEqual({ status: "stale" })
+    expect(state.panels()[0].boundSessionId).toBe("intervening-session")
+    expect(state.calls).toEqual(["bind:p1:intervening-session"])
   })
 
   test("returns unavailable for an archived session", async () => {

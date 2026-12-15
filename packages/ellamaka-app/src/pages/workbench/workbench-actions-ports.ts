@@ -81,6 +81,7 @@ export function buildStorePort(wb: WorkbenchState): WorkbenchActionStorePort {
     boundPanels: wb.boundPanels,
     active: wb.active,
     addPanel: (scope) => wb.addPanel(scopePath(scope)),
+    ensureSpace: (scope) => wb.ensureSpace(scopePath(scope)),
     setActivePanel: (scope, panelID) => wb.setActivePanel(scopePath(scope), panelID),
     setActive: (spacePath) => wb.setActive(spacePath),
     activePanelID: (scope) => wb.spaceState(scopePath(scope))?.activePanelID,
@@ -125,12 +126,13 @@ export function buildPtyPort(serverSDK: ServerSDK, store: WorkbenchActionStorePo
         directory,
         createFn: create,
       }),
-    disposePty: ({ scope, panelID, kind, knownPtyID }) =>
+    disposePty: ({ scope, panelID, kind, knownPtyID, directory, onlyKnown }) =>
       ptyManager.disposePty({
         spacePath: scopePath(scope),
         panelId: panelID,
         kind,
-        sdk: sdkForDirectory(store.panel(scope, panelID)?.directory ?? scopePath(scope)),
+        sdk: sdkForDirectory(directory),
+        onlyKnown,
         knownPtyId: knownPtyID,
       }),
     probe: ({ directory, ptyID }) =>

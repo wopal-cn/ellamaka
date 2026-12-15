@@ -21,8 +21,6 @@ import { dict as tr } from "./tr"
 const locales = [ar, br, bs, da, de, es, fr, ja, ko, no, pl, ru, uk, th, tr, zh, zht]
 const gatewayKeys = Object.keys(en).filter((key): key is keyof typeof en => key.startsWith("settings.gateway."))
 const keys = [
-  "command.session.previous.unseen",
-  "command.session.next.unseen",
   "workbench.chat.question",
   "workbench.chat.answer",
   "workbench.chat.reasoning",
@@ -42,7 +40,7 @@ describe("i18n parity", () => {
     }
   })
 
-  test("non-English locales translate targeted unseen session keys", () => {
+  test("non-English locales translate Workbench chat keys", () => {
     for (const locale of locales) {
       for (const key of keys) {
         expect(locale[key]).toBeDefined()

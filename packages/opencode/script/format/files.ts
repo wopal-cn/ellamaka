@@ -16,8 +16,7 @@
  * - `.prettierignore` is the scope source of truth. It drops the two
  *   upstream-inherited packages (`packages/opencode/`, `packages/ui/`, which
  *   also covers lint-only `src/wopal/` and `src/workbench/`), generated code
- *   (`**\/gen/`, `**\/*.gen.ts`), the `poc/` experiment directory, and build
- *   output plus generated manifests.
+ *   (`**\/gen/`, `**\/*.gen.ts`), and build output plus generated manifests.
  * - The extension allowlist below admits only formats Prettier parses. It is an
  *   explicit allowlist, not content sniffing: binary assets, images and Shell
  *   scripts (`*.sh`) never enter because they are not listed, so the scope stays

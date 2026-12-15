@@ -82,3 +82,30 @@ App 根组件仅装配正式界面需要的共享 Provider 与启动门禁；目
 6. 仓库不再包含旧 GUI 页面实现、旧新界面切换机制或 Git 跟踪的 POC 原型；正式入口不存在对退役页面及其专属依赖的引用，仍有消费者的共享模块及有效测试得以保留。POC 与旧 GUI 专属工程配置、资源及无效依赖清理完成，既有质量门禁不被放宽。
 7. 按现行验证设计选择最低充分层级：App 路由/组件及状态测试、Workbench boundary check、BFF 边界检查、Server HTTP/认证集成测试、既有 Workbench Playwright 回归及必要的主入口用例；如调整测试文件先运行测试隔离检查。交付前通过仓库 lint、format、typecheck、全量本地 CI 复刻及相应文档检查。验证真实 Browser 与 Desktop 构建产物及目标宿主主链路，Desktop 原生 Windows 验证按项目既有要求执行；未覆盖的环境不得报为通过。
 8. 实施验证后同步受影响的现状 DESIGN、README、AGENTS 及其对应语言版本；历史文档不追溯修改。没有新增 Mobile 路由或提前决定承载形态，既有移动端草案仍保持独立且未获实施授权。
+
+## Review and Verification
+
+- **Verdict**: PASS (0 Blocker / 0 Warning)
+- **Candidate**: `feature/legacy-gui-cleanup`，HEAD/定向复审基线 `00da7651d7f935cb488d6e1eaadef89aa8b07921`；当前未提交候选（排除提案记录）`git diff 00da7651d7 -- . ':!docs/proposals'` SHA-256 `b8d4b35ed1d98f50ccfcaf905af66c8923b3f2786e9147e55f528dcbc312f143`，与用户指定及 CI 日志一致。
+- **Scope**: 仅 B-01 的终端退出与清理，特别是上一轮新旧 PTY 清理保护回归。B-02/W-01 保持前轮关闭，不重新评审；Issue #286、原 GUI 删除审计不在范围。
+
+### Review dimensions and results
+
+| Dimension | Actual scope | Status |
+| --- | --- | --- |
+| Code correctness | 旧 PTY 回收与新 PTY 退出、探测返回、显式关闭、保留活跃资源 | PASS |
+| Code quality | 清理保护粒度、当前 PTY 身份核验及 Action/Manager 边界 | PASS |
+| Delivery quality | 候选哈希、回归测试、CI 证据、DESIGN 同步及边界检查 | PASS |
+
+B-01 已关闭：`workbench-actions.ts` 将回收保护限定为正在清理的 PTY ID，退出/恢复只处理面板当前匹配 ID，异步恢复探测结束后再次核验身份及代际。已确认替换的提交边界保持不变。新旧 PTY 不会因共享面板而相互阻断；正常 TUI 退出、权威 dead 的分屏恢复、活跃分屏保留、迟到旧回调、迟到探测及显式关闭均有回归覆盖。前轮三种中断场景保留，并改用 WebSocket 已连接及实际 DELETE 请求/响应同步。
+
+### Verification results
+
+**本轮独立执行（当前候选，macOS worktree）：**
+- `bun run check:test-isolation` PASS（785 文件，587 既有基线，0 new/0 stale）。
+- App `bun run test:unit --force-exit`：1267 pass、0 fail（153 文件）；确认新 PTY alive/dead、旧 PTY 迟到 ensure、显式 split close、迟到 liveness 等测试均实际执行通过。
+- App 专项 Playwright：3/3 pass（7.5s），覆盖重新选择原会话、选择另一会话、移除 query。前轮曾超时的 select another 本次通过。
+- 独立临时探针：使用实际 Workbench Store、Workbench Actions、生产 Store/PTY port 适配及 PtyManager，仅替换 SDK 后端；延迟旧 split DELETE，创建新的 split/TUI，验证旧退出 stale，活跃新 split unchanged，退出新 split committed 并清空 ID/关闭分屏，退出新 TUI committed 并回 Chat；最终只 DELETE 两个旧 ID，新会话绑定不变。1 pass，0 fail，16 断言。未修改交付源码。
+- `check:workbench-boundaries`（0 tracked debt）、`verify-docset.py docs --main DESIGN.md --strict --check-sync --base main`、`git diff --check 00da7651d7` PASS。
+- 查阅 `.wopal-space/.tmp/legacy-gui-pty-exit-ci.log`：HEAD、SHA-256 与候选一致，16 项 CI PASS，App E2E 43/43；未独立重跑全仓 CI。未验证真实宿主 PTY、打包 Browser/CLI、Desktop/Windows；不扩大定向复审范围。
+- 评审不代替用户验收；提案仍 approved，不写 Verification 页头。未修改源码、未提交、未推送、未操作主工作区或 Desktop。

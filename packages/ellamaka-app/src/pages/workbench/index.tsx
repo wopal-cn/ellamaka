@@ -37,6 +37,7 @@ import { WorkbenchSidecarCleanupBinding } from "./workbench-sidecar-cleanup"
 import { SessionActivityProvider } from "@/context/session-activity-context"
 import { ModelsCatalogDirectoryProvider } from "@/context/models"
 import { WorkbenchSessionDeepLink } from "./workbench-session-deep-link"
+import { WorkbenchSessionLocatorProvider } from "./workbench-session-locate"
 import { DshSurface } from "./dsh-surface"
 import { WorkbenchSurfaceProvider } from "./workbench-surface-context"
 import { ViewRegistryProvider, useViewRegistry, registerDefaultViews } from "./view-registry"
@@ -423,7 +424,9 @@ export default function Workbench() {
                       <ErrorBoundary
                         fallback={(error, reset) => <WorkbenchErrorFallback error={error} reset={reset} />}
                       >
-                        <WorkbenchShell />
+                        <WorkbenchSessionLocatorProvider>
+                          <WorkbenchShell />
+                        </WorkbenchSessionLocatorProvider>
                       </ErrorBoundary>
                       <Toast.Region />
                     </ViewRegistryProvider>

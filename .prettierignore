@@ -25,11 +25,6 @@ packages/ui/
 # checkout. Reformatting it is not a fix: change the generator instead.
 packages/ellamaka-cordis/generated/
 
-# Experimental directory: the lint gate does not check it either, and these
-# HTML pages carry large inline style/script blocks that a whole-file rewrite
-# would churn without a gate to protect them.
-/poc/
-
 # Build output and generated manifests: not hand-written content. The two
 # release manifests below are written by `ellamaka-release` tooling;
 # `release/withdrawn-versions.json` is operator-authored and stays in scope.

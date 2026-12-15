@@ -51,6 +51,7 @@ export type WorkbenchActionStorePort = {
   boundPanels: (sessionID: string) => readonly BoundWorkbenchPanel[]
   active: () => ActiveWorkbenchTarget | undefined
   addPanel: (scope: SpaceScope) => string | undefined
+  ensureSpace?: (scope: SpaceScope) => void
   setActivePanel: (scope: SpaceScope, panelID: string) => void
   setActive: (spacePath: string) => void
   activePanelID: (scope: SpaceScope) => string | undefined
@@ -86,6 +87,8 @@ export type WorkbenchActionPtyPort = {
     panelID: string
     kind: WorkbenchActionPtyKind
     knownPtyID: string
+    directory: string
+    onlyKnown?: boolean
   }) => Promise<void>
   probe?: (input: { directory: string; ptyID: string }) => Promise<WorkbenchPtyProbeResult>
   forgetPty?: (input: { scope: SpaceScope; panelID: string; kind: WorkbenchActionPtyKind }) => void
@@ -142,14 +145,14 @@ export type RevealSessionResult = {
   panelID?: string
   scopePath?: string
   reason?: "archived" | "child"
+  confirmReplacement?: () => Promise<RevealSessionResult>
 }
 
 export type RevealSessionInput = {
   scope: SpaceScope
   sessionID: string
   directory: string
-  displayMode?: "chat" | "tui"
-  forceReplace?: boolean
+  isCurrent?: () => boolean
 }
 
 const ptyID = (panel: WorkbenchActionPanel, kind: WorkbenchActionPtyKind) => {
@@ -190,13 +193,12 @@ export function createWorkbenchActions(input: {
   // command catalog memo) so dependents re-run when panel action availability
   // changes.
   const [panelActionsRevision, bumpPanelActionsRevision] = createSignal(0)
-  const disposingPanels = new Map<string, number>()
+  const disposingPtys = new Map<string, number>()
   const panelKey = (scope: SpaceScope, panelID: string) => `${scopeKey(scope)}\n${panelID}`
   const invalidateScope = (scope: SpaceScope) => {
     const prefix = `${scopeKey(scope)}\n`
     for (const key of generations.keys())
       if (key.startsWith(prefix)) generations.set(key, (generations.get(key) ?? 0) + 1)
-    for (const key of disposingPanels.keys()) if (key.startsWith(prefix)) disposingPanels.delete(key)
   }
   const nextGeneration = (scope: SpaceScope, panelID: string) => {
     const key = panelKey(scope, panelID)
@@ -207,16 +209,29 @@ export function createWorkbenchActions(input: {
   const isCurrent = (scope: SpaceScope, panelID: string, generation: number) =>
     generations.get(panelKey(scope, panelID)) === generation
 
-  const disposePanel = async (scope: SpaceScope, panel: WorkbenchActionPanel) => {
-    const key = panelKey(scope, panel.id)
-    disposingPanels.set(key, (disposingPanels.get(key) ?? 0) + 1)
+  const withDisposingPtys = async (ids: (string | undefined)[], dispose: () => Promise<void>) => {
+    for (const id of ids) if (id) disposingPtys.set(id, (disposingPtys.get(id) ?? 0) + 1)
     try {
-      await input.pty.disposePanel({ scope, panel })
+      await dispose()
     } finally {
-      const remaining = (disposingPanels.get(key) ?? 1) - 1
-      if (remaining === 0) disposingPanels.delete(key)
-      else disposingPanels.set(key, remaining)
+      for (const id of ids) {
+        if (!id) continue
+        const remaining = (disposingPtys.get(id) ?? 1) - 1
+        if (remaining === 0) disposingPtys.delete(id)
+        else disposingPtys.set(id, remaining)
+      }
     }
+  }
+
+  const disposePanel = (scope: SpaceScope, panel: WorkbenchActionPanel) =>
+    withDisposingPtys([panel.tuiPtyId, panel.termPtyId, panel.splitPtyId], () =>
+      input.pty.disposePanel({ scope, panel }),
+    )
+
+  const recoverablePty = (scope: SpaceScope, panelID: string, kind: WorkbenchActionPtyKind, id: string) => {
+    if (disposingPtys.has(id)) return
+    const panel = input.store.panel(scope, panelID)
+    return panel && ptyID(panel, kind) === id ? panel : undefined
   }
 
   const panelOrThrow = (scope: SpaceScope, panelID: string) => {
@@ -258,6 +273,72 @@ export function createWorkbenchActions(input: {
     if (!isCurrent(scope, panelID, generation)) return { status: "stale", panelID }
     discardDraftProjection(scope, panel)
     input.store.commitSessionUnbinding(scope, panelID)
+    return { status: "committed", panelID }
+  }
+
+  async function loadSessionIntoPanel(options: {
+    scope: SpaceScope
+    panelID?: string
+    sessionID: string
+    directory: string
+    isCurrent?: () => boolean
+    matchesTarget?: () => boolean
+  }): Promise<WorkbenchActionResult> {
+    const { scope } = options
+    let panelID = options.panelID
+    if (!runtime.canWrite()) return { status: "offline", panelID: panelID ?? "" }
+    const stale = () => ({ status: "stale", panelID: panelID ?? "" }) as const
+    if (options.isCurrent?.() === false || options.matchesTarget?.() === false) return stale()
+    let allocated = false
+    let generation = panelID === undefined ? undefined : nextGeneration(scope, panelID)
+    const current = () =>
+      (options.isCurrent?.() ?? true) &&
+      (options.matchesTarget?.() ?? true) &&
+      (panelID === undefined || generation === undefined || isCurrent(scope, panelID, generation))
+    const session = await input.session.get({ scope, sessionID: options.sessionID, directory: options.directory })
+    if (!current()) return stale()
+    const unavailableReason =
+      typeof session.timeArchived === "number"
+        ? ("archived" as const)
+        : session.parentID
+          ? ("child" as const)
+          : undefined
+    if (unavailableReason) return { status: "unchanged", panelID: panelID ?? "", unavailableReason }
+
+    if (panelID === undefined) {
+      // Wait for a valid session before allocating layout for it. A retired
+      // lookup must not leave a new empty Panel behind.
+      input.store.ensureSpace?.(scope)
+      panelID = input.store.panels(scope).find((panel) => panel.slotState === "empty")?.id
+      if (panelID === undefined) {
+        panelID = input.store.addPanel(scope)
+        if (panelID === undefined) return stale()
+        allocated = true
+      }
+      generation = nextGeneration(scope, panelID)
+    }
+    const panel = panelOrThrow(scope, panelID)
+    if (panel.slotState === "bound" && panel.boundSessionId === session.id && panel.directory === session.directory) {
+      input.session.project({ scope, session })
+      return { status: "unchanged", panelID }
+    }
+    const outgoing = allocated ? undefined : snapshotPanel(panel)
+    const cleanup = batch(() => {
+      input.session.project({ scope, session })
+      discardDraftProjection(scope, panel)
+      if (outgoing) {
+        input.store.commitPanelPty(scope, panel.id, "tui", undefined)
+        input.store.commitPanelPty(scope, panel.id, "term", undefined)
+        input.store.commitPanelPty(scope, panel.id, "split", undefined)
+        input.store.commitSplitTerminal?.(scope, panel.id, false)
+      }
+      input.store.commitSessionBinding(scope, panel.id, session)
+      input.store.setActivePanel(scope, panel.id)
+      // The replacement is committed. Detach outgoing PTYs before effects
+      // run for the new binding; later cancellation only affects navigation.
+      return outgoing ? disposePanel(scope, outgoing) : undefined
+    })
+    if (cleanup) await cleanup
     return { status: "committed", panelID }
   }
 
@@ -333,8 +414,9 @@ export function createWorkbenchActions(input: {
       // store's tuiPtyId (removes the blue dot) and drop the in-memory
       // ptyManager entry. The session binding is kept so the user sees the
       // conversation they just left.
-      const panel = input.store.panel(options.scope, options.panelID)
-      if (!panel) return { status: "stale", panelID: options.panelID }
+      if (!recoverablePty(options.scope, options.panelID, "tui", options.ptyID)) {
+        return { status: "stale", panelID: options.panelID }
+      }
       input.store.commitPanelMode?.(options.scope, options.panelID, "chat")
       input.store.commitPanelPty(options.scope, options.panelID, "tui", undefined)
       input.pty.forgetPty?.({ scope: options.scope, panelID: options.panelID, kind: "tui" })
@@ -595,115 +677,58 @@ export function createWorkbenchActions(input: {
       input.store.commitPanelDirectory?.(options.scope, options.panelID, session.directory)
       return { status: "committed", panelID: options.panelID }
     },
-    async loadSessionIntoPanel(options: {
-      scope: SpaceScope
-      panelID: string
-      sessionID: string
-      directory: string
-    }): Promise<WorkbenchActionResult> {
-      if (!runtime.canWrite()) return { status: "offline", panelID: options.panelID }
-      const generation = nextGeneration(options.scope, options.panelID)
-      const session = await input.session.get({
-        scope: options.scope,
-        sessionID: options.sessionID,
-        directory: options.directory,
-      })
-      if (!isCurrent(options.scope, options.panelID, generation)) {
-        return { status: "stale", panelID: options.panelID }
-      }
-      const unavailableReason =
-        typeof session.timeArchived === "number"
-          ? ("archived" as const)
-          : session.parentID
-            ? ("child" as const)
-            : undefined
-      if (unavailableReason) {
-        return { status: "unchanged", panelID: options.panelID, unavailableReason }
-      }
-      const panel = panelOrThrow(options.scope, options.panelID)
-      if (panel.slotState === "bound" && panel.boundSessionId === session.id && panel.directory === session.directory) {
-        input.session.project({ scope: options.scope, session })
-        return { status: "unchanged", panelID: options.panelID }
-      }
-      const panelSnap = snapshotPanel(panel)
-      await disposePanel(options.scope, panelSnap)
-      if (!isCurrent(options.scope, options.panelID, generation)) {
-        return { status: "stale", panelID: options.panelID }
-      }
-      input.session.project({ scope: options.scope, session })
-      // Rebinding over a draft (session picked from the tree): drop the
-      // synthetic projection before the swap.
-      discardDraftProjection(options.scope, panel)
-      input.store.commitSessionBinding(options.scope, options.panelID, session)
-      input.store.setActivePanel(options.scope, options.panelID)
-      return { status: "committed", panelID: options.panelID }
+    loadSessionIntoPanel(options: { scope: SpaceScope; panelID: string; sessionID: string; directory: string }) {
+      return loadSessionIntoPanel(options)
     },
     async revealSession(options: RevealSessionInput): Promise<RevealSessionResult> {
-      const scopePathValue = scopePath(options.scope)
+      const { scope, sessionID } = options
+      const path = scopePath(scope)
+      const current = () => options.isCurrent?.() ?? true
+      if (!current()) return { status: "stale" }
 
-      // 1. Already bound → open the owning Tab and activate the Panel.
-      //    No Session API call or PTY dispose — the existing binding is reused.
-      const bindings = input.store.boundPanels(options.sessionID)
-      const binding = bindings[0]
+      const binding = input.store.boundPanels(sessionID)[0]
       if (binding) {
-        input.store.setActive(scopePath(binding.scope))
+        const boundPath = scopePath(binding.scope)
         input.store.setActivePanel(binding.scope, binding.panelID)
-        return { status: "activated", panelID: binding.panelID, scopePath: scopePath(binding.scope) }
+        input.store.setActive(boundPath)
+        return { status: "activated", panelID: binding.panelID, scopePath: boundPath }
       }
 
-      // 2. Unbound → locate an empty Panel, otherwise add one (max 3).
-      const panels = input.store.panels(options.scope)
-      const emptyPanel = panels.find((panel) => panel.slotState === "empty")
-      const targetPanelID = emptyPanel?.id ?? (panels.length < 3 ? input.store.addPanel(options.scope) : undefined)
-
-      if (!targetPanelID) {
-        // All Panels are bound. Without confirmation we must not silently
-        // overwrite the user's work — signal the caller to ask first.
-        if (options.forceReplace) {
-          const activeID = input.store.activePanelID(options.scope)
-          if (!activeID) return { status: "replacement_required", panelID: "", scopePath: scopePathValue }
-          const result = await this.loadSessionIntoPanel({
-            scope: options.scope,
-            panelID: activeID,
-            sessionID: options.sessionID,
-            directory: options.directory,
-          })
-          if (result.status === "stale") return { status: "stale" }
-          if (result.unavailableReason) {
-            return {
-              status: "unavailable",
-              reason: result.unavailableReason,
-              panelID: activeID,
-              scopePath: scopePathValue,
-            }
-          }
-          return { status: "loaded", panelID: activeID, scopePath: scopePathValue }
+      const load = async (panelID?: string, matchesTarget?: () => boolean): Promise<RevealSessionResult> => {
+        const result = await loadSessionIntoPanel({ ...options, panelID, matchesTarget })
+        if (!current() || result.status === "stale" || result.status === "offline") return { status: "stale" }
+        if (result.unavailableReason) {
+          return { status: "unavailable", reason: result.unavailableReason, panelID: result.panelID, scopePath: path }
         }
-        return {
-          status: "replacement_required",
-          panelID: input.store.activePanelID(options.scope) ?? "",
-          scopePath: scopePathValue,
-        }
+        // A direct panel action may have closed or rebound the panel while
+        // the outgoing PTYs were being reclaimed, even without a new link.
+        if (input.store.panel(scope, result.panelID)?.boundSessionId !== sessionID) return { status: "stale" }
+        input.store.setActive(path)
+        return { status: "loaded", panelID: result.panelID, scopePath: path }
       }
 
-      // 3. Load into the chosen Panel (reuses server read + PTY release +
-      //    Projection update + single binding commit from loadSessionIntoPanel).
-      const result = await this.loadSessionIntoPanel({
-        scope: options.scope,
-        panelID: targetPanelID,
-        sessionID: options.sessionID,
-        directory: options.directory,
-      })
-      if (result.status === "stale") return { status: "stale" }
-      if (result.unavailableReason) {
-        return {
-          status: "unavailable",
-          reason: result.unavailableReason,
-          panelID: targetPanelID,
-          scopePath: scopePathValue,
+      const panels = input.store.panels(scope)
+      const empty = panels.find((panel) => panel.slotState === "empty")
+      if (empty || panels.length < 3) return load(empty?.id)
+
+      const target = panels.find((panel) => panel.id === input.store.activePanelID(scope)) ?? panels[0]
+      const snapshot = snapshotPanel(target)
+      const confirmReplacement = () => {
+        const stillConfirmed = () => {
+          const panel = input.store.panel(scope, snapshot.id)
+          return (
+            panel !== undefined &&
+            panel.slotState === snapshot.slotState &&
+            panel.boundSessionId === snapshot.boundSessionId &&
+            panel.directory === snapshot.directory
+          )
         }
+        if (!current() || !stillConfirmed()) return Promise.resolve({ status: "stale" } as const)
+        // The load changes the binding itself. Check the confirmed identity
+        // before commit and request freshness before final navigation.
+        return load(snapshot.id, stillConfirmed)
       }
-      return { status: "loaded", panelID: targetPanelID, scopePath: scopePathValue }
+      return { status: "replacement_required", panelID: snapshot.id, scopePath: path, confirmReplacement }
     },
     renameSession(options: { scope: SpaceScope; sessionID: string; directory: string; title: string }) {
       if (!runtime.canWrite()) return Promise.resolve({ status: "offline" } satisfies WorkbenchActionStatus)
@@ -758,12 +783,13 @@ export function createWorkbenchActions(input: {
       if (!runtime.canWrite()) return { status: "offline", panelID: options.panelID }
       const panel = panelOrThrow(options.scope, options.panelID)
       const existingPtyID = ptyID(panel, options.kind)
+      const directory = panel.directory
       const generation = nextGeneration(options.scope, options.panelID)
       const createdPtyID = await input.pty.ensure({
         scope: options.scope,
         panel,
         kind: options.kind,
-        directory: panel.directory,
+        directory,
         create: options.create,
       })
       if (!isCurrent(options.scope, options.panelID, generation)) {
@@ -773,6 +799,8 @@ export function createWorkbenchActions(input: {
             panelID: options.panelID,
             kind: options.kind,
             knownPtyID: createdPtyID,
+            directory,
+            onlyKnown: true,
           })
         }
         return { status: "stale", panelID: options.panelID }
@@ -789,12 +817,15 @@ export function createWorkbenchActions(input: {
       const existingPtyID = ptyID(panel, "split")
       const generation = nextGeneration(options.scope, options.panelID)
       if (existingPtyID) {
-        await input.pty.disposePty({
-          scope: options.scope,
-          panelID: options.panelID,
-          kind: "split",
-          knownPtyID: existingPtyID,
-        })
+        await withDisposingPtys([existingPtyID], () =>
+          input.pty.disposePty({
+            scope: options.scope,
+            panelID: options.panelID,
+            kind: "split",
+            knownPtyID: existingPtyID,
+            directory: panel.directory,
+          }),
+        )
       }
       if (!isCurrent(options.scope, options.panelID, generation)) {
         return { status: "stale", panelID: options.panelID }
@@ -809,17 +840,17 @@ export function createWorkbenchActions(input: {
       kind: WorkbenchActionPtyKind
       ptyID: string
     }): Promise<WorkbenchActionResult> {
-      if (disposingPanels.has(panelKey(options.scope, options.panelID))) {
-        return { status: "stale", panelID: options.panelID }
-      }
-      const panel = input.store.panel(options.scope, options.panelID)
-      if (!panel || ptyID(panel, options.kind) !== options.ptyID) {
+      const panel = recoverablePty(options.scope, options.panelID, options.kind, options.ptyID)
+      if (!panel) {
         return { status: "stale", panelID: options.panelID }
       }
       const generation = nextGeneration(options.scope, options.panelID)
       const probe = await (input.pty.probe?.({ directory: panel.directory, ptyID: options.ptyID }) ??
         Promise.resolve("unknown"))
-      if (!isCurrent(options.scope, options.panelID, generation)) {
+      if (
+        !isCurrent(options.scope, options.panelID, generation) ||
+        !recoverablePty(options.scope, options.panelID, options.kind, options.ptyID)
+      ) {
         return { status: "stale", panelID: options.panelID }
       }
       if (probe !== "dead") return { status: "unchanged", panelID: options.panelID }

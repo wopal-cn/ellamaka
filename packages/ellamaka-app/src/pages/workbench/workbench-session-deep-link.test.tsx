@@ -8,19 +8,16 @@ import type { RevealSessionInput, RevealSessionResult } from "./workbench-action
 import type { WopalSpace } from "./space-store"
 
 const generalGroup = (sessions: WorkbenchSessionGroupSummary["sessions"]): WorkbenchSessionGroupSummary => ({
-  id: "General",
-  title: "General",
+  path: "",
   type: "general",
   sessions,
 })
 
 const spaceGroup = (
-  id: string,
-  title: string,
+  path: string,
   sessions: WorkbenchSessionGroupSummary["sessions"],
 ): WorkbenchSessionGroupSummary => ({
-  id,
-  title,
+  path,
   type: "space",
   sessions,
 })
@@ -80,7 +77,7 @@ describe("coordinateWorkbenchSessionLink", () => {
     const openTabCalls: unknown[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-1", directory: "/sp-a" })])],
+        groups: [spaceGroup("/sp-a", [session({ id: "ses-1", directory: "/sp-a" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
         openTab: (space) => openTabCalls.push(space),
@@ -95,69 +92,85 @@ describe("coordinateWorkbenchSessionLink", () => {
     const consumed: string[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-1" })])],
+        groups: [spaceGroup("/sp-a", [session({ id: "ses-1" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
         consume: () => consumed.push("c"),
       }),
     )
-    expect(reveal.calls[0].forceReplace).toBeUndefined()
+    expect(reveal.calls[0].scope).toEqual({ kind: "space", name: "Space A", path: "/sp-a" })
     expect(consumed).toEqual(["c"])
   })
 
   test("requests confirmation when every Panel is bound, then replaces on confirm", async () => {
-    const reveal = revealMock((input) =>
-      input.forceReplace
-        ? { status: "loaded", panelID: "p1", scopePath: "/sp-a" }
-        : { status: "replacement_required", panelID: "p1", scopePath: "/sp-a" },
-    )
-    let onConfirm: (() => void) | undefined
-    let onCancel: (() => void) | undefined
+    let confirmations = 0
+    const reveal = revealMock(() => ({
+      status: "replacement_required",
+      panelID: "p1",
+      scopePath: "/sp-a",
+      confirmReplacement: async () => {
+        confirmations++
+        return { status: "loaded", panelID: "p1", scopePath: "/sp-a" }
+      },
+    }))
+    let onConfirm: (() => Promise<void>) | undefined
     const consumed: string[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-1" })])],
+        groups: [spaceGroup("/sp-a", [session({ id: "ses-1" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
-        showConfirm: (confirm, cancel) => {
+        showConfirm: (target, confirm) => {
+          expect(target).toEqual({ scope: { kind: "space", path: "/sp-a", name: "Space A" }, panelID: "p1" })
           onConfirm = confirm
-          onCancel = cancel
         },
         consume: () => consumed.push("c"),
       }),
     )
-    expect(reveal.calls.length).toBe(1)
-    expect(reveal.calls[0].forceReplace).toBeUndefined()
-    expect(typeof onConfirm).toBe("function")
-    expect(consumed).toEqual([]) // not consumed until the user decides
-
-    onConfirm!()
-    await Promise.resolve()
-    expect(reveal.calls.length).toBe(2)
-    expect(reveal.calls[1].forceReplace).toBe(true)
+    expect(confirmations).toBe(0)
+    expect(consumed).toEqual([])
+    await onConfirm!()
+    expect(confirmations).toBe(1)
     expect(consumed).toEqual(["c"])
-    expect(typeof onCancel).toBe("function")
   })
 
-  test("keeps the user's work when the overwrite is cancelled", async () => {
-    const reveal = revealMock(() => ({ status: "replacement_required", panelID: "p1", scopePath: "/sp-a" }))
-    let onCancel: (() => void) | undefined
-    const consumed: string[] = []
-    await coordinateWorkbenchSessionLink(
-      baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-1" })])],
-        spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
-        reveal: reveal.fn,
-        showConfirm: (_confirm, cancel) => {
-          onCancel = cancel
+  for (const outcome of ["cancelled", "superseded"] as const) {
+    test(`does not replace a Panel after its confirmation is ${outcome}`, async () => {
+      let confirmations = 0
+      let current = true
+      const reveal = revealMock(() => ({
+        status: "replacement_required",
+        panelID: "p1",
+        scopePath: "",
+        confirmReplacement: async () => {
+          confirmations++
+          return { status: "loaded", panelID: "p1", scopePath: "" }
         },
-        consume: () => consumed.push("c"),
-      }),
-    )
-    onCancel!()
-    expect(consumed).toEqual(["c"])
-    expect(reveal.calls.length).toBe(1) // no replacement load happened
-  })
+      }))
+      let onConfirm: (() => Promise<void>) | undefined
+      let onCancel: (() => void) | undefined
+      const consumed: string[] = []
+      await coordinateWorkbenchSessionLink(
+        baseParams({
+          groups: [generalGroup([session({ id: "ses-1" })])],
+          reveal: reveal.fn,
+          showConfirm: (_target, confirm, cancel) => {
+            onConfirm = confirm
+            onCancel = cancel
+          },
+          isCurrent: () => current,
+          consume: () => consumed.push("c"),
+        }),
+      )
+      if (outcome === "cancelled") onCancel!()
+      else {
+        current = false
+        await onConfirm!()
+      }
+      expect(consumed).toEqual(outcome === "cancelled" ? ["c"] : [])
+      expect(confirmations).toBe(0)
+    })
+  }
 
   test("does not load a session whose directory is unavailable", async () => {
     const reveal = revealMock(() => ({ status: "loaded", panelID: "p1", scopePath: "/sp-a" }))
@@ -165,7 +178,7 @@ describe("coordinateWorkbenchSessionLink", () => {
     const consumed: string[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-1", directoryHealth: "unavailable" })])],
+        groups: [spaceGroup("/sp-a", [session({ id: "ses-1", directoryHealth: "unavailable" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
         setStatusMessage: (m) => messages.push(m),
@@ -183,7 +196,7 @@ describe("coordinateWorkbenchSessionLink", () => {
     const consumed: string[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "other" })])],
+        groups: [spaceGroup("/sp-a", [session({ id: "other" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
         setStatusMessage: (m) => messages.push(m),
@@ -201,7 +214,7 @@ describe("coordinateWorkbenchSessionLink", () => {
     const consumed: string[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-x", "Space X", [session({ id: "ses-1" })])],
+        groups: [spaceGroup("/sp-x", [session({ id: "ses-1" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
         setStatusMessage: (m) => messages.push(m),
@@ -219,7 +232,7 @@ describe("coordinateWorkbenchSessionLink", () => {
     const consumed: string[] = []
     await coordinateWorkbenchSessionLink(
       baseParams({
-        groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-1" })])],
+        groups: [spaceGroup("/sp-a", [session({ id: "ses-1" })])],
         spaces: [{ id: "space-a", name: "Space A", path: "/sp-a" }],
         reveal: reveal.fn,
         setStatusMessage: (m) => messages.push(m),
@@ -242,7 +255,7 @@ describe("coordinateWorkbenchSessionLink", () => {
       coordinateWorkbenchSessionLink(
         baseParams({
           sessionID: "ses-stale",
-          groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-stale" })])],
+          groups: [spaceGroup("/sp-a", [session({ id: "ses-stale" })])],
           spaces,
           reveal: reveal.fn,
           consume: () => consumed.push("stale"),
@@ -252,7 +265,7 @@ describe("coordinateWorkbenchSessionLink", () => {
       coordinateWorkbenchSessionLink(
         baseParams({
           sessionID: "ses-latest",
-          groups: [spaceGroup("space-a", "Space A", [session({ id: "ses-latest" })])],
+          groups: [spaceGroup("/sp-a", [session({ id: "ses-latest" })])],
           spaces,
           reveal: reveal.fn,
           consume: () => consumed.push("latest"),

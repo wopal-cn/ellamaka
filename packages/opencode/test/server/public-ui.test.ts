@@ -50,4 +50,17 @@ describe("isPublicUIPath — hashed UI assets", () => {
     expect(isPublicUIPath("GET", "/dsh/")).toBe(false)
     expect(isPublicUIPath("GET", "/global/event")).toBe(false)
   })
+
+  test("retired directory routes are not public", () => {
+    // The retired GUI is a client-side fallback that only runs once the SPA has
+    // booted. Without credentials the server must reject the document request
+    // itself, so the SPA never loads and no fallback can trigger.
+    expect(isPublicUIPath("GET", "/b64dir")).toBe(false)
+    expect(isPublicUIPath("GET", "/b64dir/session")).toBe(false)
+    expect(isPublicUIPath("GET", "/b64dir/session/ses_1")).toBe(false)
+  })
+
+  test("the Desktop neutral entry stays authenticated", () => {
+    expect(isPublicUIPath("GET", "/startup")).toBe(false)
+  })
 })

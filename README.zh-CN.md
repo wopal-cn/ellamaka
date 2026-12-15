@@ -63,6 +63,8 @@ wopal setup (or wopal start)
 ellamaka
 ```
 
+浏览器和 Desktop 共用 Workbench 工作台。运行 `ellamaka web` 后打开命令显示的地址；访问根路径时，Ellamaka 会按初始化状态打开向导或工作台。已有 Workbench 会话链接可直接使用。详见 [App 设计](docs/DESIGN-app.md#shell-architecture-and-routing)。
+
 ## 参与开发
 
 | 做什么          | 命令                                             |

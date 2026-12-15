@@ -1,4 +1,4 @@
-import { spaceScope, scopePath, type SpaceScope } from "./workbench-scope"
+import { normalizeSpacePath, spaceScope, type SpaceScope } from "./workbench-scope"
 import type { RevealSessionInput, RevealSessionResult } from "./workbench-actions"
 import type { WopalSpace } from "./space-store"
 
@@ -9,8 +9,7 @@ import type { WopalSpace } from "./space-store"
 // Kept free of Solid/router imports so it can be unit-tested in isolation.
 
 export type WorkbenchSessionGroupSummary = {
-  id: string
-  title: string
+  path: string
   type: "space" | "general"
   sessions: Array<{
     id: string
@@ -26,7 +25,11 @@ export type CoordinateWorkbenchSessionLinkParams = {
   spaces: WopalSpace[]
   reveal: (input: RevealSessionInput) => Promise<RevealSessionResult>
   openTab: (space: WopalSpace) => void
-  showConfirm: (onConfirm: () => void, onCancel: () => void) => void
+  showConfirm: (
+    target: { scope: SpaceScope; panelID: string },
+    confirm: () => Promise<void>,
+    cancel: () => void,
+  ) => void
   setStatusMessage: (message: string) => void
   consume: () => void
   t: (key: string, params?: Record<string, string | number | boolean>) => string
@@ -54,57 +57,42 @@ export async function coordinateWorkbenchSessionLink(params: CoordinateWorkbench
   }
 
   let scope: SpaceScope
-  let owningSpace: WopalSpace | undefined
   if (group.type === "general") {
     scope = { kind: "general" }
   } else {
-    const space = spaces.find((candidate) => candidate.id === group.id)
+    const space = spaces.find((candidate) => candidate.path === normalizeSpacePath(group.path))
     if (!space) {
       setStatusMessage(t("workbench.status.spaceNotRegistered"))
       consume()
       return
     }
-    owningSpace = space
     scope = spaceScope(space.name, space.path)
   }
 
-  if (isCurrent && !isCurrent()) return
-
-  // Ensure the owning Space Tab exists and is active so the Panel shows.
-  if (scope.kind === "space" && owningSpace) {
-    openTab(owningSpace)
-  }
-
-  const result = await reveal({ scope, sessionID, directory: groupSession.directory })
-  if (isCurrent && !isCurrent()) {
+  const input = { scope, sessionID, directory: groupSession.directory, ...(isCurrent ? { isCurrent } : {}) }
+  const settle = (result: RevealSessionResult) => {
+    if (isCurrent && !isCurrent()) return
+    if (result.status === "activated" || result.status === "loaded") {
+      const actualSpace = result.scopePath ? spaces.find((space) => space.path === result.scopePath) : undefined
+      if (actualSpace) openTab(actualSpace)
+    } else if (result.status === "unavailable") {
+      setStatusMessage(t("workbench.status.sessionUnavailable", { reason: result.reason ?? "" }))
+    }
     consume()
+  }
+  const result = await reveal(input)
+  if (isCurrent && !isCurrent()) return
+  const confirmReplacement = result.confirmReplacement
+  if (result.status === "replacement_required" && result.panelID && confirmReplacement) {
+    showConfirm(
+      { scope, panelID: result.panelID },
+      async () => {
+        if (isCurrent && !isCurrent()) return
+        settle(await confirmReplacement())
+      },
+      consume,
+    )
     return
   }
-
-  switch (result.status) {
-    case "activated":
-      if (result.scopePath !== undefined && result.scopePath !== scopePath(scope)) {
-        const owningSpace = result.scopePath ? spaces.find((s) => s.path === result.scopePath) : undefined
-        if (owningSpace) {
-          openTab(owningSpace)
-        }
-      }
-      break
-    case "loaded":
-      break
-    case "replacement_required":
-      showConfirm(
-        () => {
-          void reveal({ scope, sessionID, directory: groupSession.directory, forceReplace: true }).then(() => consume())
-        },
-        () => consume(),
-      )
-      return
-    case "unavailable":
-      setStatusMessage(t("workbench.status.sessionUnavailable", { reason: result.reason ?? "" }))
-      break
-    case "stale":
-      break
-  }
-  consume()
+  settle(result)
 }

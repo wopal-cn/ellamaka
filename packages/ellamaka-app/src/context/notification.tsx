@@ -1,6 +1,5 @@
 import { createStore, reconcile } from "solid-js/store"
-import { batch, createEffect, createMemo, onCleanup } from "solid-js"
-import { useParams } from "@solidjs/router"
+import { batch, createEffect, onCleanup } from "solid-js"
 import { createSimpleContext } from "@wopal/ui/context"
 import { useServerSDK } from "./server-sdk"
 import { useServerSync } from "./server-sync"
@@ -8,9 +7,8 @@ import { usePlatform } from "@/context/platform"
 import { useLanguage } from "@/context/language"
 import { useSettings } from "@/context/settings"
 import { Binary } from "@wopal/ellamaka-core/util/binary"
-import { base64Encode } from "@wopal/ellamaka-core/util/encode"
-import { decode64 } from "@/utils/base64"
 import { workbenchSessionHref } from "@/utils/workbench-session-link"
+import { WORKBENCH_ENTRY_PATH } from "@/entry-route"
 import { getRelativeTime } from "@/utils/time"
 import { EventSessionError } from "@wopal/ellamaka-sdk/v2"
 import { Persist, persisted } from "@/utils/persist"
@@ -111,7 +109,6 @@ function buildNotificationIndex(list: Notification[]) {
 export const { use: useNotification, provider: NotificationProvider } = createSimpleContext({
   name: "Notification",
   init: () => {
-    const params = useParams()
     const serverSDK = useServerSDK()
     const serverSync = useServerSync()
     const platform = usePlatform()
@@ -119,12 +116,6 @@ export const { use: useNotification, provider: NotificationProvider } = createSi
     const language = useLanguage()
 
     const empty: Notification[] = []
-
-    const currentDirectory = createMemo(() => {
-      return decode64(params.dir)
-    })
-
-    const currentSession = createMemo(() => params.id)
 
     const [store, setStore, _, ready] = persisted(
       Persist.global("notification", ["notification.v1"]),
@@ -225,16 +216,10 @@ export const { use: useNotification, provider: NotificationProvider } = createSi
         })
     }
 
-    const viewedInCurrentSession = (directory: string, sessionID?: string) => {
-      const activeDirectory = currentDirectory()
-      const activeSession = currentSession()
-      if (!activeDirectory) return false
-      if (!activeSession) return false
-      if (!sessionID) return false
-      if (directory !== activeDirectory) return false
-      return sessionID === activeSession
-    }
-
+    // A new notification always starts unseen. The Workbench Panel that binds
+    // the Session marks it viewed while the user is actually looking at it
+    // (`parts/panel.tsx`), so no route-scoped "current session" guess is
+    // needed here.
     const handleSessionIdle = (directory: string, event: { properties: { sessionID?: string } }, time: number) => {
       const sessionID = event.properties.sessionID
       void lookup(directory, sessionID).then((session) => {
@@ -249,7 +234,7 @@ export const { use: useNotification, provider: NotificationProvider } = createSi
         append({
           directory,
           time,
-          viewed: viewedInCurrentSession(directory, sessionID),
+          viewed: false,
           type: "turn-complete",
           session: sessionID,
         })
@@ -300,7 +285,7 @@ export const { use: useNotification, provider: NotificationProvider } = createSi
         append({
           directory,
           time,
-          viewed: viewedInCurrentSession(directory, sessionID),
+          viewed: false,
           type: "error",
           session: sessionID ?? "global",
           error,
@@ -308,7 +293,11 @@ export const { use: useNotification, provider: NotificationProvider } = createSi
         const description =
           session?.title ??
           (typeof error === "string" ? error : language.t("notification.session.error.fallbackDescription"))
-        const href = sessionID ? `/${base64Encode(directory)}/session/${sessionID}` : `/${base64Encode(directory)}`
+        // A session error notification is an active product entry: it locates
+        // the target Session through Workbench's own deep link. Without a
+        // Session ID there is nothing to locate, so it opens the official
+        // work surface instead of inventing a target.
+        const href = sessionID ? workbenchSessionHref(sessionID) : WORKBENCH_ENTRY_PATH
         if (settings.notifications.errors()) {
           void platform.notify(language.t("notification.session.error.title"), description, href)
         }

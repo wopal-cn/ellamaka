@@ -35,7 +35,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | --- | --- |
 | 独立规则、默认值、权限判定、状态转换 | 所属模块单元测试，注入依赖。 |
 | 公共 HTTP/SDK、Git、文件落盘、跨模块协作 | 所属集成层使用真实边界、临时仓库和受控替身，验证返回与失败后的实际状态。 |
-| Session、Onboarding、Workbench 用户交互 | 优先共享 App 的组件、状态及路由测试；低层不能证明的关键用户结果再加入 Playwright。 |
+| Session、Onboarding、Workbench 用户交互 | 优先共享 App 的组件、状态及路由测试；用 Playwright 验证从根路径进入向导或工作台、定位会话及按 Panel 加载目录。Server 文档和 API 是否受密码保护由 HTTP 层验证。 |
 | DSH 与 Desktop 宿主边界 | Cordis 闭包/工具合约测试，Desktop 主进程测试；实际系统沙箱、WebSocket、打包宿主及退出清理按目标环境补验。 |
 
 新增或调整用例必须核对分层规则、包脚本、根 runner 与 CI 实际执行范围。不能用源文件字符串匹配冒充行为断言，不能以扩大超时、跳过用例或抬高基线替代修复。
@@ -76,7 +76,7 @@ bun run ci:local                                     # 夜间 CI 完整本地复
 
 ### Lint Scope and Rule Trade-offs
 
-oxlint 覆盖自有包（ellamaka-*、llm、sdk、wopalspace、plugin、http-recorder、effect-drizzle-sqlite、wopal-gateway-client）及继承包中自有的 opencode/src/wopal/、opencode/src/workbench/。其余继承的 opencode/ui 路径、生成的 `**/gen/`、`**/*.gen.ts` 与 `poc/` 不进入全仓 lint；修改的继承代码仍须针对性测试与类型检查。测试文件保留 no-floating-promises、no-base-to-string、restrict-template-expressions、no-unused-vars 等行为检查，豁免 9 项噪声较高的风格规则。
+oxlint 覆盖自有包（ellamaka-*、llm、sdk、wopalspace、plugin、http-recorder、effect-drizzle-sqlite、wopal-gateway-client）及继承包中自有的 opencode/src/wopal/、opencode/src/workbench/。其余继承的 opencode/ui 路径、生成的 `**/gen/`、`**/*.gen.ts` 不进入全仓 lint；修改的继承代码仍须针对性测试与类型检查。测试文件保留 no-floating-promises、no-base-to-string、restrict-template-expressions、no-unused-vars 等行为检查，豁免 9 项噪声较高的风格规则。
 
 .oxlintrc.json 中关闭三项高误报规则：
 
