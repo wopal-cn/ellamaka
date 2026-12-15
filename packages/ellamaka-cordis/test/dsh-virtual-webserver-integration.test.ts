@@ -34,6 +34,7 @@ describe("VirtualWebServer RC.3 resource routes", () => {
       vws.register({
         kind: "exact",
         path: "/resource",
+        auth: "anonymous",
         resource: async (request, peer) => {
           seen.push({ method: request.method, host: new URL(request.url).host, peer })
           return new Response("from-official-resource", { status: 201, headers: { "x-resource": "yes" } })
@@ -73,11 +74,62 @@ describe("VirtualWebServer RC.3 resource routes", () => {
     vws.attach(server)
     const owner = new Peer(ctx, { principal: { kind: "owner" } })
     try {
-      vws.registerFallback({ resource: async (_request, peer) => new Response(peer ? "peer" : "browser") })
+      vws.registerFallback({
+        auth: "anonymous",
+        resource: async (_request, peer) => new Response(peer ? "peer" : "browser"),
+      })
       expect(await (await fetch(baseUrl + "/missing")).text()).toBe("browser")
       expect(await (await vws.readResource(new Request("http://x/missing"), owner)).text()).toBe("peer")
       vws.register({ kind: "exact", path: "/handler", handler: (_req, res) => res.end("handler") })
       expect((await vws.readResource(new Request("http://x/handler"), owner)).status).toBe(404)
+    } finally {
+      await owner.dispose()
+      vws.dispose()
+      server.close()
+    }
+  })
+
+  test("default auth=required returns 503 without provider, 403 on deny, and admits via webserver/authorize", async () => {
+    const ctx = makeCtx()
+    const vws = new VirtualWebServer(ctx, { host: "127.0.0.1", port: 0 })
+    const server = makeServer()
+    const { baseUrl } = await listen(server)
+    vws.attach(server)
+    const owner = new Peer(ctx, { principal: { kind: "owner" } })
+    try {
+      vws.register({
+        kind: "exact",
+        path: "/protected",
+        handler: (_req, res, peer) => {
+          res.writeHead(200)
+          res.end(peer === owner ? "owner-ok" : "no-peer")
+        },
+      })
+      vws.register({
+        kind: "exact",
+        path: "/denied",
+        auth: "deny",
+        handler: (_req, res) => {
+          res.writeHead(200)
+          res.end("never")
+        },
+      })
+
+      expect((await fetch(baseUrl + "/protected")).status).toBe(503)
+      expect((await fetch(baseUrl + "/denied")).status).toBe(403)
+
+      const disposeAuth = ctx.on("webserver/authorize", (request: { headers: Record<string, unknown> }) => {
+        if (request.headers["x-allow"] === "yes") return { kind: "allow", peer: owner }
+        return { kind: "deny", status: 401 }
+      })
+      try {
+        expect((await fetch(baseUrl + "/protected")).status).toBe(401)
+        const ok = await fetch(baseUrl + "/protected", { headers: { "x-allow": "yes" } })
+        expect(ok.status).toBe(200)
+        expect(await ok.text()).toBe("owner-ok")
+      } finally {
+        disposeAuth()
+      }
     } finally {
       await owner.dispose()
       vws.dispose()

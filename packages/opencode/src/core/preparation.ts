@@ -9,6 +9,7 @@ import type {
 import {
   DEFAULT_DSH_RUNTIME_MANIFEST,
   createDshPreparationService,
+  dshVersionForManifest,
   readDshHomeState,
   type DshLogLevel,
 } from "@wopal/ellamaka-cordis/runtime"
@@ -29,6 +30,8 @@ export type DshHostPreparationOptions = {
   profiles?: readonly ("web" | "ellamaka-tools")[]
   /** Explicit source selector for tests; production detects Electron. */
   usesElectronNode?: boolean
+  /** Explicit directory containing bundled `{pnpm.mjs, worker.js}` (e.g. Desktop resources). */
+  pnpmDir?: string
 }
 
 export type DshRuntimeHealth = {
@@ -55,11 +58,12 @@ function requestedProfiles(options: DshHostPreparationOptions) {
 }
 
 function hostKey(options: DshHostPreparationOptions): string {
-  const identity = DEFAULT_DSH_RUNTIME_MANIFEST.fingerprint ?? DEFAULT_DSH_RUNTIME_MANIFEST.closureVersion
+  const identity = `${dshVersionForManifest(DEFAULT_DSH_RUNTIME_MANIFEST)}@${DEFAULT_DSH_RUNTIME_MANIFEST.closureVersion}`
   const profiles = [...requestedProfiles(options)].sort().join(",") || "none"
+  const pnpmDir = options.pnpmDir ?? process.env["ELLAMAKA_DSH_PNPM_DIR"] ?? ""
   // A confirmed legacy adoption is a distinct preparation attempt; it must not
   // reuse the service created for the unconfirmed (degraded) inspection.
-  return `${resolve(options.wopalHome)}::${identity}::${profiles}::${options.legacyAdoptionConfirmed ? "adopted" : "default"}::${options.usesElectronNode ?? !!process.versions.electron}`
+  return `${resolve(options.wopalHome)}::${identity}::${profiles}::${options.legacyAdoptionConfirmed ? "adopted" : "default"}::${options.usesElectronNode ?? !!process.versions.electron}::${pnpmDir}`
 }
 
 function publish(
@@ -98,6 +102,7 @@ function getRuntime(options: DshHostPreparationOptions): HostRuntime {
       profiles: requestedProfiles(options),
       nodeOwner: { product: "ellamaka-cli", version: InstallationVersion, channel: InstallationChannel },
       usesElectronNode: options.usesElectronNode ?? !!process.versions.electron,
+      pnpmDir: options.pnpmDir ?? process.env["ELLAMAKA_DSH_PNPM_DIR"],
       ...(options.legacyAdoptionConfirmed ? { legacyAdoptionConfirmed: true } : {}),
     }),
   }

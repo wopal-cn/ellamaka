@@ -139,9 +139,16 @@ describe("global HttpApi", () => {
 
   it.live("exposes only the fixed App BFF session operations", () => {
     // DESIGN-app.md fixes the private BFF contract to createSession,
-    // sessionTree, locations and dshEntry. Runtime-owned status and metadata must
-    // not come back as a second private projection.
-    expect(Object.keys(WorkbenchPaths).sort()).toEqual(["dshUrl", "locations", "sessionTree", "sessions"])
+    // sessionTree, locations, dshEntry, and DSH release notice endpoints.
+    // Runtime-owned status and metadata must not come back as a second private projection.
+    expect(Object.keys(WorkbenchPaths).sort()).toEqual([
+      "dshNotice",
+      "dshNoticeGuideFile",
+      "dshUrl",
+      "locations",
+      "sessionTree",
+      "sessions",
+    ])
     // Paths are the contract surface; each one maps to exactly one operation.
     // The three removed projections must stay gone from the served surface.
     expect(Object.values(WorkbenchPaths).some((path) => path.includes("session-groups"))).toBe(false)

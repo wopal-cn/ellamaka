@@ -1,6 +1,6 @@
 import { createSimpleContext } from "@wopal/ui/context"
 import { makePersisted } from "@solid-primitives/storage"
-import { batch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { batch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   clonePersistedWorkbench,
@@ -30,6 +30,19 @@ export {
 
 export type DiagnosticMessageType = "info" | "warning" | "error"
 
+export interface DiagnosticLinkAction {
+  label: string
+  url?: string
+  onClick?: () => void
+}
+
+export interface DiagnosticCopyAction {
+  label: string
+  copiedLabel?: string
+  text: string
+  prepare?: () => Promise<void>
+}
+
 export interface DiagnosticMessage {
   id: string
   type: DiagnosticMessageType
@@ -37,6 +50,8 @@ export interface DiagnosticMessage {
   timestamp: number
   source?: string
   autoDismiss?: boolean
+  link?: DiagnosticLinkAction
+  copyAction?: DiagnosticCopyAction
   onRetry?: () => boolean | Promise<boolean>
   onDismiss?: () => void
 }
@@ -129,7 +144,12 @@ export function initWorkbenchState() {
       clearTimeout(timer)
       diagnosticTimers.delete(id)
     }
+    // Untrack so callers inside createEffect (e.g. StatusBar clearing status
+    // diagnostics) never subscribe to diagnosticsList and re-trigger themselves.
+    const existing = untrack(diagnosticsList).find((item) => item.id === id)
+    if (!existing) return
     setDiagnosticsList((prev) => prev.filter((item) => item.id !== id))
+    existing.onDismiss?.()
   }
 
   const clearAllDiagnostics = () => {
@@ -137,7 +157,10 @@ export function initWorkbenchState() {
       clearTimeout(timer)
     }
     diagnosticTimers.clear()
+    const existing = untrack(diagnosticsList)
+    if (existing.length === 0) return
     setDiagnosticsList([])
+    for (const item of existing) item.onDismiss?.()
   }
 
   const pushDiagnostic = (
@@ -147,6 +170,8 @@ export function initWorkbenchState() {
       id?: string
       source?: string
       autoDismiss?: boolean
+      link?: DiagnosticLinkAction
+      copyAction?: DiagnosticCopyAction
       onRetry?: () => boolean | Promise<boolean>
       onDismiss?: () => void
     },
@@ -171,6 +196,8 @@ export function initWorkbenchState() {
           timestamp: Date.now(),
           source: options?.source,
           autoDismiss,
+          link: options?.link,
+          copyAction: options?.copyAction,
           onRetry: options?.onRetry,
           onDismiss: options?.onDismiss,
         },

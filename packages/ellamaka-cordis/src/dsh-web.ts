@@ -22,10 +22,12 @@ import type { Context } from "@deepseek-ai/cordis"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
 import { dirname, join } from "node:path"
-import { homedir } from "node:os"
-import { existsSync, realpathSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
 import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
+import { stringify as stringifyYaml } from "yaml"
 import { createCordisLogExporter, type EllamakaLogLevel } from "./log-bridge.js"
 import { createDshLogWriter, dshPluginLogFileName } from "./runtime/log.js"
 import { VirtualWebServer, DSH_MOUNT_PREFIX } from "./dsh-virtual-webserver.js"
@@ -37,7 +39,6 @@ import {
   type DshPluginStackContext,
 } from "./plugins/compose.js"
 import { createBunHmr } from "./plugins/bun-hmr.js"
-import { createDesktopWorker } from "./plugins/desktop-worker.js"
 import { installProfileModuleRouting, projectRuntimePackages } from "./plugins/profile-resolution.js"
 import { profileCapabilityPatches } from "./plugins/profile-capabilities.js"
 import { createProfilePackages, createProfilePluginManager } from "./plugins/plugin-metadata.js"
@@ -45,6 +46,7 @@ import { installElectronSubprocess } from "./runtime/electron-subprocess.js"
 import { installBunNodeModuleCompatibility } from "./runtime/bun-node-module.js"
 import { installBunSubprocessCompatibility } from "./runtime/bun-subprocess.js"
 import { managedNodePaths } from "./runtime/managed-node.js"
+import { buildManagedPnpmInvocation, prepareManagedPnpm, type ProfilePnpmInvocation } from "./runtime/managed-pnpm.js"
 import type { DshPluginContainer } from "./plugins/runtime.js"
 import { dshHomeDirOf } from "./runtime/status.js"
 import { TOOLS_BUILTIN_LAYER_NAME, toolsBasePatches } from "./runtime/tools-profile.js"
@@ -309,13 +311,12 @@ export interface DshHostOptions {
    */
   runtime?: DshRuntimeApi
   /**
-   * Full launch command the install worker re-launches for `dsh plugin`
-   * operations (A3 desktopPnpm): the executable plus any prefix args that
-   * reach the ellamaka CLI entry. The CLI serve/web assembler (dsh-mount.ts)
-   * supplies this per runtime mode — `[process.execPath]` under the compiled
-   * binary, `[bun, <opencode src/index.ts>]` under bun dev. Required for the
-   * web profile (the market lives there); the tools container never starts a
-   * worker and ignores it.
+   * Optional explicit directory containing `{pnpm.mjs, worker.js}` (e.g. Desktop extraResources).
+   */
+  pnpmDir?: string
+  /**
+   * Legacy launch command option retained for caller compatibility; official
+   * `0.3.0-rc.1` plugin installs run through `profileContext.packageManager`.
    */
   ellamakaCommand?: readonly string[]
   /**
@@ -371,7 +372,7 @@ export async function assertDshActivationComplete(
  * Container Composition item 3).
  */
 export function verifyDshToolsRegistered(
-  lookup: (name: string) => { schemas(): { name: string }[] } | undefined,
+  lookup: (name: string) => { getAll(): readonly { name: string }[] } | undefined,
 ): void {
   const tools = lookup("tools")
   const expected = [
@@ -383,7 +384,7 @@ export function verifyDshToolsRegistered(
     "str_replace_editor",
     process.platform === "win32" ? "pwsh" : "bash",
   ]
-  const names = new Set(tools?.schemas().map((schema) => schema.name))
+  const names = new Set(tools?.getAll().map((tool) => tool.name))
   const missing = expected.filter((name) => !names.has(name))
   if (missing.length) throw new Error("DSH adopted tools unavailable: " + missing.join(", "))
 }
@@ -411,6 +412,7 @@ type MountProfileOptions = DshHostOptions & {
 }
 
 type PtcReadinessRuntime = {
+  readonly programFormat?: string
   resolve(request: {
     program: string
     bindings: Array<{ global: string; functions: Record<string, (args: unknown) => Promise<unknown>> }>
@@ -461,8 +463,13 @@ export async function verifyDshPtcBinding(ctx: Context): Promise<void> {
       throw new Error("invalid readiness probe input")
     }
   }
+  const probeExpression = "await ellamakaReadiness.probe({ kind: 'ellamaka-readiness', nonce: 7 })"
+  const probeProgram =
+    ptc.programFormat === undefined || ptc.programFormat === "function-body"
+      ? `return ${probeExpression}`
+      : probeExpression
   const spec = ptc.resolve({
-    program: "return await ellamakaReadiness.probe({ kind: 'ellamaka-readiness', nonce: 7 })",
+    program: probeProgram,
     bindings: [
       {
         global: "ellamakaReadiness",
@@ -750,42 +757,66 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   // A-type); the host sets `DSH_HOME` to this same home dir at launch, so
   // both resolution paths agree.
   ctx.provide("dshHomePath", (...segments: string[]) => join(homeDir, ...segments))
-  // A3 (dshmarket install-worker contract): provide the two services the
-  // market's `apply()` probes before it chooses an install path. dshmarket
-  // runs only in the web profile (its Settings UI needs the webServer), so
-  // the services are provided there alone — the tools container has no market
-  // and no install worker. Providing happens BEFORE the Loader mounts plugin
-  // rows below, so a dshmarket row composed into the profile sees
-  // desktopProfiles present at its `apply()` time and enters the Desktop
-  // branch (calling desktopPnpm.runPlugin) instead of the CLI-spawn path that
-  // does not fit the ellamaka surface.
+
+  // Resolve bundled pnpm@11.28.5 + managed/Electron Node for DSH's official
+  // `plugin-manager` (`ProfileContext.packageManager`), replacing the removed
+  // 0.2.2-rc.3 `desktopPnpm`/`desktopProfiles` worker seam.
+  const wopalHome = dirname(dshRoot)
+  let packageManager: ProfilePnpmInvocation | undefined
   if (profileName === WEB_PROFILE_NAME) {
-    const command = opts.ellamakaCommand
-    if (command !== undefined && command.length > 0) {
-      const worker = createDesktopWorker({
-        ellamakaCommand: command,
-        dshRoot,
-        profile: profileName,
+    try {
+      const pnpm = await prepareManagedPnpm({
+        wopalHome,
+        pnpmDir: opts.pnpmDir ?? process.env["ELLAMAKA_DSH_PNPM_DIR"],
       })
-      ctx.provide("desktopProfiles", { ...worker.desktopProfiles, pluginActivation })
-      ctx.provide("desktopPnpm", worker.desktopPnpm)
-    } else {
-      // The install worker needs a re-launch command that only the runtime-mode
-      // assembler (dsh-mount.ts) knows. A caller that omits it (library-level
-      // mount, tests) simply gets no desktopProfiles/desktopPnpm — the market
-      // then probes nothing and its CLI-spawn path applies, which is the
-      // library default. Production mounts always supply the command.
-      ctx.logger.warn(
-        new Error("[dsh] web profile mounted without ellamakaCommand; dshmarket install worker is unavailable"),
-      )
+      const effectiveNode = webNodeExecutable && existsSync(webNodeExecutable) ? webNodeExecutable : process.execPath
+      packageManager = buildManagedPnpmInvocation({
+        wopalHome,
+        nodeExecutable: effectiveNode,
+        pnpmMjsPath: pnpm.pnpmMjs,
+        usesElectronNode: Boolean(process.versions.electron),
+      })
+    } catch (error) {
+      ctx.logger.warn(error instanceof Error ? error : new Error(String(error)))
     }
   }
-  // The official plugin manager owns installs: its pnpm graph reads this
-  // profile's manifest directly. Ellamaka no longer injects a `packageManager`
-  // worker here — the manifest is pnpm-resolvable (local sources are `file:`),
-  // so there is one installer and one owner (DESIGN-dsh.md「插件安装」).
+
+  // Write a process-scoped overlay file for `ProfileContext.overlayPaths` on
+  // `web` mounts so both official HMR (`dsh-hmr`) AND `dsh-config-editor`
+  // (`readProfilePatches`) preserve Ellamaka's extra/home/host patches across
+  // settings edits and hot recompositions (preventing webserver/hmr/credentials
+  // from reverting to upstream defaults or touching `~/.dsh`).
+  let overlayFile: string | undefined
+  if (profileName === WEB_PROFILE_NAME) {
+    const baseLayers = [
+      ...builtinLayers().flatMap((layer) => layer.patches),
+      ...profile.layers.flatMap((layer) => layer.patches),
+      ...userPatches,
+      ...userHomePatches(),
+      ...extraPatches,
+      ...homePatches,
+    ]
+    const hostOverlays = [
+      ...extraPatches,
+      ...homePatches,
+      ...((stackContext.hostPatches?.(baseLayers) ?? []) as Record<string, unknown>[]),
+    ]
+    overlayFile = join(tmpdir(), `ellamaka-dsh-overlay-${process.pid}-${randomUUID()}.yml`)
+    writeFileSync(overlayFile, stringifyYaml(hostOverlays))
+  }
+  const cleanupOverlayFile = () => {
+    if (overlayFile) {
+      rmSync(overlayFile, { force: true })
+      overlayFile = undefined
+    }
+  }
+
   const appReady = officialHmr ? createAppReady() : undefined
   if (appReady) ctx.provide("appReady", appReady.service)
+  const resolution = await createRuntimeResolution({ installAnchor, profile, home: homeDir })
+  const bundlePlugins = (
+    resolution as { bundlePlugins?: readonly { readonly name: string; readonly bundleDir: string }[] }
+  ).bundlePlugins
   ctx.provide("profileContext", {
     name: profileName,
     dir: profile.dir,
@@ -794,31 +825,25 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
     cwd: process.cwd(),
     home: homeDir,
     startedBundles: profile.layers.map((layer) => layer.packageName),
-    get overlays() {
-      const current = loadProfile("ellamaka", profileName, installAnchor, homeDir)
-      const layers = [
-        ...builtinLayers().flatMap((layer) => layer.patches),
-        ...current.layers.flatMap((layer) => layer.patches),
-        ...readUserPatchLayer(dshRoot, profileName),
-        ...userHomePatches(),
-        ...extraPatches,
-        ...homePatches,
-      ]
-      return extraPatches.concat(homePatches, (stackContext.hostPatches?.(layers) ?? []) as Record<string, unknown>[])
-    },
+    overlayPaths: overlayFile ? [overlayFile] : [],
+    ...(packageManager ? { packageManager } : {}),
+    ...(bundlePlugins ? { bundlePlugins } : {}),
     telemetryDisabledEnv: "1",
   })
-  const resolution = await createRuntimeResolution({ installAnchor, profile, home: homeDir })
   projectRuntimePackages(resolution)
   await ctx.registry.plugin(
-    createProfilePackages(runtime.appBoot.PluginPackages, { installAnchor, dir: profile.dir }),
+    createProfilePackages(runtime.appBoot.PluginPackages, { installAnchor, dir: profile.dir, bundlePlugins }),
     {},
   )
   let validateHmr: (() => Promise<void>) | undefined
   ctx.provide("ellamakaPluginModuleAdapter", (specifier: string, module: unknown) => {
     if (specifier === "@deepseek-ai/dsh-plugin-manager") {
       const namespace = module as typeof import("@deepseek-ai/dsh-plugin-manager")
-      const Manager = createProfilePluginManager(namespace.PluginManager, { installAnchor, dir: profile.dir })
+      const Manager = createProfilePluginManager(namespace.PluginManager, {
+        installAnchor,
+        dir: profile.dir,
+        bundlePlugins,
+      })
       return { ...namespace, default: Manager, PluginManager: Manager }
     }
     if (specifier === "@deepseek-ai/dsh-hmr" && officialHmr) {
@@ -853,13 +878,36 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   )
   // `--no-open` keeps the dsh web UI from launching the default browser: the
   // Workbench embeds the dsh surface in an iframe, so an external tab is noise.
-  runtime.cmdline.provideCmdline(ctx, { args: ["--port", String(port), "--no-open"], exit: () => {} })
+  const trustedHostArgs = (opts.trustedHosts ?? []).flatMap((host) => ["--trusted-host", host])
+  runtime.cmdline.provideCmdline(ctx, {
+    args: ["--port", String(port), "--no-open", ...trustedHostArgs],
+    exit: () => {},
+  })
   // In virtual mode, the VirtualWebServer is constructed before the Loader
   // mounts (its Service constructor registers it as `webServer`), so the
   // official web plugins register their routes against it instead of a real
   // socket. The official `webserver` entry is disabled via extraPatches.
   await prepare?.(ctx)
   await installElectronSubprocess(ctx, installAnchor)
+  // In 0.3.0-rc.1, `working-directory` injects `sessionProjections` which
+  // injects `sessionData`. Supply a minimal in-memory `SessionDataService` for
+  // the session-free `ellamaka-tools` container without mounting `sessions` or
+  // `agents`.
+  if (profileName === TOOLS_PROFILE_NAME) {
+    const sessionDataMod = createRequire(installAnchor)(
+      "@deepseek-ai/dsh-session-data",
+    ) as typeof import("@deepseek-ai/dsh-session-data")
+    const { SessionDataService } = sessionDataMod
+    class ToolsSessionDataService extends SessionDataService {
+      protected override async createData(): Promise<never> {
+        throw new Error("ellamaka-tools: session persistence is disabled in the session-free tools container")
+      }
+      override async open(): Promise<never> {
+        throw new Error("ellamaka-tools: session persistence is disabled in the session-free tools container")
+      }
+    }
+    await ctx.registry.plugin(ToolsSessionDataService)
+  }
   // Profile routing resolves every package against the closure or its owning
   // profile before the official loader imports it. Do not select the official
   // HostResolvedRootInclude: its Node-only override bypasses EntryTree.import
@@ -901,6 +949,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
       }
     }
     await loaderFiber.dispose().catch(() => undefined)
+    cleanupOverlayFile()
     throw new Error(
       `DSH ${profileName} container activation incomplete; degrading to no sandbox:\n${auditDiagnostics.join("\n")}`,
     )
@@ -916,7 +965,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
     // Native tools use the RC.3 native executor, not the Web-only PTC worker.
     if (profileName === WEB_PROFILE_NAME && opts.disablePtcRuntime !== true) await verifyDshPtcBinding(ctx)
     if (profileName === TOOLS_PROFILE_NAME) {
-      verifyDshToolsRegistered((name) => ctx.get(name, false) as { schemas(): { name: string }[] } | undefined)
+      verifyDshToolsRegistered((name) => ctx.get(name, false) as { getAll(): readonly { name: string }[] } | undefined)
       if (ctx.get("sessions", false) || ctx.get("agents", false))
         throw new Error("DSH tool profile activated Session lifecycle")
     } else {
@@ -949,6 +998,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
       }
     }
     await loaderFiber.dispose().catch(() => undefined)
+    cleanupOverlayFile()
     throw error
   }
   const containers: DshPluginContainer[] = [
@@ -997,6 +1047,7 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
         ctx.get("loader")?.remove(includeEntry.id)
       } finally {
         await loaderFiber.dispose()
+        cleanupOverlayFile()
       }
     }
   }
@@ -1111,17 +1162,16 @@ export async function mountDshWeb(ctx: Context, opts: DshHostOptions): Promise<D
     pluginActivation: host.pluginActivation,
     hmrMode: host.hmrMode ?? "adapter",
     get authenticatedPath(): string {
-      // The official HostConnectionService mints the process launch token and
-      // carries `authenticatedUrl`; the web profile always mounts it. A
-      // missing service means the profile composition changed — fail loud
-      // rather than hand the iframe an unauthenticated entry URL.
-      const connection = host.ctx!.get("connection") as { authenticatedUrl(baseUrl: string): string } | undefined
-      if (connection === undefined) {
-        throw new Error("ellamaka-cordis: dsh web profile did not provide the connection service")
+      // In 0.3.0-rc.1, `@deepseek-ai/dsh-host-authentication-token` mints the
+      // launch token and publishes the entry URL on `webserver/entry-url`.
+      const entries = virtualWebServer.collectEntryUrls("http://dsh.invalid")
+      const entry = entries.find((item) => item.url.includes("token=")) ?? entries[0]
+      if (entry === undefined) {
+        throw new Error("ellamaka-cordis: dsh web profile did not contribute an authenticated entry URL")
       }
-      const url = new URL(connection.authenticatedUrl("http://dsh.invalid"))
+      const url = new URL(entry.url)
       url.pathname = `${DSH_MOUNT_PREFIX}/`
-      return `${url.pathname}?${url.searchParams}`
+      return url.search ? `${url.pathname}${url.search}` : url.pathname
     },
     // Dispose the VirtualWebServer first (closes every upgrade socket it
     // dispatched, per DESIGN-dsh.md item 10) before unmounting the

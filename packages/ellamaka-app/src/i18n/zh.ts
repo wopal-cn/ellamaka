@@ -876,6 +876,25 @@ export const dict = {
   "workbench.dsh.reason.homeBusy": "另一个 Ellamaka 进程正在占用 DSH Home (DSH_HOME_BUSY)",
   "workbench.dsh.reason.homeNewer": "DSH Home 版本高于当前程序 (DSH_HOME_NEWER_THAN_RUNTIME)",
   "workbench.dsh.reason.legacyAdoption": "DSH Home 需要先完成接管确认 (DSH_HOME_LEGACY_ADOPTION_REQUIRED)",
+  "workbench.dsh.reason.activeVersionConflict":
+    "另一个 Ellamaka 正在使用不同版本的 AI 助手。请退出另一个 Ellamaka 后重试。其他功能仍可使用。",
+  "workbench.dsh.reason.closureInUse": "另一个 Ellamaka 正在使用当前版本的 AI 助手组件。请退出后重试。",
+  "workbench.dsh.reason.migratingManualPending":
+    "AI 助手正在等待人工升级步骤完成，请按升级指南委托 Agent 继续或撤回。其他功能仍可使用。",
+  "workbench.dsh.reason.migratingManualComplete": "AI 助手正在准备继续自动升级，请稍候或重新启动。其他功能仍可使用。",
+  "workbench.dsh.reason.migratingWithdrawing":
+    "AI 助手升级正在撤回中，请按升级指南完成撤回后再使用。其他功能仍可使用。",
+  "workbench.dsh.reason.migratingMismatch":
+    "当前数据目录正处于不匹配的升级状态，已暂停 AI 助手以保护数据。请按升级指南核对或撤回。",
+  "workbench.dsh.reason.homeUnknown": "AI 助手数据状态无法识别，已暂停加载以保护现有数据。",
+  "workbench.dsh.reason.autoMigrationFailed": "AI 助手自动升级未完成，已保护原数据，请查看升级指南排查后重试。",
+  "workbench.dsh.reason.autoMigrationRecoveryUnconfirmed":
+    "AI 助手自动升级中断且尚未确认恢复，请按升级指南运行恢复命令后再使用。",
+  "workbench.dsh.notice.text":
+    "内置 DSH 已升级至 {{dshVersion}}（本次升级有破坏性变更）。如果你有自定义配置、插件或历史会话，可能需要调整配置或迁移，可查看升级说明，或复制提示词让 Agent 分析并按指南迁移。",
+  "workbench.dsh.notice.openGuide": "查看升级说明",
+  "workbench.dsh.notice.copyForAgent": "复制给 Agent",
+  "workbench.dsh.notice.copied": "已复制",
   "workbench.runtime.unauthorizedTitle": "认证失败",
   "workbench.runtime.unauthorizedHint": "此服务器的已保存凭据被拒绝，请更新凭据以重新连接。",
   "workbench.runtime.unauthorizedAction": "更新服务器凭据",

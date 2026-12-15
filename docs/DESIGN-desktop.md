@@ -36,7 +36,7 @@ Finder/Dock 启动通常缺少登录 Shell 环境变量。Desktop 在启动 side
 1. POSIX 按候选 Shell（`account-shell`、`/bin/zsh`、`/bin/bash`、`/bin/sh`）以 `-ilc` 执行有边界的探测，通过帧标记解析输出；每次超时为 5000ms（`DEFAULT_TIMEOUT_MS`），输出上限 4 MiB（`MAX_PROBE_OUTPUT_BYTES`）。完成或超时后清理独立进程组；全部失败则使用继承环境并记录 `desktop.shell_env.degraded`。
 2. Home 按 `inherited.WOPAL_HOME -> shell.WOPAL_HOME -> ~/.wopal` 决定，`bindDesktopProductRoot(home)` 经 `bindWopalHome(home)` 立即绑定 Core 的 `Global.Path`，并派生 DSH Home 与日志路径（`resolveDesktopProductPaths`）。
 3. 直读 `<home>/config/settings.jsonc` 中的 `wopal.execution.shellEnv`，按 `inherit`、`allowlist` 或 `denylist` 筛选（支持末尾 `*` 前缀匹配）。剔除 `PWD`、`OLDPWD`、`SHLVL` 及探测标记，禁止探测结果覆盖已确定的 `WOPAL_HOME`。
-4. 整份解析环境只存在内存中，不落盘。`createSidecarEnv` 捕获用户实验性 `OPENCODE_*` 开关，移除普通 `OPENCODE_*` 泄漏、`DEBUG` 和 Linux `LD_PRELOAD`，向子进程注入 `ELLAMAKA_SERVER_USERNAME: "ellamaka"`、随机运行期密码 `ELLAMAKA_SERVER_PASSWORD`、`OPENCODE_CLIENT: "ellamaka-desktop"`、`OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true"`、`OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true"`、`OPENCODE_EXPERIMENTAL_FILEWATCHER: "true"`、`WOPAL_HOME`、`DSH_HOME` 与捕获的实验性开关。主进程 `process.env` 不写入 Server 密码。
+4. 整份解析环境只存在内存中，不落盘。`createSidecarEnv` 捕获用户实验性 `OPENCODE_*` 开关，移除普通 `OPENCODE_*` 泄漏、`DEBUG` 和 Linux `LD_PRELOAD`，向子进程注入 `ELLAMAKA_SERVER_USERNAME: "ellamaka"`、随机运行期密码 `ELLAMAKA_SERVER_PASSWORD`、`OPENCODE_CLIENT: "ellamaka-desktop"`、`ELLAMAKA_DESKTOP_VERSION`、`OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true"`、`OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true"`、`OPENCODE_EXPERIMENTAL_FILEWATCHER: "true"`、`WOPAL_HOME`、`DSH_HOME`、`ELLAMAKA_DSH_PNPM_DIR`（打包态指向 `<resources>/pnpm`）与捕获的实验性开关。主进程 `process.env` 不写入 Server 密码。
 
 ### Preload & Renderer
 
@@ -48,7 +48,7 @@ Finder/Dock 启动通常缺少登录 Shell 环境变量。Desktop 在启动 side
 
 - 当 `needsJsonMigration()` 检测到 `$WOPAL_HOME/ellamaka/data/storage/` 下非空旧存储目录时，执行 `JsonMigration`，通过 `sqlite` 进度消息刷新 Main 的 60 秒启动停滞计时器（`SIDECAR_START_STALL_TIMEOUT`）。
 - 在 `listenThenClearCredentials()` 中调用 `Server.listen`（`cors: ["oc://renderer"]`）；ServerAuth 捕获 Basic 凭据，随后从环境删除凭据，用户 PTY 子进程不得继承。
-- 在当前 utilityProcess 内安装 `DshMountController`。当 `setupReady`（`locked && completed`）成立时异步执行 `ensureDshMounted()`；Server 的 `ready` 消息不等待 DSH 准备。
+- 在当前 utilityProcess 内安装 `DshMountController`。`parentPort.postMessage({ type: "ready" })` 发布后，若 `setupReady`（`locked && completed`）成立则在后台异步执行 `ensureDshMounted()`（记录失败日志而不触发 sidecar 退出）；Server `ready` 与主窗口启动不等待 DSH 准备或迁移。DSH 复用 Electron `44.11.6` 内置 Node `24.22.3` 与 `<resources>/pnpm` 打包的 `pnpm@11.28.5`。
 - 遇到无版本 DSH Home 需接管时，经 IPC 发出 `dshLegacyAdoptionRequired`，主窗口存在后 Main 请求用户确认（`confirmDshLegacyAdoption`），再转交 `adoptLegacyDshHome`。
 
 ## State Ownership & PTY Lifecycle

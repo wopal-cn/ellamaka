@@ -93,7 +93,7 @@ const tools = ctx.get("tools")
 console.log("tools service present:", !!tools)
 if (tools) {
   const names = tools
-    .schemas()
+    .getAll()
     .map((s: { name: string }) => s.name)
     .sort()
   console.log("tool count:", names.length)

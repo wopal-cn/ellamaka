@@ -6,7 +6,7 @@ Status: approved
 - **Created**: 2026-12-01
 - **Review**: PASS — 2026-12-14
 - **Approved**: 2026-12-14 — Sam
-- **Authorized scope**: 批准以托管单文件 pnpm 与按 DSH 版本分目录取代逐包解包闭包安装、改用仓库代际记录 dsh-home-generations.json 判定升代、引入跨进程安装使用保护与升代迁移中状态契约、实现 Tools 自动迁移与首次启动版本/迁移说明入口、并将 CLI 与 Desktop 内置 DSH 从 0.2.2-rc.3 升级至 0.3.0-rc.1（Home 第 5 代升至第 6 代）及交付对应 Agent 迁移指南；不包含旧指纹目录自动复用或原地转换、通用配置或第三方存储迁移器、App 端人工迁移编排按钮，以及上游生态全量插件与会话兼容认证。
+- **Authorized scope**: 批准以托管 pnpm 与按 DSH 版本分目录取代逐包解包闭包安装、改用仓库代际记录 dsh-home-generations.json 判定升代、引入跨进程安装使用保护与升代迁移中状态契约、实现 Tools 自动迁移与首次启动版本/迁移说明入口、并将 CLI 与 Desktop 内置 DSH 从 0.2.2-rc.3 升级至 0.3.0-rc.1（Home 第 5 代升至第 6 代）及交付对应 Agent 迁移指南；不包含旧指纹目录自动复用或原地转换、通用配置或第三方存储迁移器、App 端人工迁移编排按钮，以及上游生态全量插件与会话兼容认证。
 - **Delivery**: direct
 
 ## Problem
@@ -48,7 +48,7 @@ CLI 与 Desktop 均固定使用 `@deepseek-ai/dsh@0.3.0-rc.1`，同步调整实�
 
 本次提议将 Home 从第 5 代升至第 6 代，路径标识为 `dsh-0.2.2-rc.3-to-0.3.0-rc.1`，随本提案审批确认。第 5 代与第 6 代不得正常共用 Home；即使仍为 V4，也不允许旧 App 在新版写入后直接接管。
 
-按[本次迁移说明草案](../../../references/dsh-migration-0.2.2-rc.3-to-0.3.0-rc.1.md)先检查两个 profile 的持久 patch、用户自定义组合和存储后端。默认配置走纯自动升代：备份实际改写的 Tools patch 与代际记录，迁移已知的 `tool-executor-native` 行 ID/包名（若存在）到 `tool-registry-native`，保留行内启停和其余配置；不存在则不写盘。新旧行冲突、用户自定义替代实现或未识别的参数须转人工，不能覆盖。产品在正常挂载前验证有效配置及工具边界，原子登记第 6 代。默认 JSONL 不修改会话文件、不切换存储后端。
+按[本次共享迁移指南](../../../dsh-migrations/dsh-0.2.2-rc.3-to-0.3.0-rc.1.md)先检查两个 profile 的持久 patch、用户自定义组合和存储后端。默认配置走纯自动升代：将实际改写的 Tools patch 与代际记录备份至 `$WOPAL_HOME/backups/dsh/`，迁移已知的 `tool-executor-native` 行 ID/包名（若存在）到 `tool-registry-native`，保留行内启停和其余配置；不存在则不写盘。新旧行冲突、用户自定义替代实现或未识别的参数须转人工，不能覆盖。产品在正常挂载前验证有效配置及工具边界，原子登记第 6 代。默认 JSONL 不修改会话文件、不切换存储后端。
 
 自定义 Web patch、预设、bundle 或 Tools 未知配置命中官方破坏性变更时，走先人工后自动的混合路径。仅实际存在的旧 SQLite 库需要额外备份数据库及 WAL/SHM，并在正常 Web 挂载前以目标官方存储提供方的 `start()` 在迁移专用进程中完成升级（临时采用 `recovery: report`，不允许损坏时创建空库替代原库）；验证 schema 3、会话数量及无恢复异常，再按本次路径提交目标代际。该分支不为历史第三方存储开发通用迁移器。未覆盖的自定义配置保持保护并报告，不阻塞原生功能。
 
@@ -56,7 +56,7 @@ CLI 与 Desktop 均固定使用 `@deepseek-ai/dsh@0.3.0-rc.1`，同步调整实�
 
 每个完整的内置 DSH 版本（含预发布后缀）对应一份独立安装，目录为 `$WOPAL_HOME/dsh/closures/<DSH版本>/`。产品版本、发行通道、Electron 版本、Home 代际及依赖指纹均不作为目录身份。各 App 声明精确的 DSH 版本及确有必要的额外依赖约束；其他依赖遵守官方包的版本范围。pnpm 在用户机器上安装并记录实际依赖锁，不要求所有机器的间接依赖与发布测试环境完全相同。
 
-Ellamaka 随制品交付固定版本的 pnpm 单文件 `pnpm.cjs`，不要求用户预装 Node.js、npm、pnpm 或 Corepack。Desktop 通过 `packages/ellamaka-desktop/electron-builder.config.ts` 的 `extraResources` 放入应用资源目录 `pnpm/pnpm.cjs`，以 Electron 内置 Node 执行；CLI 单文件二进制内嵌同一固定版本的 `pnpm.cjs`，首次使用时释放到 `$WOPAL_HOME/dsh/runtime/pnpm/<版本>/pnpm.cjs`，以托管 Node 执行（含 Tools-only TUI 与独立插件命令）。包管理器由产品以明确的可执行路径和受控配置启动，使用统一的共享 store，避免受用户全局包管理器配置干扰；沿用产品明确支持的仓库、代理和认证设置，不为安装成功关闭供应链安全策略。基础依赖与官方 Profile 插件管理使用同一个 pnpm 工具和 store，插件操作继续通过官方接口，插件自己的依赖仍归目标 profile，不向基础 Closure 安装插件。基础依赖安装不擅自运行生命周期脚本，必要例外按实际官方要求验证。
+Ellamaka 随制品交付固定版本的 pnpm（实施期经用户确认的调整：所选 pnpm 11.28.5 的发行物为 `pnpm.mjs` 与 `worker.js` 两件资源，代替原定单文件 `pnpm.cjs`，二者须同目录交付），不要求用户预装 Node.js、npm、pnpm 或 Corepack。Desktop 通过 `packages/ellamaka-desktop/electron-builder.config.ts` 的 `extraResources` 放入应用资源目录 `pnpm/{pnpm.mjs,worker.js}`，以 Electron 内置 Node 执行；CLI 单文件二进制内嵌同一固定版本的 pnpm 两件资源，首次使用时释放到 `$WOPAL_HOME/dsh/runtime/pnpm/<版本>/`（含 `pnpm.mjs` 与 `worker.js`），以托管 Node 执行（含 Tools-only TUI 与独立插件命令）。包管理器由产品以明确的可执行路径和受控配置启动，使用统一的共享 store，避免受用户全局包管理器配置干扰；沿用产品明确支持的仓库、代理和认证设置，不为安装成功关闭供应链安全策略。基础依赖与官方 Profile 插件管理使用同一个 pnpm 工具和 store，插件操作继续通过官方接口，插件自己的依赖仍归目标 profile，不向基础 Closure 安装插件。基础依赖安装不擅自运行生命周期脚本，必要例外按实际官方要求验证。
 
 正常启动时，已安装的 DSH 版本及必要约束满足当前 App、实际安装内容完整，则直接使用，不重新解析依赖、不下载。缺少安装、确需调整依赖或发现损坏时才调用 pnpm。允许同一个 DSH 版本的依赖在必要时增量更新，保留本地锁中仍满足要求的版本；不为每次依赖调整创建一个长期保留的新目录。确有不同约束的 App 在交替使用时可在无人使用该安装时调整依赖；不承诺永久保留过去的每种依赖组合。
 
@@ -117,11 +117,11 @@ Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，
 
 每次内置 DSH 升级按 [升级 SOP](../../../references/dsh-upgrade-sop.md) 调查并将官方适用的升级说明转成针对 Ellamaka 的操作指南。指南面向负责协助用户的 Agent，说明适用条件、实际 Home、Web/Tools 区别、相关命令、必要的备份、迁移步骤、结果确认和失败回退。官方已有工具优先沿用；与 Ellamaka 无关的操作不照搬。按 [迁移说明模板](../../../references/dsh-migration-guide-template.md) 编写，与当次产品发布绑定。
 
-新版 App 首次启动时，通过现有 Workbench 信息中心发布本版本的 DSH 升级说明及迁移指南链接（如有需要人工处理的事项），提供打开说明和复制给 Agent 的入口；CLI 显示对应链接。通知依据当前 App 发布版本，不根据 Home 记录猜测此前使用的是哪个 DSH 版本。是否需要迁移由 Agent 按指南检查本机确定；不适用时不改文件。
+新版 App 首次启动时，通过现有 Workbench 信息中心发布本版本的 DSH 升级说明及随产品内嵌的迁移指南，提供应用内弹窗查看说明和一键“复制给 Agent”入口（仅在用户点击复制时按需将内置指南写至 `Global.Path.tmp` 并复制指向该路径的简短提示词，要求 Agent 先只读分析并说明步骤与影响、等用户确认后再执行迁移）；CLI 首次启动提示运行 `ellamaka dsh migration guide` 查看内置指南。通知按产品 + DSH 版本 + Home 代际去重，不依赖外部 GitHub 源码仓库链接，也不根据 Home 记录猜测此前使用的是哪个 DSH 版本。是否需要迁移由 Agent 按指南检查本机确定；不适用时不改文件。
 
 人工迁移由用户委托 Agent 按指南完成，不由 App 发起或编排。Agent 核对实际版本与配置，确认需要退出哪些 App，在用户授权后停止相关使用者，需要升代时按上节顺序先登记迁移中，再备份并执行人工步骤，核对后登记人工完成状态；同代人工操作仍先备份再执行。升代时重启新版，由产品完成剩余自动步骤并登记目标代际；失败按上节恢复顺序处理。同代的人工操作不改变代际。用户只需按说明委托 Agent，不要求自行理解版本与配置细节。
 
-手动说明发布在项目 GitHub 的 `docs/dsh-migrations/`，以本次产品和完整发行版本命名，列明适用的来源/目标 DSH 版本与代际。跨版本升级按实际适用的官方步骤处理；指南未覆盖的来源或配置由 Agent 先报告，不推测或强行修改。Home 代际记录不承担安装目录索引或旧版本使用历史的职责。
+共享迁移指南源码保存在 `docs/dsh-migrations/dsh-<来源DSH版本>-to-<目标DSH版本>.md`（实施验收期经用户确认调整：CLI 与 Desktop 共用同一个 Home，合并为单一共享指南 `dsh-0.2.2-rc.3-to-0.3.0-rc.1.md`，删除 `docs/references/` 中的冗余草案，正文不硬编码产品发行号、不引用仓库内部文档，静态内嵌到 CLI 与 Desktop 制品中离线交付；所有 DSH 迁移备份统一存放在 `$WOPAL_HOME/backups/dsh/`）。跨版本升级按实际适用的官方步骤处理；指南未覆盖的来源或配置由 Agent 先报告，不推测或强行修改。Home 代际记录不承担安装目录索引或旧版本使用历史的职责。
 
 ### 交付时同步设计与规则
 
@@ -144,6 +144,64 @@ Web 继续使用官方 Web profile；Tools 是 Ellamaka 自有的工具配置，
 6. 按适用的官方迁移说明编写本次发布的 Agent 指南；用隔离 Home 实际试走指南中 Ellamaka 自己负责的操作、升代保护及失败后的恢复，不扩展为对上游生态的兼容认证。新版首次启动信息中心提供版本说明，指南不依赖推断旧 DSH 版本；人工迁移不增加 App 编排或确认按钮。原生功能在 DSH 不可用时仍可启动。覆盖纯自动、纯人工和自动与人工共同升代：人工未完成时不执行不兼容自动写入；人工完成后重启，自动步骤在 DSH Tools/Web 挂载并发布 `ready` 前完成；仅全部完成才登记正常目标代际；任一失败或中断均不得提前登记，撤回须先确认产品自动改动已恢复，再登记 `withdrawing`、恢复人工改动、最后恢复原代际；撤回中断不得触发自动升代。验证迁移中及锁回收后的新版独立 CLI 写入拒绝，核对指南明确禁止不受保护的旧版独立 CLI 操作，并实测单独进程短时持锁切换三种迁移阶段、人工步骤跨进程且无持锁仍拒绝正常入口；非法或路径不匹配记录不得触发自动升代。
 7. 同步相关 DESIGN、Agent 规则与 SOP；核对正式指南链接及版本信息。真实发行制品的 Electron、支持平台、PTC、安装失败及并发保护按实际产品边界验收。
 8. CLI 和 Desktop 实际发行制品均安装并运行精确的 DSH `0.3.0-rc.1`，核对实际 Node 版本满足目标要求，验证既有 Web、Tools、Bridge、PTC 和独立插件操作可用及原生启动边界不变；用隔离的 `0.2.2-rc.3` 第 5 代默认 JSONL Home 验证升到第 6 代、旧会话可读、旧版 DSH 被代际门禁拒绝、已知 Tools patch 转换及重复运行无额外写入。覆盖含旧/新行冲突的人工分支、未知配置的保护、实际支持的自定义 Web patch 与可选 SQLite schema 1→3 的定向隔离验证（备份、失败不替换原库、完成后才允许正常使用），交付对应 Agent 指南。代际决定和指南与实际目标制品一致。
+
+## Review and Verification
+
+- **Verdict**: PASS
+- **Delivery candidate**: `feat/dsh-upgrade-migration` / `c1c9b2790e4d8607585719bea985a4c2a8ae17f6`；delivery_base=`d24a6880feaf079d84bb161df86ce09bc6510275`；复审范围 `951b411d7b..c1c9b2790e`（7 文件、337 行完整修复 diff）；Delivery: direct。
+- **Findings**: 0 Blocker / 0 Warning。仅验证第二轮 B-02-R、B-07 与直接影响，两项均关闭；不代表全量制品验收或用户最终验收。
+
+### Review dimensions and results
+
+| 维度 | 实际检查范围 | 结果 |
+| --- | --- | --- |
+| Code correctness | state-only 标记恢复的排他保护、真实 5→6 转换和运行租约、提交失败恢复撤回、标记写失败、普通 managed/fresh Home、CLI/Desktop 通知与指南 | PASS（本轮范围）；B-02-R、B-07 已关闭 |
+| Code quality | 修复 diff、既有 publishMarker/锁与迁移流程复用、通知生成和直接调用、两组回归断言的旧源码重放 | PASS（本轮范围）；未新增依赖或替代流程 |
+| Delivery quality | Proposal 授权和 AC、DESIGN-app/DESIGN-dsh 与通知实现/注释、实际验证及文档门禁 | PASS（本轮范围）；B-06 已知基线按用户决定放行；制品/E2E 尚未验证 |
+
+### Verification results
+
+**B-02-R**：`packages/ellamaka-cordis/src/runtime/home-guard.ts:350-388` 在同一排他锁内读状态并在已匹配产品迁移分支中先调用 publishMarker；失败立即返回，不进入 runAutoMigration。本人使用真实 prepareDshHome/createAutoMigration5To6、隔离 Home 及仅针对写入点的故障注入验证：
+
+| 场景 | 实际结果 |
+| --- | --- |
+| state-only gen5 正常迁移 | marker 恢复时 exclusive 锁存在；写入顺序 marker → migrating → gen6；Tools 转换后为 managed gen6，运行租约 ok，自动恢复标记已清除 |
+| state-only gen5 最终提交失败 | 返回 DSH_HOME_STATE_WRITE_FAILED；识别为 migrating manual-complete，恢复标记存在；恢复前 begin-withdraw 拒绝；recover-auto 恢复原 Tools 字节，begin-withdraw → finish-withdraw 成功，最终 managed gen5，恢复标记清除 |
+| managed 标记恢复失败 | 只尝试 marker 写入（锁存在），返回 DSH_HOME_STATE_WRITE_FAILED/homeVersion=5；state-only gen5 记录及 Tools 原始字节完全不变，无迁移恢复标记、无迁移备份；未启动不兼容写入 |
+| 普通 managed gen5→6 | 正常转换，managed gen6，运行租约 ok |
+| fresh gen6 | 正常初始化，managed gen6，运行租约 ok |
+
+**B-07**：`docs/DESIGN-app.md:123,125`、`docs/DESIGN-dsh.md:47` 与 `packages/opencode/src/workbench/dsh-release-notice.ts:14,42-48,65-80,119-124` 已同步。去重 ID 由 product + DSH version + Home generation 构成；同代普通后续发行不重复通知。本人调用真实 resolveDshReleaseNotice 模拟 CLI 2.0.10→2.0.11、Desktop 2.0.9→2.0.10，确认各产品 ID/指南 URL 保持不变，summary 显示当前版本并标注原指南发行（CLI v2.0.10、Desktop v2.0.9），agentPrompt 同样明确标注，两个指南文件的发行信息与路径一致。静态追踪 App BFF 直接返回通知、Workbench 按 notice.id 持久去重、显示当前版本，打开指南使用 guideUrl、复制动作使用 agentPrompt；UI 链接按钮仍是通用的“查看升级说明”，不是独立的版本标签，指南正文及复制内容标明所属版本。未运行真实 GUI。
+
+本人实际运行（macOS arm64，候选 worktree，隔离临时目录及 WOPAL_HOME）：
+
+| 检查 | 结果 |
+| --- | --- |
+| Git HEAD/branch/status/diff --check | 与指定候选吻合；起始工作树干净；完整本轮 7 文件 diff 已审阅，diff --check 无报告 |
+| Cordis migrations + home-guard + home-lock | 51 pass / 0 fail，3 文件 |
+| opencode dsh-release-notice.test.ts | 2 pass / 0 fail |
+| 独立 Home 探针 | 上述五个场景均 PASS |
+| 独立通知探针 | CLI、Desktop 两组模拟均 PASS |
+| App test:unit --force-exit src/pages/workbench/parts/status-bar.test.ts | exit 0；包脚本自带 ./src，实际运行范围并非仅指定文件；未独立核对末尾测试总数 |
+| Home generation gate | PASS（8 个已发布 release、33 个失败尝试 tag 排除、published frontier=3） |
+| verify-docset.py --strict --check-sync --base delivery_base | FAIL，仅历史跨仓库链接 B-06；全部代码同步映射通过，按用户授权不计交付 Blocker |
+| verify-proposals.py | PASS（12 文件，历史跨仓库链接 warning） |
+
+修复前后重放：在空间临时目录导出 951b411d7b 的相关 runtime 与 opencode 源码，使用 c1c9b2790e 的测试文件，复用候选依赖（opencode 的 workspace 依赖来自候选；被测通知文件确为旧源码），未改原工作树源码。旧通知首次重放因导出范围不足缺模块，补齐旧 opencode 源码后有效重放，以下均为真实断言失败而非加载错误。
+
+| 变更用例 | 951b411d7b | c1c9b2790e |
+| --- | --- | --- |
+| migrations.test.ts B-02 | FAIL：实际 state-only gen6 而非 managed | PASS |
+| migrations.test.ts B-02-R | FAIL：提交失败状态为 unknown 而非 migrating | PASS |
+| dsh-release-notice.test.ts 变更的版本说明用例 | FAIL：缺少随原发行发布的指南标签（同文件未改的 stderr 用例 PASS） | PASS |
+
+实施者提供的候选结果（未全部独立重跑）：lint gate、format、test-isolation、typecheck 15/15、Cordis test:ci 521 pass、test:integration 50 pass、opencode 定向 13 pass、ellamaka-app test:ci 1330 pass。上述提供结果与本人实际验证分开记录。
+
+### Other notes
+
+- B-06：`docs/proposals/implemented/architecture/2026-12-02-unify-development-flow.md:83` 历史跨仓库链接按用户确认放行；文档校验原始结果仍 FAIL，不宣称通过。更早代际通用升代、通用有效配置引擎及 SQLite 覆盖层识别按确认排除；W-01 两件 pnpm 资源已获授权且此前复核关闭。
+- 本次未重新构建 CLI/Desktop 实际制品、未重跑打包 E2E；此前未完整验证的正常 official 子进程制品操作、原生跨平台、远端发布、真实历史会话/PTC/权限、强杀等验收范围仍未验证，不以本轮定向 PASS 代替最终制品验收。标记写失败由独立故障注入探针验证，实施者新增持久回归测试覆盖成功与最终提交失败两种场景，并非声称该故障分支已有独立持久测试。
+- 仅替换本 Proposal 的 Review and Verification，保持 approved、原目标设计、授权范围及 AC 不变；不修改业务/测试代码、不操作主仓库、不合并、不归档、不替代用户最终验收。
 
 ## References
 

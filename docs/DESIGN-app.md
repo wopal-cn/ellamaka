@@ -121,9 +121,9 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-t
 | Surface | Key Contract / Behavior |
 | --- | --- |
 | Titlebar（`top-bar.tsx`） | 显示 Space/General/DSH 标签、未读及活动标识、固定/关闭确认、文件抽屉；固定标签不可关闭 |
-| Official App BFF（`httpapi/groups/workbench.ts`） | 私有 `session-tree`、`creation-locations`、`session-provision`（`requestID` 幂等）、`dsh-url` 投影；错误为 `InvalidSpaceTarget`（400）、`WorkbenchSpaceNotFound`（404）、`WorkbenchRequestConflict` / `SessionDirectoryUnavailable`（409）、`WorkbenchSpaceQueryError`（503） |
+| Official App BFF（`httpapi/groups/workbench.ts`） | 私有 `session-tree`、`creation-locations`、`session-provision`（`requestID` 幂等）、`dsh-url`、按产品/DSH 版本/Home 代际去重的只读 `dsh-notice` 投影及按需写出临时指南文件的 `POST /workbench/dsh-notice/guide-file`；错误为 `InvalidSpaceTarget`（400）、`WorkbenchSpaceNotFound`（404）、`WorkbenchRequestConflict` / `SessionDirectoryUnavailable`（409）、`WorkbenchSpaceQueryError`（503） |
 | Sidebar（`sidebar.tsx`） | 可折叠、调整宽度 200–500px，折叠宽 44px；会话/文件导航、会话拖放、折叠时浮出抽屉 |
-| Statusbar（`status-bar.tsx`） | 左侧 Space/Panel/Session/path 路径；中间 `StatusBarDiagnosticsCenter` 汇总错误、警告与重试（`showDefaultHint` 固定为 false，不显示默认引导）；右侧 Server/状态弹层 |
+| Statusbar（`status-bar.tsx`） | 左侧 Space/Panel/Session/path 路径；中间 `StatusBarDiagnosticsCenter` 汇总错误、警告、重试与首次启动的 DSH 发行升级说明（应用内弹窗展示随产品内嵌的迁移指南 Markdown；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写至 `Global.Path.tmp` 并复制指向该路径的简短提示词，经 `dsh-release-notice.v1` 按产品 + DSH 版本 + Home 代际去重，不依赖外部 GitHub 链接，不提供人工迁移编排按钮；`showDefaultHint` 固定为 false）；右侧 Server/状态弹层 |
 | Runtime Monitor（`workbench-runtime.tsx`） | 综合 `/global/health`（`dsh.web`、`dsh.tools`、`dshReasonCode`、认证状态）与 SSE `sdk.eventStatus`，区分 `online`、`recovering`、`degraded`、`offline` 并更新诊断 |
 | Singleton Tab Guard（`singleton-guard.tsx`） | 支持 Web Locks 时尝试获取 `ellamaka-workbench-instance`（`ifAvailable: true`），重复标签被阻止；浏览器不支持时允许进入 |
 

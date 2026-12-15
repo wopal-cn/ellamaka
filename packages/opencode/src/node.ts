@@ -16,6 +16,7 @@ export { JsonMigration } from "@/storage/json-migration"
 // loaded at startup from the materialised closure.
 export {
   acquireDshHomeRuntimeAccess,
+  dshVersionForManifest,
   initializeDshRuntime,
   DEFAULT_DSH_RUNTIME_MANIFEST,
   resolveInstallAnchor,

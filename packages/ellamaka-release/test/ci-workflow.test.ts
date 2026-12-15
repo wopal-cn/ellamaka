@@ -207,7 +207,6 @@ const publishWorkflows = [
 const gateSteps = [
   "scripts/ci/prepare-dsh-sandbox.sh",
   "generate-dsh-runtime-manifest.ts --check",
-  "generate-dsh-runtime-lock.ts --check",
   "check-dsh-home-generation.ts",
   "bun run --cwd packages/ellamaka-cordis test:contracts",
   "bun run --cwd packages/ellamaka-cordis test:tools",

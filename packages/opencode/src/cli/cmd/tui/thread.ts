@@ -26,6 +26,7 @@ import { BINARY_NAME } from "@wopal/ellamaka-brand/branding"
 import { createInterface } from "node:readline/promises"
 import { Global } from "@wopal/ellamaka-core/global"
 import { readDshHomeState } from "@wopal/ellamaka-cordis/runtime"
+import { maybePrintDshCliReleaseNotice } from "@/workbench/dsh-release-notice"
 
 declare global {
   const OPENCODE_WORKER_PATH: string
@@ -169,6 +170,7 @@ export const TuiThreadCommand = cmd({
         return
       }
       const cwd = Filesystem.resolve(process.cwd())
+      maybePrintDshCliReleaseNotice()
       const legacyAdoptionConfirmed = await confirmLegacyDshHomeAdoption()
       const env = sanitizedProcessEnv({
         [OPENCODE_PROCESS_ROLE]: "worker",

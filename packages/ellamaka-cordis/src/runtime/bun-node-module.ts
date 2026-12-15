@@ -1,12 +1,12 @@
 /**
- * One version-pinned Bun module-loading seam for DSH Web RC.3.
+ * One version-pinned Bun module-loading seam for DSH Web 0.3.0-rc.1.
  * The official PTC Node Worker, bootstrap, fd7/RPC and sandbox are untouched.
  */
 import { transformSync } from "amaro"
 import { createHash } from "node:crypto"
 
 const PROVIDER_FILTER = /[\\/]@deepseek-ai[\\/]dsh-ptc-runtime-node[\\/]lib[\\/]index\.js$/
-const PROVIDER_SHA256 = "2eee67bc472e933cc71f9ee25c04ed266f56be0310b809cadeb31d5d5c804349"
+const PROVIDER_SHA256 = "bd5d9bbcf75372ac12fec2ed0b9fe8004a5dcbb9a52bbcba710ac774ec135a84"
 const IMPORT = 'import { stripTypeScriptTypes } from "node:module";'
 const STRIP_TYPES = Symbol.for("ellamaka.dsh.stripTypeScriptTypes")
 
@@ -26,10 +26,10 @@ let installed = false
 
 export function stripProviderModule(source: string): string {
   if (createHash("sha256").update(source).digest("hex") !== PROVIDER_SHA256)
-    throw new Error("ellamaka-cordis: DSH PTC provider is not the pinned 0.2.2-rc.3 release")
+    throw new Error("ellamaka-cordis: DSH PTC provider is not the pinned 0.3.0-rc.1 release")
   const first = source.indexOf(IMPORT)
   if (first < 0 || first !== source.lastIndexOf(IMPORT))
-    throw new Error("ellamaka-cordis: DSH PTC RC.3 named import seam changed")
+    throw new Error("ellamaka-cordis: DSH PTC 0.3.0-rc.1 named import seam changed")
   // The only substitution is the missing Bun node:module export. The full
   // official provider's worker lifecycle and transport stay byte-for-byte.
   return source.replace(

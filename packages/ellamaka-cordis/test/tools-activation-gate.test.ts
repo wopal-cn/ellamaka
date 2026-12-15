@@ -83,7 +83,7 @@ describe("tools container activation gate", () => {
     const lookup = (name: string) =>
       name === "tools"
         ? {
-            schemas: () => [
+            getAll: () => [
               { name: "read" },
               { name: "write" },
               { name: "edit" },

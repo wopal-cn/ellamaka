@@ -15,6 +15,15 @@ export type DshDiagnosticKey =
   | "workbench.dsh.reason.homeBusy"
   | "workbench.dsh.reason.homeNewer"
   | "workbench.dsh.reason.legacyAdoption"
+  | "workbench.dsh.reason.activeVersionConflict"
+  | "workbench.dsh.reason.closureInUse"
+  | "workbench.dsh.reason.migratingManualPending"
+  | "workbench.dsh.reason.migratingManualComplete"
+  | "workbench.dsh.reason.migratingWithdrawing"
+  | "workbench.dsh.reason.migratingMismatch"
+  | "workbench.dsh.reason.homeUnknown"
+  | "workbench.dsh.reason.autoMigrationFailed"
+  | "workbench.dsh.reason.autoMigrationRecoveryUnconfirmed"
   | "workbench.dsh.toolsDisabled.generic"
   | "workbench.dsh.toolsDisabled.withReason"
 
@@ -41,6 +50,16 @@ export function formatDshReason(t: DshTranslate, reason?: string): string | unde
   if (reason === "DSH_HOME_BUSY") return t("workbench.dsh.reason.homeBusy")
   if (reason === "DSH_HOME_NEWER_THAN_RUNTIME") return t("workbench.dsh.reason.homeNewer")
   if (reason === "DSH_HOME_LEGACY_ADOPTION_REQUIRED") return t("workbench.dsh.reason.legacyAdoption")
+  if (reason === "DSH_HOME_ACTIVE_VERSION_CONFLICT") return t("workbench.dsh.reason.activeVersionConflict")
+  if (reason === "DSH_CLOSURE_IN_USE") return t("workbench.dsh.reason.closureInUse")
+  if (reason === "DSH_HOME_MIGRATING_MANUAL_PENDING") return t("workbench.dsh.reason.migratingManualPending")
+  if (reason === "DSH_HOME_MIGRATING_MANUAL_COMPLETE") return t("workbench.dsh.reason.migratingManualComplete")
+  if (reason === "DSH_HOME_MIGRATING_WITHDRAWING") return t("workbench.dsh.reason.migratingWithdrawing")
+  if (reason === "DSH_HOME_MIGRATING_MISMATCH") return t("workbench.dsh.reason.migratingMismatch")
+  if (reason === "DSH_HOME_VERSION_UNKNOWN") return t("workbench.dsh.reason.homeUnknown")
+  if (reason === "DSH_HOME_AUTO_MIGRATION_FAILED") return t("workbench.dsh.reason.autoMigrationFailed")
+  if (reason === "DSH_HOME_AUTO_MIGRATION_RECOVERY_UNCONFIRMED")
+    return t("workbench.dsh.reason.autoMigrationRecoveryUnconfirmed")
   return reason
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createRoot, createSignal } from "solid-js"
+import { createEffect, createRoot, createSignal } from "solid-js"
 import { clonePersistedWorkbench, createWorkbenchStore, PERSISTED_DEFAULTS } from "./workbench-store"
 import { initWorkbenchState } from "./view-store"
 
@@ -128,6 +128,82 @@ describe("view-store diagnostics", () => {
     state.clearAllDiagnostics()
     expect(state.diagnostics).toEqual([])
 
+    let dismissed = 0
+    const noticeId = state.pushDiagnostic("info", "DSH upgrade notice", {
+      id: "dsh-release-notice",
+      autoDismiss: false,
+      link: { label: "Open guide", url: "https://example.com/guide.md" },
+      copyAction: { label: "Copy for Agent", text: "prompt" },
+      onDismiss: () => {
+        dismissed++
+      },
+    })
+    expect(state.diagnostics[0].link?.url).toBe("https://example.com/guide.md")
+    expect(state.diagnostics[0].copyAction?.text).toBe("prompt")
+    state.removeDiagnostic(noticeId)
+    expect(dismissed).toBe(1)
+
+    let cleared = 0
+    state.pushDiagnostic("info", "Another notice", {
+      autoDismiss: false,
+      onDismiss: () => {
+        cleared++
+      },
+    })
+    state.clearAllDiagnostics()
+    expect(cleared).toBe(1)
+
     dispose()
+  })
+
+  test("removeDiagnostic inside createEffect does not subscribe to diagnosticsList or block onDismiss", () => {
+    let state!: ReturnType<typeof initWorkbenchState>
+    let effectRuns = 0
+    let dismissedSingle = 0
+    let dismissedAll = 0
+
+    const dispose = createRoot((dis) => {
+      state = initWorkbenchState()
+      const [online] = createSignal(true)
+      // Mirrors StatusBar effects that clear connection/DSH diagnostics when healthy.
+      createEffect(() => {
+        if (online()) {
+          effectRuns += 1
+          state.removeDiagnostic("runtime-connection-status")
+          state.removeDiagnostic("dsh-tools-status")
+        }
+      })
+      return dis
+    })
+
+    try {
+      expect(effectRuns).toBe(1)
+
+      state.pushDiagnostic("info", "DSH upgrade notice", {
+        id: "dsh-release-notice",
+        autoDismiss: false,
+        onDismiss: () => {
+          dismissedSingle += 1
+        },
+      })
+      state.removeDiagnostic("dsh-release-notice")
+      expect(dismissedSingle).toBe(1)
+      expect(state.diagnostics).toEqual([])
+      expect(effectRuns).toBe(1)
+
+      state.pushDiagnostic("info", "DSH upgrade notice", {
+        id: "dsh-release-notice",
+        autoDismiss: false,
+        onDismiss: () => {
+          dismissedAll += 1
+        },
+      })
+      state.clearAllDiagnostics()
+      expect(dismissedAll).toBe(1)
+      expect(state.diagnostics).toEqual([])
+      expect(effectRuns).toBe(1)
+    } finally {
+      dispose()
+    }
   })
 })

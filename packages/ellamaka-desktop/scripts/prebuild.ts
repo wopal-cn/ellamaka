@@ -9,6 +9,7 @@ import { resolve } from "node:path"
 const channel = resolveChannel()
 await $`bun ./scripts/copy-icons.ts ${channel}`
 await $`bun ./scripts/copy-metainfo.ts ${channel}`
+await $`bun ./scripts/copy-pnpm.ts`
 
 // Generate / verify the DSH runtime manifest BEFORE building the sidecar:
 // `script/build-node.ts` bundles `src/node.ts` → `@wopal/ellamaka-cordis/runtime`
@@ -29,14 +30,6 @@ const dshManifestGenerator = resolve(
   "script",
   "generate-dsh-runtime-manifest.ts",
 )
-const dshLockGenerator = resolve(
-  import.meta.dir,
-  "..",
-  "..",
-  "ellamaka-cordis",
-  "script",
-  "generate-dsh-runtime-lock.ts",
-)
 
 if (channel === "main") {
   const generate = async () => {
@@ -53,12 +46,9 @@ if (channel === "main") {
       await generate()
     }
   }
-  console.log("[prebuild] ensuring DSH runtime lock")
-  await $`bun ${dshLockGenerator}`
 } else {
-  console.log("[prebuild] verifying DSH runtime manifest + lock (--check)")
+  console.log("[prebuild] verifying DSH runtime manifest (--check)")
   await $`bun ${dshManifestGenerator} --check`
-  await $`bun ${dshLockGenerator} --check`
 }
 
 // Copy the manifest into the resources injection dir (mirroring the

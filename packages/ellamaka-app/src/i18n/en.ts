@@ -912,6 +912,29 @@ export const dict = {
   "workbench.dsh.reason.homeNewer": "DSH Home version is newer than this runtime (DSH_HOME_NEWER_THAN_RUNTIME)",
   "workbench.dsh.reason.legacyAdoption":
     "DSH Home requires one-time adoption confirmation (DSH_HOME_LEGACY_ADOPTION_REQUIRED)",
+  "workbench.dsh.reason.activeVersionConflict":
+    "Another Ellamaka instance is using a different version of the AI assistant. Quit the other instance and retry. Other features remain available.",
+  "workbench.dsh.reason.closureInUse":
+    "Another Ellamaka instance is using this AI assistant package version. Quit it and retry.",
+  "workbench.dsh.reason.migratingManualPending":
+    "The AI assistant is waiting for manual upgrade steps. Follow the migration guide with an Agent to continue or withdraw. Other features remain available.",
+  "workbench.dsh.reason.migratingManualComplete":
+    "The AI assistant is waiting to resume automatic upgrade steps. Restart or wait and retry. Other features remain available.",
+  "workbench.dsh.reason.migratingWithdrawing":
+    "An AI assistant upgrade withdrawal is in progress. Finish withdrawing via the migration guide before resuming. Other features remain available.",
+  "workbench.dsh.reason.migratingMismatch":
+    "DSH Home is in a migrating state that does not match this build. AI assistant loading is paused to protect your data.",
+  "workbench.dsh.reason.homeUnknown":
+    "DSH Home metadata is unrecognized; AI assistant loading is paused to protect existing data.",
+  "workbench.dsh.reason.autoMigrationFailed":
+    "Automatic AI assistant upgrade did not complete; original data was preserved. See the migration guide to inspect and retry.",
+  "workbench.dsh.reason.autoMigrationRecoveryUnconfirmed":
+    "Automatic AI assistant upgrade was interrupted and rollback is unconfirmed. Run the recovery command from the migration guide before resuming.",
+  "workbench.dsh.notice.text":
+    "Built-in DSH has been updated to {{dshVersion}} with breaking changes. If you have custom configs, plugins, or existing sessions, you may need to adjust configs or migrate — open the guide or copy the prompt for an Agent to analyze and migrate.",
+  "workbench.dsh.notice.openGuide": "Open guide",
+  "workbench.dsh.notice.copyForAgent": "Copy for Agent",
+  "workbench.dsh.notice.copied": "Copied",
   "workbench.runtime.unauthorizedTitle": "Authentication failed",
   "workbench.runtime.unauthorizedHint":
     "The stored credentials for this server were rejected. Update them to reconnect.",

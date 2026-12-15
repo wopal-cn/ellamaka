@@ -23,7 +23,7 @@ const host = await mountDshWeb(ctx, { port: 0 })
 console.log("container up:", host.url)
 
 const tools = ctx.get("tools")
-console.log("tools before fs-search mount:", tools ? tools.schemas().length : "no tools service")
+console.log("tools before fs-search mount:", tools ? tools.getAll().length : "no tools service")
 
 // resolve fs-search through the dsh anchor closure
 const fsSearchMod = await import(dshReq.resolve("@deepseek-ai/dsh-tool-fs-search"))
@@ -46,7 +46,7 @@ await Promise.resolve(fiber).catch((e) => {
 })
 
 const names = tools
-  .schemas()
+  .getAll()
   .map((s: { name: string }) => s.name)
   .sort()
 console.log("tools after mount:", names)

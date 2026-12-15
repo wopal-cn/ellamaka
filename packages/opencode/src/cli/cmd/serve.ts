@@ -8,6 +8,7 @@ import { isWopalHomeLockedAtStartup } from "@wopal/ellamaka-core/wopal-home-env"
 import { createDshMountController, setupCompleted } from "./dsh-mount-controller"
 import { dshEntryPlan } from "./dsh-entry-plan"
 import { installDshMountController } from "@/workbench/dsh-mount-registry"
+import { maybePrintDshCliReleaseNotice } from "@/workbench/dsh-release-notice"
 import { setDshStatus } from "@/workbench/dsh-status"
 
 /**
@@ -55,6 +56,7 @@ export const ServeCommand = effectCmd({
     const entry = plan.mountAtStartup ? "workbench" : "onboarding"
     console.log(`${BINARY_NAME} server listening on ${origin}`)
     console.log(`${entry}: ${applicationAuthUrl(origin, entry, Flag.ELLAMAKA_SERVER_PASSWORD)}`)
+    maybePrintDshCliReleaseNotice()
 
     // DSH is mounted on demand, not at listen time (DESIGN-app.md
     // `## Core Preparation Timing`). While application Setup is unfinished
@@ -68,7 +70,9 @@ export const ServeCommand = effectCmd({
     installDshMountController(controller, plan.mountAtStartup)
 
     if (plan.mountAtStartup) {
-      yield* Effect.promise(() => controller.ensure())
+      // Non-blocking background mount: Server.listen, URL printing, and native
+      // HTTP requests must never block on DSH locks, backups, or migrations.
+      void controller.ensure()
     } else {
       for (const surface of plan.deferredStatuses) setDshStatus(surface, "disabled")
       console.log("setup: not completed; DSH will mount when Workbench is first used")

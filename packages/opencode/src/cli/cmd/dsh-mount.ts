@@ -6,6 +6,7 @@ import type { Listener } from "../../server/server"
 import {
   DEFAULT_DSH_RUNTIME_MANIFEST,
   acquireDshHomeRuntimeAccess,
+  dshVersionForManifest,
   resolveInstallAnchor,
 } from "@wopal/ellamaka-cordis/runtime"
 import { createDshRuntimeApi } from "@wopal/ellamaka-cordis/runtime/loader"
@@ -257,6 +258,7 @@ async function mountDshEngineImpl(
   const homeAccess = await acquireDshHomeRuntimeAccess({
     wopalHome,
     closureVersion: manifest.closureVersion,
+    dshVersion: dshVersionForManifest(manifest),
   })
   if (!homeAccess.ok) {
     if (intent.web) setDshStatus("web", "degraded", homeAccess.reason)

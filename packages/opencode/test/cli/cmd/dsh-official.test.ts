@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
-import { resolveDshEntryPoint } from "@/cli/cmd/dsh-official"
+import { resolveDshEntryPoint, runDshOfficialIfRequested } from "@/cli/cmd/dsh-official"
 
 /**
  * `ellamaka dsh official` runs the closure's official `dsh` CLI in a child of
@@ -9,9 +9,8 @@ import { resolveDshEntryPoint } from "@/cli/cmd/dsh-official"
  * user must be told which closure is missing instead of a bare module error.
  */
 
-const FINGERPRINT = `sha256:${"a".repeat(64)}`
-const GEN = "a".repeat(12)
-const MANIFEST = { fingerprint: FINGERPRINT }
+const GEN = "0.3.0-rc.1"
+const MANIFEST = { dependencies: { "@deepseek-ai/dsh": GEN } }
 
 /** The paths the resolver must produce for `wopalHome`. */
 function layout(wopalHome: string) {
@@ -95,5 +94,12 @@ describe("resolveDshEntryPoint", () => {
         exists: present([packageJson]),
       }),
     ).toThrow(bin)
+  })
+})
+
+describe("runDshOfficialIfRequested", () => {
+  test("B-04: a --home that is not a `dsh` directory is refused instead of guarding another Home", async () => {
+    const argv = ["ellamaka", "dsh", "official", "--home", "/tmp/not-a-dsh-dir", "plugin", "--profile", "web", "list"]
+    await expect(runDshOfficialIfRequested(argv)).rejects.toThrow('must be a "dsh" directory')
   })
 })

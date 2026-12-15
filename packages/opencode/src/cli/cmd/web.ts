@@ -12,6 +12,7 @@ import { workbenchAuthUrl } from "./serve"
 import { createDshMountController, setupCompleted } from "./dsh-mount-controller"
 import { dshEntryPlan } from "./dsh-entry-plan"
 import { installDshMountController } from "@/workbench/dsh-mount-registry"
+import { maybePrintDshCliReleaseNotice } from "@/workbench/dsh-release-notice"
 import { setDshStatus } from "@/workbench/dsh-status"
 
 function getNetworkIPs() {
@@ -72,9 +73,7 @@ export const WebCommand = effectCmd({
       homeLockedAtStartup: isWopalHomeLockedAtStartup(process.env, { completed }),
     })
     installDshMountController(controller, plan.mountAtStartup)
-    if (plan.mountAtStartup) {
-      yield* Effect.promise(() => controller.ensure())
-    } else {
+    if (!plan.mountAtStartup) {
       for (const surface of plan.deferredStatuses) setDshStatus(surface, "disabled")
     }
 
@@ -110,6 +109,13 @@ export const WebCommand = effectCmd({
       const displayUrl = workbenchAuthUrl(`http://${server.hostname}:${server.port}`, Flag.ELLAMAKA_SERVER_PASSWORD)
       UI.println(UI.Style.TEXT_INFO_BOLD + "  Web interface:    ", UI.Style.TEXT_NORMAL, displayUrl)
       open(displayUrl).catch(() => {})
+    }
+    maybePrintDshCliReleaseNotice()
+
+    if (plan.mountAtStartup) {
+      // Non-blocking background mount: Server.listen, URL printing, and browser
+      // opening must never wait on DSH locks, backups, or migrations.
+      void controller.ensure()
     }
 
     yield* Effect.never.pipe(

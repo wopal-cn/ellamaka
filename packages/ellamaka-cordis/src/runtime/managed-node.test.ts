@@ -49,7 +49,7 @@ afterEach(() => {
 describe("managed Node for DSH Web only", () => {
   test("pins the official platform asset identities and reports unsupported platforms", async () => {
     const { options } = fixture()
-    expect(managedNodePaths(options).executable).toContain("24.21.0/win32-x64/bin/node.exe")
+    expect(managedNodePaths(options).executable).toContain(`${MANAGED_NODE_VERSION}/win32-x64/bin/node.exe`)
     expect(await inspectManagedNode({ ...options, platform: "freebsd" })).toEqual({
       code: "DSH_WEB_PTC_NODE_PLATFORM_UNSUPPORTED",
     })
@@ -81,7 +81,7 @@ describe("managed Node for DSH Web only", () => {
       archiveSha256: assetSha,
       owners: [options.owner],
     })
-    expect(record.source).toBe("https://nodejs.org/dist/v24.21.0/win-x64/node.exe")
+    expect(record.source).toBe(`https://nodejs.org/dist/v${MANAGED_NODE_VERSION}/win-x64/node.exe`)
     expect(record.executableSha256).toBe(assetSha)
     expect(existsSync(join(options.wopalHome, "dsh", "home"))).toBe(false)
     expect(existsSync(join(options.wopalHome, "dsh", "closures"))).toBe(false)

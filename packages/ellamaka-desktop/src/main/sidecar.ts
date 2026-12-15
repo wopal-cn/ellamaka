@@ -239,7 +239,11 @@ async function start(command: StartCommand) {
     parentPort.postMessage({ type: "ready" })
     if (setupReady) {
       const { ensureDshMounted } = await import("virtual:opencode-server")
-      await ensureDshMounted()
+      void ensureDshMounted().catch((error) => {
+        startupLog.error("dsh.desktop.startup-mount.failed", {
+          error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+        })
+      })
     }
   } catch (error) {
     parentPort.postMessage({ type: "error", error: serializeError(error) })
@@ -456,6 +460,7 @@ async function initDshLaunch(
   const {
     DEFAULT_DSH_RUNTIME_MANIFEST,
     acquireDshHomeRuntimeAccess,
+    dshVersionForManifest,
     prepareDshProfiles,
     resolveInstallAnchor,
     createDshRuntimeApi,
@@ -495,6 +500,7 @@ async function initDshLaunch(
   const homeAccess = await acquireDshHomeRuntimeAccess({
     wopalHome,
     closureVersion: manifest.closureVersion,
+    dshVersion: dshVersionForManifest(manifest),
   })
   if (!homeAccess.ok) {
     sidecarLog.error("dsh.desktop.home-access.failed", {

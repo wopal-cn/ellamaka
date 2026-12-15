@@ -7,6 +7,7 @@ import { resolve as resolveExports } from "resolve.exports"
 export interface ProfileModuleContext {
   installAnchor: string
   dir: string
+  bundlePlugins?: readonly { readonly name: string; readonly bundleDir: string }[]
 }
 
 function packageName(specifier: string): string {
@@ -25,9 +26,14 @@ export function resolveProfileModule(
   if (specifier.startsWith(".")) return new URL(specifier, parentURL).href
   const name = packageName(specifier)
   const installationOwned = name.startsWith("@deepseek-ai/")
+  const bundleRoots = installationOwned
+    ? []
+    : (context.bundlePlugins ?? [])
+        .filter((entry) => entry.name === name)
+        .map((entry) => join(entry.bundleDir, "node_modules"))
   const roots = installationOwned
     ? (createRequire(realpathSync(context.installAnchor)).resolve.paths(name) ?? [])
-    : [join(context.dir, "node_modules")]
+    : [join(context.dir, "node_modules"), ...bundleRoots]
   const directory = roots.map((root) => join(root, name)).find((dir) => existsSync(join(dir, "package.json")))
   if (!directory) {
     const error = new Error(

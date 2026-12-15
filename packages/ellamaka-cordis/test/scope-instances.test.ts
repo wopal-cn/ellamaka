@@ -46,16 +46,21 @@ type Scope = ReturnType<typeof createScope>
 type ScopeKey = object
 const { default: SystemPrompt } = await import(dshReq.resolve("@deepseek-ai/dsh-system-prompt"))
 const { default: ToolRuntime, defineTool } = await import(toolsModulePath)
-const nativeExecutor = await import(dshReq.resolve("@deepseek-ai/dsh-tool-executor-native"))
+const nativeRegistry = await import(dshReq.resolve("@deepseek-ai/dsh-tool-registry-native"))
 
 type ToolSchema = { name: string }
 
 /** A fresh container with systemPrompt + tools services mounted at root. */
 async function bootContainer() {
   const ctx = new Context()
+  // 0.3.0-rc.1 SystemPrompt injects `sessionProjections`.
+  ctx.provide("sessionProjections", {
+    register: () => () => {},
+    get: () => undefined,
+  })
   await Promise.resolve(ctx.plugin(SystemPrompt as never))
   await Promise.resolve(ctx.plugin(ToolRuntime as never, {}))
-  await Promise.resolve(ctx.plugin(nativeExecutor))
+  await Promise.resolve(ctx.plugin(nativeRegistry))
   return ctx
 }
 
@@ -141,12 +146,12 @@ describe("experiment 1: per-directory scope instantiation", () => {
     mountCounterTool(scopeA.ctx, "dir_a_tool")
 
     // global view: only the global tool
-    expect(names(ctx.tools.schemas() as ToolSchema[])).toEqual(["global_probe"])
+    expect(names(ctx.tools.getAll() as ToolSchema[])).toEqual(["global_probe"])
     // scope A view: global + own
-    expect(names(ctx.tools.schemas(keyA) as ToolSchema[])).toEqual(["dir_a_tool", "global_probe"])
+    expect(names(ctx.tools.getAll(keyA) as ToolSchema[])).toEqual(["dir_a_tool", "global_probe"])
     // an unrelated sibling scope sees nothing of A
     const dirB: ScopeKey = { directory: "/workspace/b" }
-    expect(names(ctx.tools.schemas(dirB) as ToolSchema[])).toEqual(["global_probe"])
+    expect(names(ctx.tools.getAll(dirB) as ToolSchema[])).toEqual(["global_probe"])
   })
 
   test("S9: same plugin code under two scopes yields isolated instances", async () => {
@@ -189,11 +194,11 @@ describe("experiment 1: per-directory scope instantiation", () => {
     const dirA: ScopeKey = { directory: "/workspace/a" }
     const { scope: scopeA, key: keyA } = await mintScope(ctx, dirA)
     mountCounterTool(scopeA.ctx, "dir_a_tool")
-    expect(names(ctx.tools.schemas(keyA) as ToolSchema[])).toContain("dir_a_tool")
+    expect(names(ctx.tools.getAll(keyA) as ToolSchema[])).toContain("dir_a_tool")
 
     await scopeA.dispose()
 
-    expect(names(ctx.tools.schemas(keyA) as ToolSchema[])).not.toContain("dir_a_tool")
+    expect(names(ctx.tools.getAll(keyA) as ToolSchema[])).not.toContain("dir_a_tool")
     // the tool is no longer executable under that key
     const result = await run(ctx, "dir_a_tool", keyA)
     expect(result.isError).toBe(true)

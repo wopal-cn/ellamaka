@@ -22,24 +22,29 @@ DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` B
 
 ### Release Closure and Home Generation
 
-- **固定版本入口与清单**：`packages/ellamaka-cordis/package.json` 固定 `@deepseek-ai/dsh` 与原生加载桥 `node-addon-require-builtin`；构建脚本生成 `packages/ellamaka-cordis/generated/dsh-runtime-manifest.json`（`schema: "ellamaka.dsh-runtime/v1"`）与 Arborist `dsh-runtime-lock.json`。
-- **升级与代际守卫**：`bun run dsh:upgrade <version>` 原子更新依赖入口、重写 `bun.lock` 与两份清单、提升全局共享常量 `DSH_CLOSURE_VERSION` 并执行工具与 PTC 回归（支持 `--dry-run`，拒绝降级）。CI 发布与合入前只读检查把所有合法已提交 CLI/Desktop release 纳入同一 frontier，对比受护指纹（钉住版本 + `packages/ellamaka-cordis/src/runtime/home-generation.ts` 所登记与 AST fs-mutation 测试守护的 `generationInputs`）；指纹变化必须提升 `closureVersion`，发现同代多指纹即报 `DSH_HOME_GENERATION_CONFLICT` 阻塞。
+- **固定版本入口与清单**：`packages/ellamaka-cordis/package.json` 固定 `@deepseek-ai/dsh`（当前 `0.3.0-rc.1`）与原生加载桥 `node-addon-require-builtin`；构建脚本生成 `packages/ellamaka-cordis/generated/dsh-runtime-manifest.json`（`schema: "ellamaka.dsh-runtime/v1"`，版本键控，无独立 Arborist lock 文件）。CLI 通过内嵌资源（`packages/opencode/src/core/embedded-pnpm.ts`）、Desktop 通过 `<resources>/pnpm/` 随包交付固定版本 **`pnpm@11.28.5`**（两件资源 `{pnpm.mjs, worker.js}`）。
+- **代际登记与升级守卫**：`packages/ellamaka-cordis/dsh-home-generations.json` 记录每条已确认的 `{ dshVersion, closureVersion, proposal }` 映射（以 `0.2.2-rc.3` / 第 5 代为基线，当前 `0.3.0-rc.1` 对应第 6 代）。`bun run dsh:upgrade <version>` 更新依赖、`bun.lock` 与 manifest 并在确认升代时同步 `DSH_CLOSURE_VERSION`（支持 `--dry-run`，拒绝降级）。CI 发布与合入前只读检查（`check-dsh-home-generation.ts`）核对代际登记表、精确依赖版本、`DSH_CLOSURE_VERSION`、对应提案的 `Status: approved` 批准状态、已发布 CLI/Desktop 最高代际前沿，以及当前 DSH 版本对应的内嵌用户迁移指南（`docs/dsh-migrations/dsh-<from>-to-<to>.md` 是否已接入 `dsh-release-notice.ts`、符合模板结构且不含内部/调试泄漏）；普通源码与依赖更新不强制升代，缺失、重复、不一致、未批准、指南不合规或降代直接阻塞（同时保留 `home-generation.ts` 的 AST fs-mutation 登记守护）。
 
-### Materialization and Home Version Guard
+### Materialization, Cross-Process Usage Protection, and Home State Machine
 
-物化阶段先校验安装闭包并解包到 `$WOPAL_HOME/dsh/staging`，完整性通过后再落盘到 `$WOPAL_HOME/dsh/closures/<12位指纹>`。所有 DSH Home 访问均经 `$WOPAL_HOME/dsh/state/home.lock` 协调（同代共享锁、升代排他锁）：
+闭包由内置 `pnpm@11.28.5` 写入共享内容存储 `$WOPAL_HOME/dsh/store/pnpm-store/`，并按版本键落盘到 `$WOPAL_HOME/dsh/closures/<dshVersion>/`（`nodeLinker: hoisted`、`autoInstallPeers: true`）。原地增量更新或修复前先删除 `.ellamaka-ready.json`，安装后校验 `pnpm-lock.yaml`、`.modules.yaml` 与平台完整度并原子重写就绪标记；中断后下次启动走完整校验与重装修复。
+
+跨进程保护固定先获取 `$WOPAL_HOME/dsh/state/home.lock`，再获取版本级使用锁 `$WOPAL_HOME/dsh/locks/closure-<dshVersion>.lock`，并以 `$WOPAL_HOME/dsh/state/active-installation.json` 记录当前活跃安装版本：同代同版本允许多个进程共享并发；同代不同 DSH 版本竞争启动时拒绝后者（返回 `DSH_HOME_ACTIVE_VERSION_CONFLICT`），待前者全部退出后自动安全切换；正在使用的闭包版本锁阻止其他进程修复或覆盖（返回 `DSH_CLOSURE_IN_USE`）。所有会修改 Home 或使用安装的入口（含独立 `ellamaka dsh plugin` 写操作、旧插件存储转换与 `dsh official` 子进程）均遵守该保护并持有共享租约至子进程退出；`ellamaka dsh plugin list` 与 `ellamaka dsh migration inspect` 保持严格只读。
 
 | Home State | Action |
 | --- | --- |
 | Home、marker 与 `state/current.json` 均不存在 | 首次激活前写入当前 `closureVersion` 与 `managed` 标记 |
 | Home 存在，marker 与版本均缺失 | 仅由 TUI/Desktop 交互入口提示确认旧进程已停后持排他锁备份，再写版本与标记（非交互报 `DSH_HOME_LEGACY_ADOPTION_REQUIRED`） |
 | 仅缺失 `managed` 标记但 `current.json` 有效 | 保留已记录版本，持排他锁补齐标记 |
-| 仅存 marker 或元数据损坏 | 报未知状态并拒绝写入，禁止猜测 DSH 私有数据 |
-| 记录版本等于当前产品版本 | 持共享锁挂载运行 |
-| 记录版本新于当前产品版本 | 失败关闭并拒绝访问 |
-| 产品版本高于记录版本 | 持排他锁完成备份并原子提交新版本后才激活（仅保留最近 3 份切代备份，提交后修剪） |
+| 仅存 marker 或元数据损坏 | 报 `DSH_HOME_VERSION_UNKNOWN` 并拒绝写入，禁止猜测 DSH 私有数据 |
+| 记录版本等于当前产品版本 | 校核无活跃不同版本冲突后持共享锁挂载运行 |
+| 记录版本新于当前产品版本 | 失败关闭（`DSH_HOME_NEWER_THAN_RUNTIME`）并拒绝访问 |
+| 处于 `migrating` 记录（无 `closureVersion`，保留 `managed`） | 仅允许完全匹配 `fromGeneration`/`toGeneration`/`migrationId` 的产品在 `phase: "manual-complete"` 续跑自动步骤；`manual-pending`、`withdrawing` 或路径不匹配一律拒绝正常 DSH 启动与插件写入 |
+| 产品版本高于记录版本 | 持排他锁完成备份（统一落盘到 `$WOPAL_HOME/backups/dsh/`；5→6 自动迁移仅备份实际改写的 Tools patch 与启用 SQLite 文件，定位为迁移中途回滚保险）、登记 `manual-complete`、执行并验证自动步骤（5→6 含 Tools `tool-executor-native` → `tool-registry-native` 转换与可选专用 Node SQLite v1→v3 迁移）全部通过后原子提交目标 `closureVersion` 并清理恢复标记（通用切代备份保留最近 3 份） |
 
-切代后若激活失败，保留备份供用户停进程后人工离线恢复；代码不设自动降级或恢复命令，准备或 Home 门禁失败只影响相应 profile，原生 Ellamaka 继续可用；具体状态按下文各入口的判定规则表达。
+离线人工迁移的状态切换通过单次短时排他 CLI `ellamaka dsh migration guide|inspect|begin-manual|complete-manual|recover-auto|begin-withdraw|finish-withdraw` 执行（`guide`/`inspect` 严格只读不取锁；状态切换复用 `home.lock` 原子写盘后立即释锁；人工步骤跨进程执行且不持续持锁）。自动迁移失败时按记录回滚或保留保护标记等待 `recover-auto` 确认，不提前提交目标代际；撤回时须先由产品确认自动改动已恢复，再经 `begin-withdraw` 登记 `withdrawing` 阻止误继续自动升代，人工恢复确认后再由 `finish-withdraw` 原子恢复原代际。准备工作、锁等待与迁移不阻断原生 Ellamaka 能力与 Server `listen`/`ready`。
+
+每次内置 DSH 升级时，在仓库 `docs/dsh-migrations/dsh-<from>-to-<to>.md` 维护唯一一份面向用户与 Agent 的共享迁移指南（CLI 与 Desktop 共用，如 `dsh-0.2.2-rc.3-to-0.3.0-rc.1.md`，正文不硬编码产品发行号、不引用仓库内部文件），并直接静态内嵌到 CLI 与 Desktop 制品中：CLI 通过只读 `ellamaka dsh migration guide` 与 stderr 首次启动单次提示提供离线查看；App BFF `GET /workbench/dsh-notice` 只读返回内嵌 `guideMarkdown`、`guidePath` 与简短 `agentPrompt`，由 Workbench 对同一产品、DSH 版本与 Home 代际提示直至用户关闭后持久化去重（应用内弹窗查看指南；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写到 `Global.Path.tmp` 并复制指向该路径的简短提示词，不依赖 GitHub 源码仓库链接，不根据 Home 猜测旧 DSH 版本，也不在 App UI 中提供人工迁移编排按钮）。
 
 ## Profile Runtime and Host Compatibility
 
@@ -58,8 +63,8 @@ DSH Web 宿主在加载 profile 前通过 [profile-resolution.ts](../packages/el
 
 ### Host Environment, Node 24, and Standard APIs
 
-- **宿主环境与子进程语义**：DSH 直接运行在当前 Ellamaka 宿主进程内并继承一次解析好的环境；CLI/TUI/`serve` 继承各自终端环境，Desktop sidecar 继承 Main 探测结果。本地命令通过官方 `ctx.subprocess`（`scrubbedParentEnv()` 保护凭证与环境隔离）与内置 `shell-env` 插件协同；Bun 宿主提供 `node:module.stripTypeScriptTypes`（Web PTC 所需）及 `getSystemErrorMessage` 兼容补丁。
-- **Web PTC Node 24 Worker**：Electron 使用内置 Node 24（匹配凭证时设置 `ELECTRON_RUN_AS_NODE=1`）；CLI 在 `CorePreparation` 阶段下载校验 Node 24 至受管理目录（`nodeOwner.product` 记为 `"ellamaka-cli"`）并通过官方 `node-script` 协议经 fd7 RPC 执行。
+- **宿主环境与子进程语义**：DSH 直接运行在当前 Ellamaka 宿主进程内并继承一次解析好的环境；CLI/TUI/`serve` 继承各自终端环境，Desktop sidecar 继承 Main 探测结果。本地命令通过官方 `ctx.subprocess`（`scrubbedParentEnv()` 保护凭证与环境隔离）与内置 `shell-env` 插件协同；Bun 宿主提供 `node:module.stripTypeScriptTypes`（Web PTC 所需）及 `getSystemErrorMessage` 兼容补丁。Web 挂载为 `ProfileContext.overlayPaths` 写入进程级临时叠加文件并在释放时清理，使官方 `dsh-hmr` 与 `dsh-config-editor` 重放时始终保留宿主补丁与 Home 隔离配置。
+- **Node 24.22.3 与内置 pnpm 运行时**：Electron 使用内置 Node `24.22.3`（匹配凭证时设置 `ELECTRON_RUN_AS_NODE=1`）执行内置 `pnpm@11.28.5`、Web PTC Worker 与专用 SQLite 迁移进程；CLI 在 `CorePreparation` 阶段对所有启用 DSH 的入口（Web、仅 Tools 的 TUI、独立 `ellamaka dsh plugin`）按需下载校验托管 Node `24.22.3`（`nodeOwner.product` 记为 `"ellamaka-cli"`）并执行内嵌释放的 `pnpm@11.28.5`、PTC `node-script` fd7 RPC 与 SQLite 迁移进程，全链路不依赖宿主机安装 `node` / `npm` / `pnpm`。
 
 ## Core Readiness and Preparation
 
@@ -75,14 +80,15 @@ DSH Web 宿主在加载 profile 前通过 [profile-resolution.ts](../packages/el
 
 | Entrypoint | Preparation Behavior | Activation Boundary |
 | --- | --- | --- |
-| `ellamaka serve` / `web` | Onboarding 或启动时按需准备当前 CLI 闭包与 Node | Web/Tools 独立激活；互不撤销 |
-| Desktop | 按嵌入 sidecar descriptor 准备 DSH（复用 Electron Node） | Web/Tools 独立激活；不阻塞主窗口启动 |
-| 默认 TUI | 启动兜底仅在 `ELLAMAKA_DSH_TOOLS` 开启时准备 `tools` | 供 Space `dsh-adapter` 选用，准备失败或 Home 访问被拒记 `degraded`，挂载阶段异常记 `disabled`，两者均保留原生工具 |
+| `ellamaka serve` / `web` | `Server.listen` 与入口输出后异步触发当前 CLI 闭包、托管 Node `24.22.3` 与内置 `pnpm@11.28.5` 准备 | Server `listen`/`ready` 与原生 HTTP 不等待 DSH；Web/Tools 独立激活 |
+| Desktop | 按嵌入 sidecar descriptor 异步准备 DSH（复用 Electron 内置 Node `24.22.3` 与 `<resources>/pnpm`） | Web/Tools 独立激活；不阻塞主窗口与原生 Workbench |
+| 默认 TUI | 启动兜底在 `ELLAMAKA_DSH_TOOLS` 开启时准备 `tools` 闭包、托管 Node `24.22.3` 与内置 `pnpm@11.28.5` | 供 Space `dsh-adapter` 选用，准备失败或 Home 访问被拒记 `degraded`，挂载阶段异常记 `disabled`，两者均保留原生工具 |
+| 独立 `ellamaka dsh plugin` | 写操作先核对 Home 代际/迁移/活跃版本冲突，再准备托管 Node `24.22.3`、内置 `pnpm@11.28.5` 与闭包，并持共享租约运行至官方子进程结束 | `list` 严格只读；迁移中、代际不兼容或版本冲突时拒绝修改且不触碰用户文件 |
 | `ellamaka run` / `attach` | 跳过 DSH 准备 | 纯原生 Core 执行或远端连接 |
 
 ### Release Guidance
 
-CI 发布前关卡（位于打包前，受共享仓库互斥并发组串行保护）按序执行 **6 步检查**：系统沙箱准备探针 → DSH runtime manifest 校验 → DSH runtime lock 校验 → DSH Home generation 校验 → Upgrade safety contracts（`bun run --cwd packages/ellamaka-cordis test:contracts`）→ 工具容器测试（`test:tools`），任一失败立即中止。
+CI 发布前关卡（位于打包前，受共享仓库互斥并发组串行保护）按序执行 **5 步检查**：系统沙箱准备探针 → DSH runtime manifest 校验 → DSH Home generation 登记与提案批准校验（`check-dsh-home-generation.ts`）→ Upgrade safety contracts（`bun run --cwd packages/ellamaka-cordis test:contracts`）→ 工具容器测试（`test:tools`），任一失败立即中止。
 
 ## Unified Reload and Lifecycle
 
@@ -102,8 +108,9 @@ CI 发布前关卡（位于打包前，受共享仓库互斥并发组串行保�
 
 #### CLI Contract
 
-用户及管理动作经 `ellamaka dsh`（`packages/opencode/src/cli/cmd/dsh-cli.ts`）调用当前构建固定的 DSH 闭包，分为两类不混用的入口：
-- **插件管理子命令**：`ellamaka dsh plugin --profile <name> <add|remove|install|enable|disable|list>`（前 3 项转发官方 installer，后 3 项为 Ellamaka 扩展）；`dshRootFlagsBeforePlugin` 严格禁止将父级 flag（`--profile`/`--patch`/`--dump-config`/`--dump-default-config`）写在 `plugin` 子命令之前。
+用户及管理动作经 `ellamaka dsh`（`packages/opencode/src/cli/cmd/dsh-cli.ts`）调用当前构建固定的 DSH 闭包，分为三类不混用的入口：
+- **插件管理子命令**：`ellamaka dsh plugin --profile <name> <add|remove|install|enable|disable|list>`（前 3 项经 `dsh official` 转发官方 installer 并注入托管 Node + 内置 `pnpm@11.28.5`，后 3 项为 Ellamaka 扩展，其中 `list` 严格只读）；`dshRootFlagsBeforePlugin` 严格禁止将父级 flag（`--profile`/`--patch`/`--dump-config`/`--dump-default-config`）写在 `plugin` 子命令之前。
+- **迁移状态机子命令**：`ellamaka dsh migration <inspect|begin-manual|complete-manual|recover-auto|begin-withdraw|finish-withdraw>`（`packages/opencode/src/cli/cmd/dsh-migration.ts`），供只读诊断与离线人工迁移单次短时持锁切换状态。
 - **配置导出父级标志**：`ellamaka dsh --dump-config|--dump-default-config --profile <name> [--patch <file>]`（`--dump-default-config` 拒绝 `--patch`）。编译后运行在 `/$bunfs/` 时严格拒绝退回按包名解析，闭包未物化直接报错并指引 `ellamaka serve` 初始化。
 
 #### Enablement
@@ -121,8 +128,8 @@ CI 发布前关卡（位于打包前，受共享仓库互斥并发组串行保�
 
 ### Plugin Supply Chain and Presets
 
-- **单一 pnpm 供应链**：`$DSH_HOME/profiles/web/package.json` 声明 `dsh.profile.bundles`（默认 `@deepseek-ai/dsh-base` 与 `@deepseek-ai/dsh-web-app`）与第三方扩展 `dependencies`；`pnpm-workspace.yaml` 设 `autoInstallPeers: false` 以防落地多余 `@deepseek-ai/*`。Desktop 插件管理 worker（`desktop-worker.ts`）过滤 pnpm 专有标志后转发至 `ellamaka dsh plugin` → `official` 原生 `pnpm` 流水线执行，宿主机缺少 `pnpm` 时直接失败报错。
-- **Bundle 兼容与声明式 Preset**：启动与重放按 `includePrerelease: true` 并结合 `compatibility.json` 豁免检查依赖兼容；核心内置 `@deepseek-ai/dsh-base`/`@deepseek-ai/dsh-web-app` 缺失则整体挂载失败（`degraded`），不兼容第三方包进入 `skippedBundles` 告警跳过而不阻塞 Web 启动。`@wopal/dsh-presets` 打包提供 `wopal`、`fae`、`rook` 三角色 preset；`ptc` preset 通过独立 Node 24 Worker 执行 `run_code`（`tool-fs` 保持 `applyPatch: false`），Browser Terminal 经 `ctx.subprocess.spawnTerminal()` 继承宿主修复后的环境并由 DSH `scrubbedParentEnv()` 隔离凭据，DSH 内部 `shell-env` 插件独立于 Ellamaka `shell.env` Hook。
+- **单一内置 pnpm 供应链**：`$DSH_HOME/profiles/web/package.json` 声明 `dsh.profile.bundles`（默认 `@deepseek-ai/dsh-base` 与 `@deepseek-ai/dsh-web-app`）与第三方扩展 `dependencies`；`pnpm-workspace.yaml` 设 `autoInstallPeers: false` 以防落地多余 `@deepseek-ai/*`。Web 容器经 `profileContext.packageManager`、独立 `ellamaka dsh official` 经 `runCli({ packageManager })` 统一注入托管/Electron Node + 内置 `pnpm@11.28.5`（共享 `$WOPAL_HOME/dsh/store/pnpm-store`），不要求宿主机安装 `pnpm` 或 `npm`。
+- **Bundle 兼容与声明式 Preset**：启动与重放按 `includePrerelease: true` 并结合 `compatibility.json` 豁免检查依赖兼容；核心内置 `@deepseek-ai/dsh-base`/`@deepseek-ai/dsh-web-app` 缺失则整体挂载失败（`degraded`），不兼容第三方包进入 `skippedBundles` 告警跳过而不阻塞 Web 启动。`@wopal/dsh-presets` 打包提供 `wopal`、`fae`、`rook` 三角色 preset；`ptc` preset 通过独立 Node `24.22.3` Worker 执行 `run_code`（`tool-fs` 保持 `applyPatch: false`），Browser Terminal 经 `ctx.subprocess.spawnTerminal()` 继承宿主修复后的环境并由 DSH `scrubbedParentEnv()` 隔离凭据，DSH 内部 `shell-env` 插件独立于 Ellamaka `shell.env` Hook。
 
 ### Web Surface
 
@@ -136,11 +143,11 @@ DSH Web 与 Ellamaka 原生 HTTP API 共用单一监听端口：`mountDshWeb` �
 
 #### Browser Authentication
 
-DSH 使用原生 `browser-auth`：进程启动生成随机一次性令牌，`/dsh/?token=...` 验证通过后由官方 303 `./` 跳转（VirtualWebServer 辅助重写根相对跳转）签发 `HttpOnly; Path=/; SameSite=Strict` cookie（默认 30 天）；`/api` 同时检验 Host/Origin（403）与 cookie（401）。
+DSH 使用原生 `@deepseek-ai/dsh-host-authentication-token` 与 `VirtualWebServer` 的路由准入契约（默认 `auth: "required"`，支持 `"anonymous"` / `"deny"`、`webserver/authorize` 鉴权回调、`webserver/request` 与 `webserver/upgrade` waterfall、subject-scoped `webserver/index-inject` 以及 `webserver/entry-url` 入口采集）：进程启动生成随机一次性令牌，`/dsh/?token=...` 验证通过后由官方 303 跳转（`VirtualWebServer` 重写根相对 `Location` 到 `/dsh`）签发 `HttpOnly; Path=/; SameSite=Strict` cookie；未认证请求返回 401/403/503。
 
 #### Dual Trust Domains
 
-Ellamaka Server 基础认证保护外层 token 下发端点（`/workbench/dsh-url`），DSH cookie 与 Host/Origin 检查保护内层 `/dsh/api` 与 WebSocket 通道；宿主默认绑定回环（当前 `dsh-web.ts` 的 `provideCmdline` 仅传 `--port`/`--no-open`，未向 `@deepseek-ai/dsh@0.2.2-rc.3` 注入 `--trusted-host`，因此运行时白名单仅允许回环）。
+Ellamaka Server 基础认证保护外层 token 下发端点（`/workbench/dsh-url`），DSH cookie 与 `connection.trustedHosts` 的 Host/Origin 校验保护内层 `/dsh/api` 与 WebSocket 通道；`webExtraPatches` 将可信来源写入 `connection` 补丁行，`provideCmdline` 同时传递 `--trusted-host`（默认仅允许回环，非回环由宿主 CORS 信任配置派生）。
 
 ### Wopal Gateway Provider
 
@@ -161,7 +168,7 @@ Web profile 通过 [dsh-llm-wopal-gateway](../packages/dsh-llm-wopal-gateway/src
 ### Tool Interfaces and Contracts
 
 - **进程与实例双开关**：进程环境 `ELLAMAKA_DSH_TOOLS=0` 关闭整个进程的工具容器准备；General（`$WOPAL_HOME/general_tasks/...`）与 WopalSpace 实例的 `effective.pluginConfig["dsh-adapter"]` 控制是否采用，General 与 Space 的内置默认值为 `sandbox.enabled: true`、`mode: "workspace-write"`，仅存在于内存配置；有效配置明确设为 `enabled: false` 时，该实例使用原生工具。其它非 WopalSpace 且非 General 实例接收空 `{}` 而不启用内置 `dsh-adapter`（仅当 `dsh-adapter` 配置对象有效校验通过且 `sandbox.enabled === true` 时挂载 Hook，校验失败静默返回 `{}` 回落原生工具）。
-- **工具投影表面**：通过 `@wopal/ellamaka-plugin` 公开的 `tool.provider` 钩子实时拉取容器 `live schemas` 并映射如下基础工具（不包含 PTC / `run_code` 或 `apply_patch`）：
+- **工具投影表面**：通过 `@wopal/ellamaka-plugin` 公开的 `tool.provider` 钩子实时调用 `tools.getAll()` 拉取容器注册工具并映射如下基础工具（`tool-registry-native` 提供原生注册表，`ToolsSessionDataService` 在内存中满足 `working-directory` → `sessionProjections` → `sessionData` 依赖而不挂载 `sessions`/`agents`，`tool-fs` 固定 `applyPatch: false`，不包含 PTC / `run_code` 或 `apply_patch`）：
 
 | Capability | Projected Tools | Container Backend |
 | --- | --- | --- |
@@ -199,9 +206,9 @@ Workbench 的 Plugins 状态按当前实例是否真正采用后端展示：只�
 
 | State | Location | Owner | Lifecycle & Rules |
 | --- | --- | --- | --- |
-| 运行时闭包与清单锁 | `$WOPAL_HOME/dsh/{staging,closures/<fingerprint>,locks/{materialize.lock,plugins.lock}}` | `ellamaka-cordis` | 指纹命中复用，校验完整后进驻；`packages/ellamaka-cordis/generated/` 存源码清单与锁 |
-| 受管理 Node 运行时 | `$WOPAL_HOME/dsh/{cache/node,runtime/node}` | `managed-node` | CLI Web PTC 使用的 Node `24.21.0` 本地缓存与运行目录 |
-| 唯一 Home 与代际锁 | `$WOPAL_HOME/dsh/{home,backups/<ts>,state/{current.json,managed,home.lock}}` | `ellamaka-cordis` | 单向升代锁保护，仅存最新 3 份切代备份；用户补丁落于 `home/profiles/<profile>/cordis.patch.yml` |
+| 运行时闭包、存储与版本锁 | `$WOPAL_HOME/dsh/{store/pnpm-store,closures/<dshVersion>,locks/{materialize-<ver>.lock,closure-<ver>.lock,plugins.lock}}` | `ellamaka-cordis` | 内置 `pnpm@11.28.5` 共享存储 + 版本键闭包目录；原地更新前清 `.ellamaka-ready.json`，校验完整后恢复 |
+| 受管理 Node 与 pnpm 运行时 | `$WOPAL_HOME/dsh/{cache/node,runtime/node/24.22.3,runtime/pnpm/11.28.5}` | `managed-node` / `managed-pnpm` | CLI 全 DSH 入口使用托管 Node `24.22.3` 与内嵌释放的 `pnpm@11.28.5`；Desktop 使用 Electron 内置 Node 与 `<resources>/pnpm` |
+| 唯一 Home、代际锁、活跃版本与迁移备份 | `$WOPAL_HOME/dsh/{home,state/{current.json,managed,home.lock,active-installation.json}}` 与 `$WOPAL_HOME/backups/dsh/` | `ellamaka-cordis` | 单向升代与 `migrating` 状态契约；先取 `home.lock` 再取 `closure-<ver>.lock`；5→6 自动迁移仅备份实际改写文件，通用切代备份保留最近 3 份 |
 
 ### Web State
 
@@ -227,10 +234,10 @@ Workbench 的 Plugins 状态按当前实例是否真正采用后端展示：只�
 
 ### Web Failure Boundaries
 
-- **核心内置 Bundle 与工具缺失门禁**：`@deepseek-ai/dsh-base` 或 `@deepseek-ai/dsh-web-app` 缺失或不兼容导致挂载直接失败标为 `degraded`；宿主机缺少 `pnpm` 时插件安装入口立即报错。
+- **核心内置 Bundle 与工具缺失门禁**：`@deepseek-ai/dsh-base` 或 `@deepseek-ai/dsh-web-app` 缺失或不兼容导致挂载直接失败标为 `degraded`；内置 `pnpm@11.28.5` 或托管 Node 准备失败时拒绝执行插件安装。
 - **编译态零回退包解析**：二进制制品下缺少已物化 DSH 闭包时严格报错并指引初始化，严禁尝试按模块名解析包路径。
 - **单端口与进程异常收口**：Web 容器启动前子进程异常退出有界收集 stderr 并标记降级；`VirtualWebServer` 在销毁时强制关闭所有挂起 WebSocket，防止监听器残留。
-- **单实例并发边界（已知限制）**：`$WOPAL_HOME/dsh/state/home.lock` 仅提供同代共享/升代排他租约，刻意不做多实例 Home owner 选举或宿主级写锁；多进程同时操作同一 DSH Home 的一致性由上游约束与用户保持单 DSH 实例缓解。
+- **跨进程并发与迁移保护边界**：`$WOPAL_HOME/dsh/state/home.lock` + `locks/closure-<dshVersion>.lock` + `state/active-installation.json` 允许同代同版本多进程共享并发，拒绝同代不同 DSH 版本并发启动与写操作（含独立 `ellamaka dsh plugin` 及官方子进程），并在 `migrating` 期间持续阻断正常入口；已发布的不识别新协议的早期二进制须在切换或迁移期间离线退出。
 
 ### Tool Failure Boundaries
 

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { createRoot, createSignal } from "solid-js"
+import { createEffect, createRoot, createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
+import { makePersisted } from "@solid-primitives/storage"
+import { Persist, PersistTesting, removePersisted } from "@/utils/persist"
 import type { DshRuntimeStatus } from "@/utils/server-health"
 import { initWorkbenchState } from "../view-store"
-import { createDshToolsDiagnosticRetry } from "./status-bar"
+import { buildDshReleaseNoticeDiagnostic, createDshToolsDiagnosticRetry } from "./status-bar"
 import { executeDiagnosticRetry } from "./status-bar-diagnostics"
 import { getStatusBarSegments } from "./status-bar-segments"
 
@@ -113,6 +116,106 @@ describe("dsh tools diagnostic retry", () => {
       expect(item()).toBeUndefined()
     } finally {
       dispose()
+    }
+  })
+
+  test("buildDshReleaseNoticeDiagnostic carries bundled guide viewer action, agent copy payload, on-demand prepare hook, and dismiss callback without orchestration buttons", async () => {
+    let dismissed = false
+    let openedGuide = false
+    let preparedGuideFile = false
+    const entry = buildDshReleaseNoticeDiagnostic(
+      {
+        id: "ellamaka-desktop::dsh@0.3.0-rc.1::gen@6",
+        product: "ellamaka-desktop",
+        releaseVersion: "2.0.9",
+        dshVersion: "0.3.0-rc.1",
+        homeGeneration: 6,
+        guideCommand: "ellamaka dsh migration guide",
+        guidePath: "/tmp/ellamaka/dsh-0.2.2-rc.3-to-0.3.0-rc.1.md",
+        guideMarkdown: "# Bundled DSH Guide",
+        summary: "summary",
+        agentPrompt: "migrate per bundled guide",
+      },
+      (key, params) => `${key}:${params?.releaseVersion ?? ""}:${params?.dshVersion ?? ""}:${params?.generation ?? ""}`,
+      () => {
+        dismissed = true
+      },
+      () => {
+        openedGuide = true
+      },
+      async () => {
+        preparedGuideFile = true
+      },
+    )
+    expect(entry.id).toBe("dsh-release-notice")
+    expect(entry.autoDismiss).toBe(false)
+    expect(entry.text).toBe("workbench.dsh.notice.text:2.0.9:0.3.0-rc.1:6")
+    expect(entry.link.url).toBeUndefined()
+    entry.link.onClick?.()
+    expect(openedGuide).toBe(true)
+    expect(entry.copyAction.text).toBe("migrate per bundled guide")
+    expect(preparedGuideFile).toBe(false)
+    await entry.copyAction.prepare?.()
+    expect(preparedGuideFile).toBe(true)
+    entry.onDismiss()
+    expect(dismissed).toBe(true)
+  })
+
+  test("persists dismissed release notice across simulated reload even alongside StatusBar diagnostic cleanup effects", () => {
+    const noticeId = "ellamaka-cli::dsh@0.3.0-rc.1::gen@6"
+    const storageTarget = Persist.global("dsh-release-notice.v1")
+    const storageKey = `${storageTarget.storage}:${storageTarget.key}`
+    const previous = localStorage.getItem(storageKey)
+    removePersisted(storageTarget)
+
+    const mountCycle = (action: "remove" | "clearAll" | "none") => {
+      let wb!: ReturnType<typeof initWorkbenchState>
+      const dispose = createRoot((dis) => {
+        wb = initWorkbenchState()
+        const [noticeSeen, setNoticeSeen] = makePersisted(createStore<{ seen: Record<string, true> }>({ seen: {} }), {
+          name: storageTarget.key,
+          storage: PersistTesting.localStorageWithPrefix(storageTarget.storage!),
+        })
+        // Mirror StatusBar's healthy cleanup effects that previously triggered recursive updates.
+        createEffect(() => {
+          wb.removeDiagnostic("runtime-connection-status")
+          wb.removeDiagnostic("dsh-tools-status")
+        })
+        createEffect(() => {
+          if (noticeSeen.seen[noticeId]) return
+          wb.pushDiagnostic("info", "DSH upgraded", {
+            id: "dsh-release-notice",
+            autoDismiss: false,
+            onDismiss: () => setNoticeSeen("seen", noticeId, true),
+          })
+        })
+        return dis
+      })
+
+      try {
+        const shownBeforeDismiss = wb.diagnostics.some((item) => item.id === "dsh-release-notice")
+        if (action === "remove") wb.removeDiagnostic("dsh-release-notice")
+        if (action === "clearAll") wb.clearAllDiagnostics()
+        return { shownBeforeDismiss, remaining: wb.diagnostics.length }
+      } finally {
+        dispose()
+      }
+    }
+
+    try {
+      // Dismiss via clearAll -> must write localStorage and stay hidden after reload.
+      expect(mountCycle("clearAll")).toEqual({ shownBeforeDismiss: true, remaining: 0 })
+      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}")).toEqual({ seen: { [noticeId]: true } })
+      expect(mountCycle("none")).toEqual({ shownBeforeDismiss: false, remaining: 0 })
+
+      // Reset and dismiss via single-item close -> must also write localStorage and stay hidden after reload.
+      removePersisted(storageTarget)
+      expect(mountCycle("remove")).toEqual({ shownBeforeDismiss: true, remaining: 0 })
+      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}")).toEqual({ seen: { [noticeId]: true } })
+      expect(mountCycle("none")).toEqual({ shownBeforeDismiss: false, remaining: 0 })
+    } finally {
+      removePersisted(storageTarget)
+      if (previous !== null) localStorage.setItem(storageKey, previous)
     }
   })
 })

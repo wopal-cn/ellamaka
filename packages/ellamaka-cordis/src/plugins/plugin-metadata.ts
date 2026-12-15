@@ -126,8 +126,8 @@ export function createProfilePluginManager(
   context: ProfileModuleContext,
 ): typeof Base {
   return class ProfilePluginManager extends Base {
-    override async listBundles() {
-      const rows = await super.listBundles()
+    override async listBundles(options?: Parameters<InstanceType<typeof Base>["listBundles"]>[0]) {
+      const rows = await super.listBundles(options)
       return rows.map((row) => {
         const { meta: _native, ...facts } = row
         const meta = readProfilePluginMeta(row.name, context)

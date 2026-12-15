@@ -358,18 +358,6 @@
     },
     {
       "rule": "TISO002",
-      "file": "packages/ellamaka-cordis/test/desktop-worker.test.ts",
-      "detail": "process.env.FAKE_EXIT",
-      "count": 4
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/ellamaka-cordis/test/desktop-worker.test.ts",
-      "detail": "process.env.FAKE_OUTPUT",
-      "count": 1
-    },
-    {
-      "rule": "TISO002",
       "file": "packages/ellamaka-cordis/test/dsh-isolation.test.ts",
       "detail": "process.env.DSH_HOME",
       "count": 2
@@ -900,12 +888,6 @@
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/src/runtime/lock.test.ts",
       "detail": "setTimeout(r, 80)",
-      "count": 2
-    },
-    {
-      "rule": "TISO003",
-      "file": "packages/ellamaka-cordis/src/runtime/manager.test.ts",
-      "detail": "setTimeout(r, 30)",
       "count": 2
     },
     {
@@ -1672,12 +1654,6 @@
     },
     {
       "rule": "TISO004",
-      "file": "packages/ellamaka-cordis/script/check-dsh-home-generation.test.ts",
-      "detail": "spawnSync(process.execPath, [\"--preload\", preload, join(scriptDir, script), engi",
-      "count": 2
-    },
-    {
-      "rule": "TISO004",
       "file": "packages/ellamaka-cordis/src/runtime/home-guard.test.ts",
       "detail": "Bun.spawn([process.execPath, path.join(import.meta.dir, \"../../test/fixture/home",
       "count": 1
@@ -1686,12 +1662,6 @@
       "rule": "TISO004",
       "file": "packages/ellamaka-cordis/src/runtime/lock.test.ts",
       "detail": "Bun.spawn([\"bun\", \"run\", helper, lockPath, ...args], {stdout:\"pipe\", stderr:\"pip",
-      "count": 1
-    },
-    {
-      "rule": "TISO004",
-      "file": "packages/ellamaka-cordis/src/runtime/reify-offline.test.ts",
-      "detail": "execFileSync(\"npm\", [\"pack\", \"--json\", \"--pack-destination\", outDir], {cwd:pkgDi",
       "count": 1
     },
     {

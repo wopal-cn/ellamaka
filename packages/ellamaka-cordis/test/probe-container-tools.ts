@@ -26,7 +26,7 @@ const tools = context.get("tools")
 if (!tools) {
   console.log("NO tools service in container")
 } else {
-  const schemas = tools.schemas()
+  const schemas = tools.getAll()
   console.log(`tools in global layer: ${schemas.length}`)
   for (const s of schemas.map((x: { name: string }) => x.name).sort()) console.log(" -", s)
 }

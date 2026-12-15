@@ -4,17 +4,19 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 import {
-  ABSENT_INPUT,
   DSH_FS_MUTATION_EXEMPTIONS,
   DSH_HOME_GENERATION_INPUTS,
+  DSH_HOME_GENERATIONS_SCHEMA,
   FS_MUTATION_APIS,
   FS_READ_ONLY_APIS,
   HomeGenerationError,
-  computeGuardedFingerprint,
   computePublishedFrontier,
-  evaluateCurrentGeneration,
+  evaluateHomeGenerationDecision,
   parseClosureGeneration,
+  parseDshHomeGenerations,
+  parseProposalStatus,
   type CommittedRelease,
+  type DshHomeGenerationsFile,
 } from "./home-generation.js"
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -25,44 +27,93 @@ function release(overrides: Partial<CommittedRelease>): CommittedRelease {
     product: "ellamaka-cli",
     tag: "ellamaka-cli-v2.0.9-rc.1",
     commit: "0".repeat(40),
-    generation: 3,
-    fingerprint: "sha256:" + "a".repeat(64),
-    engineVersion: "0.2.0-rc.2",
+    generation: 5,
+    engineVersion: "0.2.2-rc.3",
     ...overrides,
   }
 }
 
-describe("computeGuardedFingerprint", () => {
-  it("is stable regardless of input key order", () => {
-    const left = computeGuardedFingerprint({
-      dshVersion: "0.2.0-rc.2",
-      inputs: { "b.ts": "two", "a.ts": "one" },
-    })
-    const right = computeGuardedFingerprint({
-      dshVersion: "0.2.0-rc.2",
-      inputs: { "a.ts": "one", "b.ts": "two" },
-    })
-    expect(left).toBe(right)
-    expect(left).toMatch(/^sha256:[0-9a-f]{64}$/)
-  })
+function registryFile(entries: DshHomeGenerationsFile["generations"]): DshHomeGenerationsFile {
+  return {
+    schema: DSH_HOME_GENERATIONS_SCHEMA,
+    generations: entries,
+  }
+}
 
-  it("changes when the pinned engine version changes", () => {
-    const inputs = { "a.ts": "one" }
-    expect(computeGuardedFingerprint({ dshVersion: "0.2.0-rc.2", inputs })).not.toBe(
-      computeGuardedFingerprint({ dshVersion: "0.2.0-rc.3", inputs }),
+describe("parseDshHomeGenerations", () => {
+  it("accepts the baseline entry without a proposal and upgrade entries with a basename proposal", () => {
+    const parsed = parseDshHomeGenerations(
+      JSON.stringify({
+        schema: DSH_HOME_GENERATIONS_SCHEMA,
+        generations: [
+          { dshVersion: "0.2.2-rc.3", closureVersion: 5, proposal: null },
+          { dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "2026-12-01-dsh-upgrade-migration.md" },
+        ],
+      }),
     )
+    expect(parsed.generations).toHaveLength(2)
   })
 
-  it("changes when a Home generation input changes", () => {
-    expect(computeGuardedFingerprint({ dshVersion: "0.2.0-rc.2", inputs: { "a.ts": "one" } })).not.toBe(
-      computeGuardedFingerprint({ dshVersion: "0.2.0-rc.2", inputs: { "a.ts": "two" } }),
+  it("allows different DSH versions to share the same Home generation", () => {
+    const parsed = parseDshHomeGenerations(
+      JSON.stringify({
+        schema: DSH_HOME_GENERATIONS_SCHEMA,
+        generations: [
+          { dshVersion: "0.2.2-rc.3", closureVersion: 5, proposal: null },
+          { dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "2026-12-01-dsh-upgrade-migration.md" },
+          { dshVersion: "0.3.0-rc.2", closureVersion: 6, proposal: "2026-12-20-dsh-patch.md" },
+        ],
+      }),
     )
+    expect(parsed.generations[2]?.closureVersion).toBe(6)
   })
 
-  it("distinguishes an absent historical input from any present content", () => {
-    const absent = computeGuardedFingerprint({ dshVersion: "0.2.0-rc.2", inputs: { "a.ts": ABSENT_INPUT } })
-    const empty = computeGuardedFingerprint({ dshVersion: "0.2.0-rc.2", inputs: { "a.ts": "" } })
-    expect(absent).not.toBe(empty)
+  it("rejects duplicate DSH versions", () => {
+    expect(() =>
+      parseDshHomeGenerations(
+        JSON.stringify({
+          schema: DSH_HOME_GENERATIONS_SCHEMA,
+          generations: [
+            { dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "a.md" },
+            { dshVersion: "0.3.0-rc.1", closureVersion: 7, proposal: "b.md" },
+          ],
+        }),
+      ),
+    ).toThrow(/DSH_HOME_GENERATION_DUPLICATE/)
+  })
+
+  it("rejects decreasing generations", () => {
+    expect(() =>
+      parseDshHomeGenerations(
+        JSON.stringify({
+          schema: DSH_HOME_GENERATIONS_SCHEMA,
+          generations: [
+            { dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "a.md" },
+            { dshVersion: "0.3.1", closureVersion: 5, proposal: "b.md" },
+          ],
+        }),
+      ),
+    ).toThrow(/DSH_HOME_GENERATION_STALE/)
+  })
+
+  it("rejects missing proposal filename on non-baseline entries and path traversal names", () => {
+    expect(() =>
+      parseDshHomeGenerations(
+        JSON.stringify({
+          schema: DSH_HOME_GENERATIONS_SCHEMA,
+          generations: [{ dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: null }],
+        }),
+      ),
+    ).toThrow(/DSH_HOME_GENERATION_PROPOSAL_MISSING/)
+
+    expect(() =>
+      parseDshHomeGenerations(
+        JSON.stringify({
+          schema: DSH_HOME_GENERATIONS_SCHEMA,
+          generations: [{ dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "nested/a.md" }],
+        }),
+      ),
+    ).toThrow(/DSH_HOME_GENERATION_INVALID/)
   })
 })
 
@@ -86,82 +137,141 @@ describe("computePublishedFrontier", () => {
   })
 
   it("treats a release without the constant as generation 0 (bootstrap)", () => {
-    const frontier = computePublishedFrontier([release({ generation: 0, fingerprint: "sha256:" + "b".repeat(64) })])
+    const frontier = computePublishedFrontier([release({ generation: 0, engineVersion: "" })])
     expect(frontier.generation).toBe(0)
   })
 
-  it("takes the maximum generation across both products", () => {
+  it("takes the maximum generation across both products regardless of source changes", () => {
     const frontier = computePublishedFrontier([
-      release({ product: "ellamaka-cli", generation: 2, fingerprint: "sha256:" + "c".repeat(64) }),
-      release({ product: "ellamaka-desktop", generation: 3, fingerprint: "sha256:" + "a".repeat(64) }),
+      release({ product: "ellamaka-cli", generation: 4, engineVersion: "0.2.2-rc.3" }),
+      release({ product: "ellamaka-desktop", generation: 5, engineVersion: "0.2.2-rc.3" }),
     ])
-    expect(frontier.generation).toBe(3)
-    expect(frontier.fingerprints).toEqual(["sha256:" + "a".repeat(64)])
+    expect(frontier.generation).toBe(5)
   })
 
-  it("rejects one positive generation published with two different fingerprints", () => {
+  it("rejects published registry history that assigns two generations to the same DSH version", () => {
     expect(() =>
       computePublishedFrontier([
-        release({ product: "ellamaka-cli" }),
+        release({
+          product: "ellamaka-cli",
+          generation: 6,
+          engineVersion: "0.3.0-rc.1",
+          registryGenerations: [{ dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "a.md" }],
+        }),
         release({
           product: "ellamaka-desktop",
-          tag: "ellamaka-desktop-v2.0.9-beta.1",
-          fingerprint: "sha256:" + "b".repeat(64),
+          tag: "ellamaka-desktop-v2.0.12",
+          generation: 7,
+          engineVersion: "0.3.0-rc.1",
+          registryGenerations: [{ dshVersion: "0.3.0-rc.1", closureVersion: 7, proposal: "a.md" }],
         }),
       ]),
     ).toThrow(/DSH_HOME_GENERATION_CONFLICT/)
   })
-
-  it("does not compare fingerprints at generation 0", () => {
-    const frontier = computePublishedFrontier([
-      release({ generation: 0, fingerprint: "sha256:" + "b".repeat(64) }),
-      release({ generation: 0, fingerprint: "sha256:" + "c".repeat(64) }),
-    ])
-    expect(frontier.generation).toBe(0)
-  })
 })
 
-describe("evaluateCurrentGeneration", () => {
-  const frontier3 = computePublishedFrontier([release({})])
+describe("evaluateHomeGenerationDecision", () => {
+  const frontier5 = computePublishedFrontier([release({ generation: 5, engineVersion: "0.2.2-rc.3" })])
+  const validRegistry = registryFile([
+    { dshVersion: "0.2.2-rc.3", closureVersion: 5, proposal: null },
+    { dshVersion: "0.3.0-rc.1", closureVersion: 6, proposal: "2026-12-01-dsh-upgrade-migration.md" },
+  ])
 
-  it("accepts a matching fingerprint at the same generation", () => {
-    const verdict = evaluateCurrentGeneration({
-      frontier: frontier3,
-      generation: 3,
-      fingerprint: "sha256:" + "a".repeat(64),
-    })
-    expect(verdict.status).toBe("aligned")
+  const foundApproved = (proposal: string) => ({
+    kind: "found" as const,
+    proposal,
+    path: `docs/proposals/proposed/architecture/${proposal}`,
+    status: "approved",
   })
 
-  it("rejects a pushed engine version with an unchanged generation", () => {
+  it("accepts an aligned generation decision even when ordinary code/dependencies change within the same generation", () => {
+    const verdict = evaluateHomeGenerationDecision({
+      frontier: frontier5,
+      codeGeneration: 5,
+      currentDshVersion: "0.2.2-rc.3",
+      gatewayDshVersion: "0.2.2-rc.3",
+      manifestDshVersion: "0.2.2-rc.3",
+      manifestClosureVersion: 5,
+      registry: validRegistry,
+      resolveProposal: foundApproved,
+    })
+    expect(verdict).toEqual({ status: "aligned", generation: 5, frontier: 5, dshVersion: "0.2.2-rc.3" })
+  })
+
+  it("accepts a bumped generation with an approved proposal", () => {
+    const verdict = evaluateHomeGenerationDecision({
+      frontier: frontier5,
+      codeGeneration: 6,
+      currentDshVersion: "0.3.0-rc.1",
+      gatewayDshVersion: "0.3.0-rc.1",
+      manifestDshVersion: "0.3.0-rc.1",
+      manifestClosureVersion: 6,
+      registry: validRegistry,
+      resolveProposal: foundApproved,
+    })
+    expect(verdict).toEqual({ status: "bumped", generation: 6, frontier: 5, dshVersion: "0.3.0-rc.1" })
+  })
+
+  it("rejects missing registry decision, unapproved/missing proposal, mismatches, and downgrades", () => {
     expect(() =>
-      evaluateCurrentGeneration({ frontier: frontier3, generation: 3, fingerprint: "sha256:" + "d".repeat(64) }),
+      evaluateHomeGenerationDecision({
+        frontier: frontier5,
+        codeGeneration: 6,
+        currentDshVersion: "0.3.0-rc.2",
+        manifestDshVersion: "0.3.0-rc.2",
+        manifestClosureVersion: 6,
+        registry: validRegistry,
+        resolveProposal: foundApproved,
+      }),
+    ).toThrow(/DSH_HOME_GENERATION_MISSING_DECISION/)
+
+    expect(() =>
+      evaluateHomeGenerationDecision({
+        frontier: frontier5,
+        codeGeneration: 5,
+        currentDshVersion: "0.3.0-rc.1",
+        manifestDshVersion: "0.3.0-rc.1",
+        manifestClosureVersion: 5,
+        registry: validRegistry,
+        resolveProposal: foundApproved,
+      }),
+    ).toThrow(/DSH_HOME_GENERATION_MISMATCH/)
+
+    expect(() =>
+      evaluateHomeGenerationDecision({
+        frontier: frontier5,
+        codeGeneration: 6,
+        currentDshVersion: "0.3.0-rc.1",
+        manifestDshVersion: "0.3.0-rc.1",
+        manifestClosureVersion: 6,
+        registry: validRegistry,
+        resolveProposal: (proposal) => ({
+          kind: "found",
+          proposal,
+          path: `docs/proposals/proposed/${proposal}`,
+          status: "review",
+        }),
+      }),
+    ).toThrow(/DSH_HOME_GENERATION_PROPOSAL_NOT_APPROVED/)
+
+    const frontier6 = computePublishedFrontier([release({ generation: 6, engineVersion: "0.3.0-rc.1" })])
+    expect(() =>
+      evaluateHomeGenerationDecision({
+        frontier: frontier6,
+        codeGeneration: 5,
+        currentDshVersion: "0.2.2-rc.3",
+        manifestDshVersion: "0.2.2-rc.3",
+        manifestClosureVersion: 5,
+        registry: validRegistry,
+        resolveProposal: foundApproved,
+      }),
     ).toThrow(/DSH_HOME_GENERATION_STALE/)
   })
 
-  it("accepts a pushed engine version once the generation is bumped", () => {
-    const verdict = evaluateCurrentGeneration({
-      frontier: frontier3,
-      generation: 4,
-      fingerprint: "sha256:" + "d".repeat(64),
-    })
-    expect(verdict.status).toBe("bumped")
-  })
-
-  it("rejects a generation that went backwards", () => {
-    expect(() =>
-      evaluateCurrentGeneration({ frontier: frontier3, generation: 2, fingerprint: "sha256:" + "a".repeat(64) }),
-    ).toThrow(/DSH_HOME_GENERATION_STALE/)
-  })
-
-  it("bootstraps from a generation-0 frontier", () => {
-    const frontier0 = computePublishedFrontier([release({ generation: 0 })])
-    const verdict = evaluateCurrentGeneration({
-      frontier: frontier0,
-      generation: 3,
-      fingerprint: "sha256:" + "e".repeat(64),
-    })
-    expect(verdict.status).toBe("bootstrap")
+  it("parses Proposal Status headers accurately", () => {
+    expect(parseProposalStatus("# Title\n\nStatus: approved\n")).toBe("approved")
+    expect(parseProposalStatus("# Title\n\nStatus: implemented\n")).toBe("implemented")
+    expect(parseProposalStatus("# Title\n")).toBeNull()
   })
 })
 

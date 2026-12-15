@@ -188,6 +188,11 @@ export function webExtraPatches(opts: WebExtraPatchesOptions): Record<string, un
         openBrowser: false,
         printUrl: false,
         surfaceContext: false,
+      },
+    },
+    {
+      id: "connection",
+      config: {
         trustedHosts: [...(opts.trustedHosts ?? [])],
       },
     },

@@ -13,6 +13,10 @@ import type {
   GatewayTestResponses,
   WorkbenchCreateSessionErrors,
   WorkbenchCreateSessionResponses,
+  WorkbenchDshNoticeErrors,
+  WorkbenchDshNoticeGuideFileErrors,
+  WorkbenchDshNoticeGuideFileResponses,
+  WorkbenchDshNoticeResponses,
   WorkbenchDshUrlErrors,
   WorkbenchDshUrlResponses,
   WorkbenchLocationsErrors,
@@ -75,6 +79,31 @@ export class Workbench extends HeyApiClient {
       url: "/workbench/dsh-url",
       ...options,
     })
+  }
+
+  /**
+   * Read the DSH upgrade and migration notice for this release
+   *
+   * Returns DSH upgrade notice metadata and the bundled Agent migration guide without writing files, relying on external repository URLs, or guessing prior Home versions.
+   */
+  public dshNotice<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<WorkbenchDshNoticeResponses, WorkbenchDshNoticeErrors, ThrowOnError>({
+      url: "/workbench/dsh-notice",
+      ...options,
+    })
+  }
+
+  /**
+   * Materialize the bundled DSH migration guide into the temp directory on demand
+   *
+   * Called only when the user copies the migration prompt for an Agent so the Agent can read the bundled Markdown from the Ellamaka temp directory without touching DSH Home.
+   */
+  public dshNoticeGuideFile<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).post<
+      WorkbenchDshNoticeGuideFileResponses,
+      WorkbenchDshNoticeGuideFileErrors,
+      ThrowOnError
+    >({ url: "/workbench/dsh-notice/guide-file", ...options })
   }
 
   /**

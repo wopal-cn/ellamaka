@@ -11,7 +11,7 @@
     "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 --path-ignore-patterns '**/{preparation,tools-activation-gate,dsh-web,dsh-adapter-runtime,upgrade-profiles}.test.ts' --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
     "test:tools": "bun test src/runtime/preparation.test.ts test/tools-activation-gate.test.ts test/dsh-web.test.ts test/dsh-adapter-runtime.test.ts test/upgrade-profiles.test.ts",
     "test:unit": "bun test --path-ignore-patterns '**/{plugins-runtime,dsh-web,dsh-adapter-runtime,*-integration}.test.ts'",
-    "test:integration": "bun test test/plugins-runtime.test.ts test/dsh-web.test.ts test/dsh-virtual-webserver-integration.test.ts test/web-child-failure-integration.test.ts test/dsh-adapter-runtime.test.ts test/bun-subprocess-stdio-integration.test.ts"
+    "test:integration": "bun test test/plugins-runtime.test.ts test/dsh-web.test.ts test/dsh-virtual-webserver-integration.test.ts test/web-child-failure-integration.test.ts test/dsh-adapter-runtime.test.ts test/bun-subprocess-stdio-integration.test.ts test/sqlite-migration-integration.test.ts"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -22,6 +22,7 @@
     "./dsh-adapter/host": "./src/dsh-adapter/host.ts",
     "./runtime": "./src/runtime/manager.ts",
     "./runtime/loader": "./src/runtime/loader.ts",
+    "./runtime/managed-pnpm": "./src/runtime/managed-pnpm.ts",
     "./plugins": "./src/plugins/profile-manifest.ts",
     "./plugins/compose": "./src/plugins/compose.ts",
     "./plugins/install-command": "./src/plugins/install-command.ts",
@@ -41,8 +42,7 @@
     "dist"
   ],
   "dependencies": {
-    "@deepseek-ai/dsh": "0.2.2-rc.3",
-    "@npmcli/arborist": "9.4.0",
+    "@deepseek-ai/dsh": "0.3.0-rc.1",
     "@wopal/dsh-llm-wopal-gateway": "workspace:*",
     "@wopal/ellamaka-core": "workspace:*",
     "@wopal/wopal-gateway-client": "workspace:*",
@@ -51,7 +51,6 @@
     "chokidar": "4.0.3",
     "diff": "catalog:",
     "node-addon-require-builtin": "0.1.10",
-    "pacote": "22.0.0",
     "resolve.exports": "2.0.3",
     "semver": "7.7.4",
     "yaml": "^2.9.0"
@@ -63,11 +62,10 @@
     "@tsconfig/node22": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@types/npmcli__arborist": "6.3.3",
-    "@types/pacote": "11.1.8",
     "@types/semver": "catalog:",
     "@typescript/native-preview": "catalog:",
     "@wopal/ellamaka-release": "workspace:*",
+    "pnpm": "catalog:",
     "typescript": "catalog:"
   }
 }

@@ -5,6 +5,8 @@ import { GlobalBus } from "@/bus/global"
 import {
   DEFAULT_DSH_RUNTIME_MANIFEST,
   acquireDshHomeRuntimeAccess,
+  dshVersionForManifest,
+  formatDshFailureMessage,
   resolveInstallAnchor,
   toDshLogLevel,
 } from "@wopal/ellamaka-cordis/runtime"
@@ -62,7 +64,7 @@ function reportDshPreparationFailure(preparation: Awaited<ReturnType<typeof prep
         message:
           reason === "DSH_HOME_LEGACY_ADOPTION_REQUIRED"
             ? "An existing DSH Home needs a one-time adoption. Restart the TUI and confirm the prompt to finish it. Until then tools run without the sandbox."
-            : `DSH is degraded, so tools run without the sandbox: ${reason}`,
+            : formatDshFailureMessage(reason),
         variant: "error",
         duration: 10000,
       },
@@ -106,6 +108,7 @@ async function mountDshIfEnabledImpl(opts: DshMountOptions): Promise<DshMountHan
   const homeAccess = await acquireDshHomeRuntimeAccess({
     wopalHome,
     closureVersion: manifest.closureVersion,
+    dshVersion: dshVersionForManifest(manifest),
   })
   if (!homeAccess.ok) {
     setDshStatus("tools", "degraded", homeAccess.reason)

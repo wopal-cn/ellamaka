@@ -2,8 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { acquireHomeLock, releaseHomeLock } from "./home-lock"
 import { acquireDshHomeRuntimeAccess, prepareDshHome } from "./home-guard"
-import { resolveDshLayout } from "./status"
+import { closureDirForVersion, closureUsageLockForVersion, resolveDshLayout } from "./status"
 import { createDshPreparationContributors } from "./preparation"
 import { inspectDshProfileResources } from "./profile-resources"
 import { TOOLS_PROFILE_BLOCK } from "./tools-profile"
@@ -480,6 +481,137 @@ describe("DSH CorePreparation contributors", () => {
       expect((await contributor.inspect({ kind: "host" })).state).toBe("READY")
       expect((await contributor.prepare({ kind: "host" }, context())).state).toBe("READY")
     }
-    expect(existsSync(layout.dshRoot)).toBe(false)
+    expect(existsSync(layout.dshHome)).toBe(false)
+  })
+
+  test("Tools-only CLI preparation requires Managed Node for bundled pnpm when not on Electron Node", async () => {
+    const home = tmpHome()
+    let probeCalls = 0
+    const steps = createDshPreparationContributors({
+      wopalHome: home,
+      logFile: join(home, "logs", "dsh.log"),
+      manifest: MANIFEST,
+      closureVersion: MANIFEST.closureVersion,
+      profiles: ["ellamaka-tools"],
+      managedNodeDeps: {
+        download: async () => {
+          probeCalls++
+          throw new Error("offline test")
+        },
+      },
+    })
+    const closure = steps.find((item) => item.step === "dsh.closure")!
+    expect((await closure.inspect({ kind: "host" })).state).toBe("NEEDS_PREPARATION")
+    const prepared = await closure.prepare({ kind: "host" }, context())
+    expect(prepared.state).toBe("DEGRADED")
+    expect(probeCalls).toBeGreaterThan(0)
+  })
+
+  test("incompatible Home or active different-version conflict short-circuits BEFORE Node/pnpm/closure preparation", async () => {
+    const home = tmpHome()
+    expect((await prepareDshHome({ wopalHome: home, closureVersion: 2 })).ok).toBe(true)
+
+    let fetchedNode = false
+    let ranPnpm = false
+    const newerHomeSteps = createDshPreparationContributors({
+      wopalHome: home,
+      logFile: join(home, "logs", "dsh.log"),
+      manifest: MANIFEST, // closureVersion 1 < Home 2
+      closureVersion: MANIFEST.closureVersion,
+      profiles: ["ellamaka-tools"],
+      managedNodeDeps: {
+        download: async () => {
+          fetchedNode = true
+          throw new Error("should not run")
+        },
+      },
+      deps: {
+        runPnpm: async () => {
+          ranPnpm = true
+        },
+      },
+    })
+    const newerClosure = newerHomeSteps.find((item) => item.step === "dsh.closure")!
+    expect(await newerClosure.inspect({ kind: "host" })).toEqual({
+      state: "DEGRADED",
+      code: "DSH_HOME_NEWER_THAN_RUNTIME",
+    })
+    expect(await newerClosure.prepare({ kind: "host" }, context())).toEqual({
+      state: "DEGRADED",
+      code: "DSH_HOME_NEWER_THAN_RUNTIME",
+    })
+    expect(fetchedNode).toBe(false)
+    expect(ranPnpm).toBe(false)
+
+    // Same generation, active live different DSH version conflict skips closure prep upfront.
+    const conflictHome = tmpHome()
+    expect((await prepareDshHome({ wopalHome: conflictHome, closureVersion: 1 })).ok).toBe(true)
+    const leaseResult = await acquireDshHomeRuntimeAccess({
+      wopalHome: conflictHome,
+      closureVersion: 1,
+      dshVersion: "0.0.9-active",
+    })
+    expect(leaseResult.ok).toBe(true)
+    try {
+      const conflictSteps = createDshPreparationContributors({
+        wopalHome: conflictHome,
+        logFile: join(conflictHome, "logs", "dsh.log"),
+        manifest: MANIFEST, // 0.1.1-rc.2 !== 0.0.9-active
+        closureVersion: MANIFEST.closureVersion,
+        profiles: ["ellamaka-tools"],
+        managedNodeDeps: {
+          fetch: async () => {
+            fetchedNode = true
+            throw new Error("should not run")
+          },
+        },
+        deps: {
+          runPnpm: async () => {
+            ranPnpm = true
+          },
+        },
+      })
+      const cStep = conflictSteps.find((item) => item.step === "dsh.closure")!
+      expect(await cStep.inspect({ kind: "host" })).toEqual({
+        state: "DEGRADED",
+        code: "DSH_HOME_ACTIVE_VERSION_CONFLICT",
+      })
+      expect(await cStep.prepare({ kind: "host" }, context())).toEqual({
+        state: "DEGRADED",
+        code: "DSH_HOME_ACTIVE_VERSION_CONFLICT",
+      })
+      expect(fetchedNode).toBe(false)
+      expect(ranPnpm).toBe(false)
+    } finally {
+      if (leaseResult.ok) await leaseResult.lease.release()
+    }
+  })
+
+  test("returns BUSY DSH_CLOSURE_IN_USE when another process holds the closure shared lock during needed repair", async () => {
+    const home = tmpHome()
+    expect((await prepareDshHome({ wopalHome: home, closureVersion: MANIFEST.closureVersion })).ok).toBe(true)
+    const lockPath = closureUsageLockForVersion(home, MANIFEST.dependencies["@deepseek-ai/dsh"])
+    const shared = await acquireHomeLock(lockPath, "shared", 200)
+    expect(shared).not.toBeNull()
+    try {
+      const steps = createDshPreparationContributors({
+        wopalHome: home,
+        logFile: join(home, "logs", "dsh.log"),
+        manifest: MANIFEST,
+        closureVersion: MANIFEST.closureVersion,
+        usesElectronNode: true,
+        deps: {
+          runPnpm: async () => {
+            throw new Error("should not run while closure in use")
+          },
+        },
+      })
+      const closure = steps.find((item) => item.step === "dsh.closure")!
+      const result = await closure.prepare({ kind: "host" }, context())
+      expect(result).toEqual({ state: "BUSY", code: "DSH_CLOSURE_IN_USE" })
+      expect(existsSync(closureDirForVersion(home, MANIFEST.dependencies["@deepseek-ai/dsh"]))).toBe(false)
+    } finally {
+      if (shared) await releaseHomeLock(lockPath, shared)
+    }
   })
 })

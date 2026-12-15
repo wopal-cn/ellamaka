@@ -1,39 +1,58 @@
 /**
- * DSH test fixture: seed a complete closure under a temp `$WOPAL_HOME` so the
- * unified Runtime Manager's fast path hits and `createDshRuntimeApi` resolves
- * the six official `@deepseek-ai/*` modules from it.
- *
- * The closure mirrors what the real materialiser produces (DESIGN-dsh.md
- * §3.4.5): `closures/<fingerprint>/` with `package.json`, `package-lock.json`,
- * `runtime-manifest.json` and a `node_modules/@deepseek-ai` tree. Instead of
- * running arborist against the network, the `@deepseek-ai` tree is a symlink to
- * the real installed packages under `@wopal/ellamaka-cordis`'s own
- * `node_modules` — the bridge's loader and profile resolution realpath the
- * anchor, so the full installed closure (including the store-hoisted plugin
- * tree the profile bundles need) stays reachable.
+ * DSH test fixture: seed a complete version-keyed pnpm closure under a temp
+ * `$WOPAL_HOME` so the unified Runtime Manager's fast path hits and
+ * `createDshRuntimeApi` resolves `@deepseek-ai/*` modules from it.
  */
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { DEFAULT_DSH_RUNTIME_MANIFEST, resolveInstallAnchor } from "@wopal/ellamaka-cordis/runtime"
+import { stringify as stringifyYaml } from "yaml"
+import { InstallationChannel, InstallationVersion } from "@wopal/ellamaka-core/installation/version"
+import {
+  CLOSURE_READY_FILE,
+  CLOSURE_READY_SCHEMA,
+  DEFAULT_DSH_RUNTIME_MANIFEST,
+  MANAGED_NODE_VERSION,
+  canonicalSerialize,
+  detectCurrentHostPlatform,
+  managedNodeAsset,
+  managedNodePaths,
+  resolveInstallAnchor,
+} from "@wopal/ellamaka-cordis/runtime"
 
 /** The real `@deepseek-ai/*` tree shipped with the cordis package. */
 const CORDIS_DEEPSEEK_AI_DIR = dirname(dirname(require.resolve("@deepseek-ai/dsh/package.json")))
 
-/**
- * A minimal valid npm lockfile v3 document — the runtime-lock shape the real
- * materialiser's Arborist produces. The runtime only checks presence + shape
- * (DESIGN-dsh.md#dependency-closure-and-runtime-ownership), so a v3 lockfile with a packages map suffices.
- */
-function runtimeLock(manifest: { dependencies: Record<string, string> }): string {
-  const packages: Record<string, { version: string }> = { "": { version: "0.0.0" } }
+function buildMinimalPnpmLock(manifest: { dependencies: Record<string, string> }): {
+  lockYaml: string
+  hoistedLocations: Record<string, string[]>
+} {
+  const importerDeps: Record<string, { specifier: string; version: string }> = {}
+  const packages: Record<string, Record<string, unknown>> = {}
+  const snapshots: Record<string, Record<string, unknown>> = {}
+  const hoistedLocations: Record<string, string[]> = {}
+
   for (const [name, version] of Object.entries(manifest.dependencies)) {
-    packages[`node_modules/${name}`] = { version }
+    importerDeps[name] = { specifier: version, version }
+    const key = `${name}@${version}`
+    packages[key] = { resolution: { integrity: "sha512-test-fixture" } }
+    snapshots[key] = {}
+    hoistedLocations[key] = [`node_modules/${name}`]
   }
-  return JSON.stringify({ name: "ellamaka-dsh-closure", lockfileVersion: 3, requires: true, packages }, null, 2)
+
+  return {
+    lockYaml: stringifyYaml({
+      lockfileVersion: "9.0",
+      importers: { ".": { dependencies: importerDeps } },
+      packages,
+      snapshots,
+    }),
+    hoistedLocations,
+  }
 }
 
 /**
- * Seed a complete real closure for the default manifest's fingerprint under a
+ * Seed a complete version-keyed pnpm closure for the default manifest under a
  * temp `wopalHome`. Returns the install anchor path.
  */
 export function seedDshClosure(wopalHome: string): string {
@@ -43,9 +62,6 @@ export function seedDshClosure(wopalHome: string): string {
   const nodeModules = join(closureDir, "node_modules")
   mkdirSync(nodeModules, { recursive: true })
   symlinkSync(CORDIS_DEEPSEEK_AI_DIR, join(nodeModules, "@deepseek-ai"), "dir")
-  // The manager checks every direct dependency before taking the no-install
-  // fast path. Preserve the official scope above, and link any other pinned
-  // dependency from the installed test workspace as well.
   for (const name of Object.keys(manifest.dependencies)) {
     if (name.startsWith("@deepseek-ai/")) continue
     const target = join(nodeModules, name)
@@ -54,11 +70,62 @@ export function seedDshClosure(wopalHome: string): string {
   }
   writeFileSync(
     join(closureDir, "package.json"),
-    JSON.stringify({ name: "ellamaka-dsh-closure", dependencies: manifest.dependencies }),
+    JSON.stringify({ name: "ellamaka-dsh-closure", private: true, type: "module", dependencies: manifest.dependencies }),
   )
-  // The stored lock is the runtime lock (valid npm v3 shape), so the fast path
-  // hits and no network reify is triggered.
-  writeFileSync(join(closureDir, "package-lock.json"), runtimeLock(manifest))
-  writeFileSync(join(closureDir, "runtime-manifest.json"), JSON.stringify(manifest))
+  writeFileSync(join(closureDir, "runtime-manifest.json"), canonicalSerialize(manifest))
+
+  const { lockYaml, hoistedLocations } = buildMinimalPnpmLock(manifest)
+  writeFileSync(join(closureDir, "pnpm-lock.yaml"), lockYaml)
+  writeFileSync(join(nodeModules, ".modules.yaml"), stringifyYaml({ hoistedLocations }))
+
+  const platform = detectCurrentHostPlatform()
+  const lockSha256 = createHash("sha256").update(lockYaml).digest("hex")
+  writeFileSync(
+    join(closureDir, CLOSURE_READY_FILE),
+    canonicalSerialize({
+      schema: CLOSURE_READY_SCHEMA,
+      dshVersion: anchor.genId,
+      dependencies: manifest.dependencies,
+      platform: platform.os,
+      arch: platform.arch,
+      ...(platform.libc ? { libc: platform.libc } : {}),
+      lockSha256,
+    }),
+  )
+  seedManagedNodeFixture(wopalHome)
   return anchor.path
+}
+
+/**
+ * Seed a verified managed Node 24.22.3 record + lightweight executable stub
+ * under a temp `wopalHome` so offline CLI tests that exercise preparation
+ * without `usesElectronNode: true` never hit the network.
+ */
+export function seedManagedNodeFixture(wopalHome: string): void {
+  const asset = managedNodeAsset()
+  if (!asset || process.platform === "win32") return
+  const paths = managedNodePaths({ wopalHome })
+  mkdirSync(dirname(paths.executable), { recursive: true })
+  const script = `#!/bin/sh\nif [ "$1" = "--version" ]; then\n  echo "v${MANAGED_NODE_VERSION}"\n  exit 0\nfi\nexec node "$@"\n`
+  writeFileSync(paths.executable, script, "utf8")
+  chmodSync(paths.executable, 0o755)
+  const executableSha256 = createHash("sha256").update(Buffer.from(script, "utf8")).digest("hex")
+  writeFileSync(
+    paths.record,
+    JSON.stringify(
+      {
+        schema: "ellamaka.dsh-managed-node/v1",
+        version: MANAGED_NODE_VERSION,
+        platform: process.platform,
+        arch: process.arch,
+        source: `https://nodejs.org/dist/v${MANAGED_NODE_VERSION}/${asset.path}`,
+        archiveSha256: asset.sha256,
+        executableSha256,
+        owners: [{ product: "ellamaka-cli", version: InstallationVersion, channel: InstallationChannel }],
+      },
+      null,
+      2,
+    ) + "\n",
+    "utf8",
+  )
 }

@@ -31,9 +31,9 @@ CLI 分发 Bun 编译的 ellamaka/ellamaka.exe；Desktop 分发 Electron 与内�
 
 ### DSH Runtime & Node Preparation
 
-CLI 压缩包不含 Node 资源；当 `profiles.includes("web") && !usesElectronNode` 时，CorePreparation 按需准备 Node 24.21.0，安装至 `$WOPAL_HOME/dsh/runtime/node/<version>/<platform>-<arch>/bin/node`，下载缓存位于 `$WOPAL_HOME/dsh/cache/node/`（`packages/ellamaka-cordis/src/runtime/preparation.ts`）。ellamaka run 不准备 DSH。Desktop 使用 Electron 内嵌 Node 24，不下载外部 Node 归档。
+CLI 二进制内嵌固定版本 `pnpm@11.28.5`（`{pnpm.mjs, worker.js}`），压缩包不含 Node 资源；当任意启用 DSH 的 CLI 入口（Web、仅 Tools 的 TUI 或独立 `ellamaka dsh plugin`）在 `!usesElectronNode` 下准备 DSH 时，CorePreparation 按需准备托管 Node `24.22.3`，安装至 `$WOPAL_HOME/dsh/runtime/node/<version>/<platform>-<arch>/bin/node`，下载缓存位于 `$WOPAL_HOME/dsh/cache/node/`（`packages/ellamaka-cordis/src/runtime/preparation.ts`）。`ellamaka run` 不准备 DSH。Desktop 随 `<resources>/pnpm/` 打包同版本 `pnpm@11.28.5`，并直接复用 Electron 内嵌 Node `24.22.3`（`ELECTRON_RUN_AS_NODE=1`），不下载外部 Node 归档，也不依赖系统 `node` / `npm` / `pnpm`。
 
-`ellamaka uninstall` 清理 Global.Path.{data,cache,config,state}、二进制与 PATH 条目，但保留 `$WOPAL_HOME/dsh`；未使用的 dsh/runtime/node 与 dsh/closures 不自动清理。
+`ellamaka uninstall` 清理 Global.Path.{data,cache,config,state}、二进制与 PATH 条目，但保留 `$WOPAL_HOME/dsh`；未使用的 `dsh/runtime/node` 与 `dsh/closures` 目录由用户按迁移指南经授权自行清理。
 
 ### SemVer Subset, OpenCode Policy, & Release Context
 
@@ -112,7 +112,7 @@ Schema v2（`packages/ellamaka-release/src/manifest.ts`、identity.ts）为 CLI/
 - Desktop 由 electron-builder.config.ts 打包 macOS dmg+zip、Windows exe、Linux AppImage+deb 及渠道 feed（latest-mac.yml、latest.yml、latest-linux.yml）。当前采用 ad-hoc 签名基线。
 - CLI 安装到 `$WOPAL_HOME/bin/ellamaka`（Windows .exe）。Desktop stable（`ai.ellamaka.desktop`、`ellamaka://`）与 beta（`ai.ellamaka.desktop.beta`）独立安装，共享 WOPAL_HOME；macOS 为 `/Applications/<AppName>.app`，安装器清理同名 `~/Applications` 中的副本；Windows 为 `%LOCALAPPDATA%\Programs\ellamaka[-beta]`；Linux 为 `${XDG_DATA_HOME:-~/.local/share}/ellamaka[-beta]/<AppName>.AppImage`。安装路径归 Wopal CLI 的 desktop-platform.ts。
 - CLI upgrade、Desktop updater 和 Wopal CLI 多组件安装器独立验证各产品自身 manifest、checksum、渠道及 ReleaseIdentity，不将另一产品的版本或存在性作为授权条件。
-- 正式 CLI/Desktop 共享 ellamaka-cordis 的单向 closureVersion。工作流在发布前拒绝缺少历史/tag 或代际指纹冲突（DSH_HOME_GENERATION_CONFLICT）。实际启动更高代际产品时先备份 DSH Home，保留最近 3 份；Home 已记录更高代际时拒绝低版本访问，详见 [DSH Base](./DESIGN-dsh.md#dependency-closure-and-runtime-ownership)。
+- 正式 CLI/Desktop 共享 `ellamaka-cordis` 的单向 `closureVersion` 与仓库代际登记表 `packages/ellamaka-cordis/dsh-home-generations.json`。工作流在发布前执行 5 步门禁，拒绝缺少历史/tag、登记缺失/不一致、提案未获批或降代（`DSH_HOME_GENERATION_CONFLICT`）；每次内置 DSH 升级交付一份随制品静态内嵌的共享指南 `docs/dsh-migrations/dsh-<from>-to-<to>.md`（CLI 通过 `ellamaka dsh migration guide`、Workbench 通过应用内弹窗离线读取，不依赖外部 GitHub 仓库）。实际启动更高代际产品时先备份至 `$WOPAL_HOME/backups/dsh/` 并按状态机完成自动升级；Home 已记录更高代际或处于不匹配迁移状态时拒绝访问，详见 [DSH Base](./DESIGN-dsh.md#dependency-closure-and-runtime-ownership)。
 
 ## NPM Package Publication
 
@@ -141,7 +141,7 @@ Schema v2（`packages/ellamaka-release/src/manifest.ts`、identity.ts）为 CLI/
 | 撤回登记 | release/withdrawn-versions.json | Git 提交的版本禁用表，version-line.ts/cleanup.ts 防止复用 |
 | 内嵌产品身份 | 二进制 define / release-identity.json | 每次构建内嵌的只读 ReleaseIdentity |
 | 安装来源缓存 | `$WOPAL_HOME/ellamaka/state/ellamaka-install.json` | 非权威本地安装缓存 |
-| DSH 备份及闭包锁 | `$WOPAL_HOME/dsh/`（closures、home、backups） | CorePreparation/Cordis，按 closureVersion 保护 |
+| DSH 备份及闭包锁 | `$WOPAL_HOME/dsh/`（closures、home）与 `$WOPAL_HOME/backups/dsh/` | CorePreparation/Cordis，按 closureVersion 保护 |
 
 ## Business Rules and Failure Boundaries
 

@@ -56,6 +56,8 @@ export const TOOLS_PROFILE_ROWS = `# Ellamaka session-free tools composition. St
       disabled: true
     - id: tool-fs
       name: '@deepseek-ai/dsh-tool-fs'
+      config:
+        applyPatch: false
     - id: tool-fs-search
       name: '@deepseek-ai/dsh-tool-fs-search'
       config:
@@ -68,8 +70,8 @@ export const TOOLS_PROFILE_ROWS = `# Ellamaka session-free tools composition. St
       name: '@deepseek-ai/dsh-spill-policy'
     - id: tools
       name: '@deepseek-ai/dsh-tools'
-    - id: tool-executor-native
-      name: '@deepseek-ai/dsh-tool-executor-native'
+    - id: tool-registry-native
+      name: '@deepseek-ai/dsh-tool-registry-native'
     - id: system-prompt
       name: '@deepseek-ai/dsh-system-prompt'
       config:

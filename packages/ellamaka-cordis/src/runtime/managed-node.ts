@@ -9,7 +9,7 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile
 import { dirname, join } from "node:path"
 import { acquireMaterializeLock, releaseMaterializeLock } from "./lock.js"
 
-export const MANAGED_NODE_VERSION = "24.21.0"
+export const MANAGED_NODE_VERSION = "24.22.3"
 const NODE_DIST = `https://nodejs.org/dist/v${MANAGED_NODE_VERSION}`
 const NODE_RECORD_SCHEMA = "ellamaka.dsh-managed-node/v1"
 const LOCK_WAIT_MS = 10 * 60 * 1000
@@ -20,31 +20,31 @@ export interface ManagedNodeAsset {
   readonly format: "tar.gz" | "exe"
 }
 
-/** SHA-256s from the official v24.21.0 SHASUMS256.txt, pinned at build time. */
+/** SHA-256s from the official v24.22.3 SHASUMS256.txt, pinned at build time. */
 const ASSETS: Readonly<Record<string, ManagedNodeAsset>> = {
   "darwin-arm64": {
     path: `node-v${MANAGED_NODE_VERSION}-darwin-arm64.tar.gz`,
-    sha256: "bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057",
+    sha256: "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd",
     format: "tar.gz",
   },
   "darwin-x64": {
     path: `node-v${MANAGED_NODE_VERSION}-darwin-x64.tar.gz`,
-    sha256: "1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097",
+    sha256: "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7",
     format: "tar.gz",
   },
   "linux-arm64": {
     path: `node-v${MANAGED_NODE_VERSION}-linux-arm64.tar.gz`,
-    sha256: "724282c3b43aec998aa9527380465b45d229e021b58035f5f4f63095eabfe5d5",
+    sha256: "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8",
     format: "tar.gz",
   },
   "linux-x64": {
     path: `node-v${MANAGED_NODE_VERSION}-linux-x64.tar.gz`,
-    sha256: "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff",
+    sha256: "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2",
     format: "tar.gz",
   },
   "win32-x64": {
     path: "win-x64/node.exe",
-    sha256: "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32",
+    sha256: "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
     format: "exe",
   },
 }

@@ -60,7 +60,7 @@ function container() {
   const batches: any[] = []
   let run = async (_call: any): Promise<any> => ({ isError: false, content: [{ type: "text", text: "done" }] })
   const tools = {
-    schemas: () => schemas,
+    getAll: () => schemas,
     execute: async (call: any) => {
       batches.push(call)
       const item = call.calls?.[0]

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 import {
-  closureNameForFingerprint,
+  closureDirForVersion,
+  closureUsageLockForVersion,
   dshHomeDirOf,
+  dshVersionForManifest,
   expandCacheDir,
   homeProfilesDirOf,
   isDshToolsEnabled,
+  materializeLockForVersion,
   resolveDshLayout,
   resolveInstallAnchor,
 } from "./status"
@@ -33,14 +36,17 @@ describe("resolveDshLayout", () => {
     expect(layout.homeDir).toBe("/tmp/wh/dsh/home")
     expect(layout.profileDir).toBe("/tmp/wh/dsh/home/profiles")
     expect(layout.closuresDir).toBe("/tmp/wh/dsh/closures")
+    expect(layout.storeDir).toBe("/tmp/wh/dsh/store/pnpm-store")
+    expect(layout.pnpmMetaDir).toBe("/tmp/wh/dsh/store/pnpm-meta")
     expect(layout.stagingDir).toBe("/tmp/wh/dsh/staging")
     expect(layout.locksDir).toBe("/tmp/wh/dsh/locks")
     expect(layout.lockFile).toBe("/tmp/wh/dsh/locks/materialize.lock")
-    expect(layout.backupsDir).toBe("/tmp/wh/dsh/backups")
+    expect(layout.backupsDir).toBe("/tmp/wh/backups/dsh")
     expect(layout.stateDir).toBe("/tmp/wh/dsh/state")
     expect(layout.homeStateFile).toBe("/tmp/wh/dsh/state/current.json")
     expect(layout.managedMarkerFile).toBe("/tmp/wh/dsh/state/managed")
     expect(layout.homeLockPath).toBe("/tmp/wh/dsh/state/home.lock")
+    expect(layout.activeInstallationFile).toBe("/tmp/wh/dsh/state/active-installation.json")
   })
 })
 
@@ -51,11 +57,18 @@ describe("dshHomeDirOf / homeProfilesDirOf", () => {
   })
 })
 
-describe("closureNameForFingerprint", () => {
-  test("takes the first 12 hex chars of the sha256 digest", () => {
-    const fp = "sha256:9e1ee84dfdd992bf9ebb37c7506f13bc17b87158d02783c2b1b24fd25a32cda7"
-    expect(closureNameForFingerprint(fp)).toBe("9e1ee84dfdd9")
-    expect(closureNameForFingerprint(fp)).toMatch(/^[0-9a-f]{12}$/)
+describe("version-keyed closure helpers", () => {
+  test("extracts exact @deepseek-ai/dsh version including prerelease suffix", () => {
+    expect(dshVersionForManifest({ dependencies: { "@deepseek-ai/dsh": "0.3.0-rc.1" } })).toBe("0.3.0-rc.1")
+    expect(() => dshVersionForManifest({ dependencies: { "@deepseek-ai/dsh": "^0.3.0-rc.1" } })).toThrow()
+    expect(() => dshVersionForManifest({ dependencies: {} })).toThrow()
+  })
+
+  test("derives per-version closure and lock paths cleanly", () => {
+    expect(closureDirForVersion("/tmp/wh", "0.3.0-rc.1")).toBe("/tmp/wh/dsh/closures/0.3.0-rc.1")
+    expect(materializeLockForVersion("/tmp/wh", "0.3.0-rc.1")).toBe("/tmp/wh/dsh/locks/materialize-0.3.0-rc.1.lock")
+    expect(closureUsageLockForVersion("/tmp/wh", "0.3.0-rc.1")).toBe("/tmp/wh/dsh/locks/closure-0.3.0-rc.1.lock")
+    expect(() => closureDirForVersion("/tmp/wh", "../escape")).toThrow()
   })
 })
 
@@ -68,26 +81,35 @@ describe("expandCacheDir", () => {
 describe("resolveInstallAnchor", () => {
   const MANIFEST: DshRuntimeManifestV1 = {
     schema: "ellamaka.dsh-runtime/v1",
+    closureVersion: 6,
     bridgeAbi: 1,
-    dependencies: { "@deepseek-ai/dsh": "0.1.1-rc.2" },
+    dependencies: { "@deepseek-ai/dsh": "0.3.0-rc.1" },
     fingerprint: "sha256:9e1ee84dfdd992bf9ebb37c7506f13bc17b87158d02783c2b1b24fd25a32cda7",
   }
 
-  test("derives the closure anchor path and generation id from the layout and fingerprint", () => {
-    const anchor = resolveInstallAnchor("/tmp/wh", MANIFEST)
-    expect(anchor.genId).toBe("9e1ee84dfdd9")
-    expect(anchor.path).toBe("/tmp/wh/dsh/closures/9e1ee84dfdd9/node_modules/@deepseek-ai/dsh/package.json")
+  test("derives the closure anchor path and dshVersion genId without fingerprint coupling", () => {
+    const anchor = resolveInstallAnchor("/tmp/wh", { ...MANIFEST, fingerprint: undefined })
+    expect(anchor.genId).toBe("0.3.0-rc.1")
+    expect(anchor.path).toBe("/tmp/wh/dsh/closures/0.3.0-rc.1/node_modules/@deepseek-ai/dsh/package.json")
   })
 
   test("matches the exact anchor layout the runtime manager materialises", () => {
     const anchor = resolveInstallAnchor("/tmp/wh", MANIFEST)
-    const closureName = closureNameForFingerprint(MANIFEST.fingerprint!)
     expect(anchor.path).toBe(
-      join(resolveDshLayout("/tmp/wh").closuresDir, closureName, "node_modules", "@deepseek-ai", "dsh", "package.json"),
+      join(
+        resolveDshLayout("/tmp/wh").closuresDir,
+        "0.3.0-rc.1",
+        "node_modules",
+        "@deepseek-ai",
+        "dsh",
+        "package.json",
+      ),
     )
   })
 
-  test("throws when the manifest has no fingerprint", () => {
-    expect(() => resolveInstallAnchor("/tmp/wh", { ...MANIFEST, fingerprint: undefined })).toThrow()
+  test("throws when the manifest lacks an exact @deepseek-ai/dsh dependency", () => {
+    expect(() =>
+      resolveInstallAnchor("/tmp/wh", { ...MANIFEST, dependencies: { "@deepseek-ai/dsh": ">=0.3.0" } }),
+    ).toThrow()
   })
 })

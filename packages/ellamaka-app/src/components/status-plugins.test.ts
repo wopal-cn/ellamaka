@@ -120,6 +120,15 @@ describe("DSH status bar issue and message formatting", () => {
     expect(formatDshToolsDisabledMessage(t, "DSH_HOME_BUSY")).toBe(
       "workbench.dsh.toolsDisabled.withReason:workbench.dsh.reason.homeBusy",
     )
+    expect(formatDshToolsDisabledMessage(t, "DSH_HOME_ACTIVE_VERSION_CONFLICT")).toBe(
+      "workbench.dsh.toolsDisabled.withReason:workbench.dsh.reason.activeVersionConflict",
+    )
+    expect(formatDshToolsDisabledMessage(t, "DSH_HOME_MIGRATING_MANUAL_PENDING")).toBe(
+      "workbench.dsh.toolsDisabled.withReason:workbench.dsh.reason.migratingManualPending",
+    )
+    expect(formatDshToolsDisabledMessage(t, "DSH_HOME_MIGRATING_WITHDRAWING")).toBe(
+      "workbench.dsh.toolsDisabled.withReason:workbench.dsh.reason.migratingWithdrawing",
+    )
     expect(formatDshToolsDisabledMessage(t, "custom error")).toBe("workbench.dsh.toolsDisabled.withReason:custom error")
   })
 })

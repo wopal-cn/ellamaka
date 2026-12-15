@@ -277,25 +277,20 @@ describe("dsh single-port integration", () => {
     }
   }, 60_000)
 
-  test("EventSource /dsh/plugins/events is served by the DSH HMR downlink", async () => {
+  test("unauthenticated /dsh/ returns 401 and client-hmr mounts its Remote pluginEvents service", async () => {
     const listener = await startListener()
     const mount = await mountDsh(listener)
     const base = listener.url.toString().replace(/\/$/, "")
-    const cookie = await dshCookie(mount.dsh, base)
 
     try {
-      // The client-hmr plugin owns /plugins/events (an EventSource stream).
-      // Under the single-port scheme it is served at /dsh/plugins/events.
-      const res = await fetch(base + "/dsh/plugins/events", {
-        headers: { authorization: authorization(), cookie, accept: "text/event-stream" },
+      // Fail-closed 0.3.0-rc.1 auth fence: bare /dsh/ without the exchanged cookie 401s.
+      const unauth = await fetch(base + "/dsh/", {
+        headers: { authorization: authorization() },
       })
-      expect(res.status).toBe(200)
-      expect(res.headers.get("content-type") ?? "").toContain("text/event-stream")
-      // Read the first chunk to prove the stream is live, then abort.
-      const reader = res.body!.getReader()
-      const first = await reader.read()
-      expect(first.done).toBe(false)
-      await reader.cancel()
+      expect(unauth.status).toBe(401)
+      // 0.3.0-rc.1 client-hmr delivers graph/rebuild events via the `pluginEvents`
+      // Remote service over /dsh/api/remote.mux instead of an EventSource route.
+      expect(mount.dsh.ctx.get("pluginEvents")).toBeDefined()
     } finally {
       await mount.dispose()
       await listener.stop()

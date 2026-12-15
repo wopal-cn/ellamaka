@@ -335,6 +335,16 @@ export async function checkHealth(url: string, password?: string | null): Promis
  * process.env — so the sidecar child env carries exactly what the engine needs
  * and no other process (agent terminal, etc.) inherits server credentials.
  */
+function resolveBundledPnpmDir(): string | undefined {
+  if (app.isPackaged) {
+    return typeof process.resourcesPath === "string" && process.resourcesPath.length > 0
+      ? join(process.resourcesPath, "pnpm")
+      : undefined
+  }
+  const appPath = typeof app.getAppPath === "function" ? app.getAppPath() : undefined
+  return appPath ? join(appPath, "resources", "pnpm") : undefined
+}
+
 export function createSidecarEnv(password: string, host: DesktopHostEnvironment): Record<string, string> {
   const env = { ...host.env }
   delete env.DEBUG
@@ -346,12 +356,14 @@ export function createSidecarEnv(password: string, host: DesktopHostEnvironment)
   // of silently dropped, then strip them from the sidecar base env before the
   // Desktop-owned values are applied.
   captureSidecarExperimentalConfig(env)
+  const pnpmDir = resolveBundledPnpmDir()
   return Object.assign(
     stripSidecarOpencodeEnv(env),
     {
       ELLAMAKA_SERVER_USERNAME: "ellamaka",
       ELLAMAKA_SERVER_PASSWORD: password,
       OPENCODE_CLIENT: "ellamaka-desktop",
+      ELLAMAKA_DESKTOP_VERSION: app.getVersion(),
       OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true",
       OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true",
       OPENCODE_EXPERIMENTAL_FILEWATCHER: "true",
@@ -365,6 +377,7 @@ export function createSidecarEnv(password: string, host: DesktopHostEnvironment)
       // home so those resolutions land inside $WOPAL_HOME/dsh/home (A1 layout
       // alignment) and never touch ~/.dsh.
       DSH_HOME: join(host.home, "dsh", "home"),
+      ...(pnpmDir ? { ELLAMAKA_DSH_PNPM_DIR: pnpmDir } : {}),
     },
     // User-configured experimental switches win over the desktop defaults.
     getCapturedSidecarExperimentalConfig(),

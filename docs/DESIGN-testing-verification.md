@@ -23,7 +23,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | 测试、fixture、preload 或测试配置 | 先运行 `bun run check:test-isolation`，再运行包内和根入口适用测试，核对新增测试确实进入该层。 |
 | 官方 App 私有 BFF 或浏览器交互 | App 的 `check:bff`、`check:workbench-boundaries` 及包内测试；浏览器主链路运行 `bun run --cwd packages/ellamaka-app test:e2e`，仅在需要 UI 真实交互证据时扩大覆盖。 |
 | 共享验证基础、分层运行器、依赖或影响无法局限 | `bun run ci:local` 复刻夜间 CI；检查相关门禁自身的测试和实际用例覆盖。 |
-| DSH、Desktop 原生宿主或发布路径 | DSH 升级运行 Cordis 的 `test:contracts`、`test:tools`；Desktop 原生进程、打包、启动与退出行为在目标 OS 和隔离 Home 上验证，mock 或静态检查不能代替。 |
+| DSH、Desktop 原生宿主或发布路径 | DSH 升级运行 `generate-dsh-runtime-manifest.ts --check`、`check-dsh-home-generation.ts` 与 Cordis `test:contracts` / `test:tools` / `test:ci`；Desktop 与 CLI 打包、托管 Node / 内置 pnpm 闭包安装、跨进程冲突及迁移恢复在目标 OS 隔离 Home 上验证，mock 或静态检查不能代替。 |
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 

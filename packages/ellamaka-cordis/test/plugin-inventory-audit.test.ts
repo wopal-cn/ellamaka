@@ -11,9 +11,14 @@ test("actual Web inventory has metadata for every global and shipped preset row 
   prepareDshProfiles(home)
   const host = await bootDshWeb({ home, port: 0, disablePtcRuntime: true })
   try {
+    const pluginPackages = host.ctx.get("pluginPackages") as
+      | { metaOf(specifier: string, parentURL: string): unknown }
+      | undefined
     const inventory = await createRequire(import.meta.url)(
       "@deepseek-ai/dsh-host-plugin-inventory",
-    ).readPluginInventory(host.ctx)
+    ).readPluginInventory(host.ctx, (specifier: string, parentURL: string) =>
+      pluginPackages?.metaOf(specifier, parentURL),
+    )
     const errors: string[] = []
     let rows = 0
     let titles = 0

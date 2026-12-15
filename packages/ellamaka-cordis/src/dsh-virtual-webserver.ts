@@ -39,20 +39,52 @@ export const DSH_MOUNT_PREFIX = "/dsh"
 /** Route match kind: 'exact' matches the pathname verbatim; 'prefix' matches p and p/<anything>. */
 export type WebRouteKind = "exact" | "prefix"
 
+/** Route admission policy (mirrors `@deepseek-ai/dsh-host-webserver` 0.3.0-rc.1). */
+export type WebAuthPolicy = "anonymous" | "required" | "deny"
+
+export interface WebAuthRequest {
+  readonly headers: IncomingMessage["headers"]
+  readonly method: string | undefined
+  readonly url: URL
+  readonly transport: "http" | "upgrade"
+  readonly signal: AbortSignal
+  readonly socket: IncomingMessage["socket"] | Duplex | undefined
+}
+
+export type WebAuthenticationRule = WebAuthPolicy | ((request: WebAuthRequest) => WebAuthPolicy)
+
+export type WebAdmission =
+  | { readonly kind: "allow"; readonly peer?: PeerScope }
+  | { readonly kind: "deny"; readonly status: 401 | 403 | 503 }
+
+export interface WebEntryUrl {
+  readonly label: string
+  readonly url: string
+  readonly open: boolean
+}
+
 /** One named route registration. */
 export interface WebRoute {
   kind: WebRouteKind
   /** Absolute pathname, no trailing slash. */
   path: string
+  /** Route authentication policy; defaults to `"required"`. */
+  auth?: WebAuthenticationRule
   /** Owns the full response lifecycle. */
-  handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  handler: (req: IncomingMessage, res: ServerResponse, peer?: PeerScope) => void | Promise<void>
 }
 
 export interface WebResourceRoute {
   kind: WebRouteKind
   path: string
+  /** Route authentication policy; defaults to `"required"`. */
+  auth?: WebAuthenticationRule
   resource: (request: Request, peer?: PeerScope) => Promise<Response>
 }
+
+export type WebFallback =
+  | { handler: WebRoute["handler"]; auth?: WebAuthenticationRule }
+  | { resource: WebResourceRoute["resource"]; auth?: WebAuthenticationRule }
 
 type WebResponder = WebRoute | WebResourceRoute
 
@@ -60,8 +92,10 @@ type WebResponder = WebRoute | WebResourceRoute
 export interface WebUpgradeRoute {
   /** Absolute pathname, no trailing slash. */
   path: string
+  /** Route authentication policy; defaults to `"required"`. */
+  auth?: WebAuthenticationRule
   /** Owns protocol negotiation and the upgraded socket after dispatch. */
-  handler: (req: IncomingMessage, socket: Duplex, head: Buffer) => void | Promise<void>
+  handler: (req: IncomingMessage, socket: Duplex, head: Buffer, peer?: PeerScope) => void | Promise<void>
 }
 
 /** VirtualWebServer options (mirrors the official Config shape). */
@@ -79,13 +113,6 @@ export interface VirtualWebServerOptions {
   runtime?: DshRuntimeApi
 }
 
-/** Extract the pathname from a raw request target, defaulting to `/`. */
-function pathnameOf(url: string | undefined): string {
-  if (!url) return "/"
-  const qIndex = url.indexOf("?")
-  return qIndex === -1 ? url : url.slice(0, qIndex)
-}
-
 /**
  * VirtualWebServer — a Cordis `webServer` service that saves route tables and
  * upgrade sockets instead of binding a real socket.
@@ -96,7 +123,7 @@ export class VirtualWebServer {
   private readonly upgrades = new Map<string, WebUpgradeRoute>()
   private readonly upgradedSockets = new Set<Duplex>()
   private readonly indexTaps: ((html: string) => string)[] = []
-  private fallback: WebRoute["handler"] | Pick<WebResourceRoute, "resource"> | undefined
+  private fallback: WebFallback | undefined
   private server: Server | undefined
   private readonly config: VirtualWebServerOptions
   private boundPort: number | undefined
@@ -171,9 +198,9 @@ export class VirtualWebServer {
   /**
    * Claim the fallback seat. One owner only — a second registration throws.
    */
-  registerFallback(handler: WebRoute["handler"] | Pick<WebResourceRoute, "resource">): () => void {
+  registerFallback(handler: WebRoute["handler"] | WebFallback): () => void {
     if (this.fallback !== undefined) throw new Error("webserver: fallback already registered")
-    this.fallback = handler
+    this.fallback = typeof handler === "function" ? { handler } : handler
     return () => {
       this.fallback = undefined
     }
@@ -204,19 +231,54 @@ export class VirtualWebServer {
   }
 
   /** Exact → longest prefix → fallback, identical for socket and peer reads. */
-  private responderFor(
-    pathname: string,
-  ): WebResponder | WebRoute["handler"] | Pick<WebResourceRoute, "resource"> | undefined {
+  private responderFor(pathname: string): WebResponder | WebFallback | undefined {
     return this.match(pathname) ?? this.fallback
+  }
+
+  private authPolicy(auth: WebAuthenticationRule | undefined, request: WebAuthRequest): WebAuthPolicy {
+    return typeof auth === "function" ? auth(request) : (auth ?? "required")
+  }
+
+  private authorize(request: WebAuthRequest, auth: WebAuthenticationRule | undefined): WebAdmission {
+    const policy = this.authPolicy(auth, request)
+    if (policy === "deny") return { kind: "deny", status: 403 }
+    const bail = (this.ctx as unknown as { bail?: (...args: unknown[]) => unknown }).bail
+    const bailed =
+      typeof bail === "function"
+        ? (bail.call(this.ctx, this, "webserver/authorize", request, policy) as WebAdmission | undefined)
+        : undefined
+    const admission: WebAdmission =
+      bailed ?? (policy === "anonymous" ? { kind: "allow" } : { kind: "deny", status: 503 })
+    if (admission.kind === "allow") {
+      if (policy === "required" && admission.peer === undefined) return { kind: "deny", status: 503 }
+      if (admission.peer?.signal.aborted) return { kind: "deny", status: 401 }
+    }
+    return admission
+  }
+
+  /** Collect entry URLs contributed by auth providers via `webserver/entry-url`. */
+  collectEntryUrls(baseUrl: string): WebEntryUrl[] {
+    const entries: WebEntryUrl[] = []
+    ;(this.ctx.emit as unknown as (...args: unknown[]) => void)(this, "webserver/entry-url", baseUrl, entries)
+    return entries
   }
 
   /** Peer admission belongs to the caller; never manufacture an owner Peer. */
   async readResource(request: Request, peer: PeerScope): Promise<Response> {
     if (request.method !== "GET" && request.method !== "HEAD")
       return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } })
-    const responder = this.responderFor(new URL(request.url).pathname)
-    if (!responder || typeof responder === "function" || !("resource" in responder))
-      return new Response(null, { status: 404 })
+    const target = new URL(request.url)
+    const responder = this.responderFor(target.pathname)
+    if (!responder || !("resource" in responder)) return new Response(null, { status: 404 })
+    const policy = this.authPolicy(responder.auth, {
+      headers: Object.fromEntries(request.headers.entries()),
+      method: request.method,
+      url: target,
+      transport: "http",
+      signal: request.signal,
+      socket: undefined,
+    })
+    if (policy === "deny") return new Response(null, { status: 403 })
     const response = await responder.resource(request, peer)
     if (request.method === "GET") return response
     await response.body?.cancel()
@@ -233,12 +295,12 @@ export class VirtualWebServer {
   }
 
   /**
-   * Gather the structured injection table: one `webserver/index-inject` emit,
-   * every subscriber pushes its current rows.
+   * Gather the structured injection table: one subject-scoped `webserver/index-inject`
+   * emit, every subscriber pushes its current rows.
    */
   collectIndexInjections(peer: PeerScope): IndexInjection[] {
     const table: IndexInjection[] = []
-    this.ctx.emit("webserver/index-inject", table, peer)
+    ;(this.ctx.emit as unknown as (...args: unknown[]) => void)(this, "webserver/index-inject", table, peer)
     return table
   }
 
@@ -406,108 +468,186 @@ export class VirtualWebServer {
 
   /**
    * Dispatch a request through the virtual route tables. Matched paths go to
-   * the registered handler; everything else falls back or 404s. Usable as a
-   * `NodeRouteMount.request` so the Ellamaka listener can mount this server
-   * under `/dsh`.
+   * the registered handler after `webserver/request` waterfall & `webserver/authorize`;
+   * everything else falls back or 404s. Usable as a `NodeRouteMount.request` so
+   * the Ellamaka listener can mount this server under `/dsh`.
    */
   request(req: IncomingMessage, res: ServerResponse): void {
     this.adaptResponse(res)
-    const path = pathnameOf(req.url)
-    const responder = this.responderFor(path)
-    if (!responder) {
-      res.writeHead(404)
-      res.end()
-      return
+    const handle = async (): Promise<void> => {
+      const target = new URL(req.url ?? "/", "http://x")
+      const responder = this.responderFor(target.pathname)
+      if (!responder) {
+        res.writeHead(404)
+        res.end()
+        return
+      }
+      const abort = new AbortController()
+      let completed = false
+      const cleanup = () => {
+        res.off("close", onClose)
+        res.off("finish", cleanup)
+      }
+      const onClose = () => {
+        if (!completed) abort.abort()
+        cleanup()
+      }
+      res.once("close", onClose)
+      res.once("finish", cleanup)
+      try {
+        const authRequest: WebAuthRequest = {
+          headers: req.headers,
+          method: req.method,
+          url: target,
+          transport: "http",
+          signal: abort.signal,
+          socket: req.socket,
+        }
+        const admission = this.authorize(authRequest, responder.auth)
+        if (abort.signal.aborted || req.socket?.destroyed) return
+        if (admission.kind === "deny") {
+          res.writeHead(admission.status, { "Cache-Control": "no-store" })
+          res.end(
+            admission.status === 401
+              ? "unauthorized"
+              : admission.status === 503
+                ? "authentication unavailable"
+                : "forbidden",
+          )
+          completed = true
+          return
+        }
+        if ("handler" in responder) await responder.handler(req, res, admission.peer)
+        else await this.serveResource(req, res, target, responder.resource, abort.signal, admission.peer)
+        completed = true
+      } finally {
+        if (res.writableEnded || abort.signal.aborted) cleanup()
+      }
     }
-    if (typeof responder === "function") this.run(responder(req, res), req, res)
-    else if ("handler" in responder) this.run(responder.handler(req, res), req, res)
-    else this.run(this.serveResource(req, res, responder.resource), req, res)
+
+    const waterfall = (this.ctx as unknown as { waterfall?: (...args: unknown[]) => Promise<void> }).waterfall
+    const dispatched =
+      typeof waterfall === "function" ? waterfall.call(this.ctx, this, "webserver/request", req, res, handle) : handle()
+    this.run(dispatched, req, res)
   }
 
   private async serveResource(
     req: IncomingMessage,
     res: ServerResponse,
+    target: URL,
     resource: WebResourceRoute["resource"],
+    signal: AbortSignal,
+    peer?: PeerScope,
   ): Promise<void> {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { allow: "GET, HEAD" })
       res.end()
       return
     }
-    // A fixed placeholder authority prevents an untrusted Host header from
-    // becoming the origin of the in-process Fetch URL.
-    const target = new URL(req.url ?? "/", "http://x")
     const headers = new Headers()
     for (const [name, value] of Object.entries(req.headers)) {
       for (const part of typeof value === "string" ? [value] : (value ?? [])) headers.append(name, part)
     }
-    const abort = new AbortController()
-    let completed = false
-    const onClose = () => {
-      if (!completed) abort.abort()
+    const response = await resource(new Request(target, { method: req.method, headers, signal }), peer)
+    const outHeaders: Record<string, string | string[]> = {}
+    for (const [name, value] of response.headers) {
+      if (name.toLowerCase() === "set-cookie") continue
+      outHeaders[name] = value
     }
-    res.on("close", onClose)
-    try {
-      const response = await resource(new Request(target, { method: req.method, headers, signal: abort.signal }))
-      const outHeaders: Record<string, string | string[]> = {}
-      for (const [name, value] of response.headers) {
-        if (name.toLowerCase() === "set-cookie") continue
-        outHeaders[name] = value
-      }
-      const cookies = response.headers.getSetCookie()
-      if (cookies.length) outHeaders["set-cookie"] = cookies
-      res.writeHead(response.status, outHeaders)
-      if (req.method === "HEAD" || !response.body) {
-        await response.body?.cancel()
-      } else {
-        const reader = response.body.getReader()
-        try {
-          for (;;) {
-            const { done, value } = await reader.read()
-            if (done || abort.signal.aborted) break
-            if (!res.write(value)) {
-              await new Promise<void>((resolve) => {
-                const resume = () => {
-                  res.off("drain", resume)
-                  res.off("close", resume)
-                  resolve()
-                }
-                res.once("drain", resume)
-                res.once("close", resume)
-              })
-            }
+    const cookies = response.headers.getSetCookie()
+    if (cookies.length) outHeaders["set-cookie"] = cookies
+    res.writeHead(response.status, outHeaders)
+    if (req.method === "HEAD" || !response.body) {
+      await response.body?.cancel()
+    } else {
+      const reader = response.body.getReader()
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done || signal.aborted) break
+          if (!res.write(value)) {
+            await new Promise<void>((resolve) => {
+              const resume = () => {
+                res.off("drain", resume)
+                res.off("close", resume)
+                resolve()
+              }
+              res.once("drain", resume)
+              res.once("close", resume)
+            })
           }
-        } finally {
-          if (abort.signal.aborted) await reader.cancel().catch(() => undefined)
-          reader.releaseLock()
         }
+      } finally {
+        if (signal.aborted) await reader.cancel().catch(() => undefined)
+        reader.releaseLock()
       }
-      if (!abort.signal.aborted) {
-        completed = true
-        res.end()
-      }
-    } finally {
-      res.off("close", onClose)
+    }
+    if (!signal.aborted) {
+      res.end()
     }
   }
 
   /**
    * Dispatch an upgrade through the virtual upgrade table (exact-path only).
-   * Usable as a `NodeRouteMount.upgrade` so the Ellamaka listener can mount
-   * this server under `/dsh`.
+   * Runs `webserver/authorize` and `webserver/upgrade` waterfall before the route handler.
    */
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
-    const path = pathnameOf(req.url)
-    const route = this.upgrades.get(path)
+    let target: URL
+    let route: WebUpgradeRoute | undefined
+    try {
+      target = new URL(req.url ?? "/", "http://x")
+      route = this.upgrades.get(target.pathname)
+    } catch (error) {
+      this.ctx.logger.warn(error instanceof Error ? error : new Error(String(error)))
+      socket.destroy()
+      return
+    }
     if (route === undefined) {
       socket.destroy()
       return
     }
     this.upgradedSockets.add(socket)
+    const abort = new AbortController()
     socket.once("close", () => {
+      abort.abort()
       this.upgradedSockets.delete(socket)
     })
-    this.runUpgrade(route.handler(req, socket, head), socket)
+    let admission: WebAdmission
+    try {
+      admission = this.authorize(
+        {
+          headers: req.headers,
+          method: req.method,
+          url: target,
+          transport: "upgrade",
+          signal: abort.signal,
+          socket,
+        },
+        route.auth,
+      )
+    } catch (error) {
+      this.ctx.logger.warn(error instanceof Error ? error : new Error(String(error)))
+      socket.destroy()
+      return
+    }
+    if (abort.signal.aborted || socket.destroyed) return
+    if (admission.kind === "deny") {
+      const reason = { 401: "Unauthorized", 403: "Forbidden", 503: "Service Unavailable" }[admission.status]
+      const body = reason.toLowerCase()
+      socket.end(
+        `HTTP/1.1 ${String(admission.status)} ${reason}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\n\r\n${body}`,
+      )
+      return
+    }
+    const invoke = async () => {
+      if (!socket.destroyed) await route.handler(req, socket, head, admission.peer)
+    }
+    const waterfall = (this.ctx as unknown as { waterfall?: (...args: unknown[]) => Promise<void> }).waterfall
+    const dispatched =
+      typeof waterfall === "function"
+        ? waterfall.call(this.ctx, this, "webserver/upgrade", req, socket, head, admission.peer, invoke)
+        : invoke()
+    this.runUpgrade(dispatched, socket)
   }
 
   /**

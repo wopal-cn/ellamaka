@@ -1,4 +1,5 @@
 import "@wopal/ellamaka-cordis/runtime/preload"
+import "./core/embedded-pnpm"
 import yargs from "yargs"
 import { hideBin } from "yargs/helpers"
 import { RunCommand } from "./cli/cmd/run"
@@ -38,6 +39,7 @@ import { detectWopalSpace } from "@wopal/ellamaka-brand/detect"
 import { errorMessage } from "./util/error"
 import { PluginCommand } from "./cli/cmd/plug"
 import { DshPluginCommand } from "./cli/cmd/dsh-plugin"
+import { DshMigrationCommand } from "./cli/cmd/dsh-migration"
 import { runDshOfficialIfRequested } from "./cli/cmd/dsh-official"
 import { DshWebChildCommand } from "./cli/cmd/dsh-web-child-command"
 import { DshDumpConfigCommand, runDshDump } from "./cli/cmd/dsh-dump-config"
@@ -305,6 +307,7 @@ const cli = yargs(args)
           }
         })
         .command(DshPluginCommand)
+        .command(DshMigrationCommand)
         .command(DshDumpConfigCommand)
         .command(DshWebChildCommand)
         .epilogue(DSH_HELP_EXAMPLES),

@@ -8,6 +8,7 @@ import { resolveDevSidecarChannel } from "./dev-channel"
 const channel = resolveBuildChannel(process.env.ELLAMAKA_CHANNEL, "local")
 
 await $`bun ./scripts/copy-icons.ts ${channel}`
+await $`bun ./scripts/copy-pnpm.ts`
 
 process.env.ELLAMAKA_CHANNEL = resolveDevSidecarChannel()
 try {

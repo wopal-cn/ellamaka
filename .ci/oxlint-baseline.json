@@ -365,18 +365,6 @@
       "count": 1
     },
     {
-      "file": "packages/ellamaka-app/src/pages/workbench/parts/status-bar-diagnostics.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "message": "Identifier 'onCleanup' is imported but never used.",
-      "count": 1
-    },
-    {
-      "file": "packages/ellamaka-app/src/pages/workbench/parts/status-bar-diagnostics.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "message": "Identifier 'onMount' is imported but never used.",
-      "count": 1
-    },
-    {
       "file": "packages/ellamaka-app/src/theme-preload.test.ts",
       "rule": "typescript-eslint(no-implied-eval)",
       "message": "Implied eval. Do not use the Function constructor to create functions.",
@@ -461,12 +449,6 @@
       "count": 1
     },
     {
-      "file": "packages/ellamaka-cordis/src/plugins/desktop-worker.ts",
-      "rule": "eslint(no-unused-vars)",
-      "message": "Type 'ChildProcess' is imported but never used.",
-      "count": 1
-    },
-    {
       "file": "packages/ellamaka-cordis/src/plugins/plugin-metadata.ts",
       "rule": "typescript-eslint(no-unnecessary-type-assertion)",
       "message": "This assertion is unnecessary since it does not change the type of the expression.",
@@ -500,12 +482,6 @@
       "file": "packages/ellamaka-cordis/src/runtime/materializer.ts",
       "rule": "eslint(preserve-caught-error)",
       "message": "There is no cause error attached to this new thrown error.",
-      "count": 2
-    },
-    {
-      "file": "packages/ellamaka-cordis/src/runtime/materializer.ts",
-      "rule": "typescript-eslint(no-unnecessary-type-assertion)",
-      "message": "This assertion is unnecessary since it does not change the type of the expression.",
       "count": 1
     },
     {

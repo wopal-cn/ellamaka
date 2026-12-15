@@ -4,9 +4,19 @@ import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { Global } from "@wopal/ellamaka-core/global"
+import {
+  DEFAULT_DSH_RUNTIME_MANIFEST,
+  DSH_CLOSURE_VERSION,
+  acquireDshHomeRuntimeAccess,
+  dshVersionForManifest,
+  formatDshFailureMessage,
+  migratingFailureReason,
+  readDshHomeState,
+} from "@wopal/ellamaka-cordis/runtime"
 import { resolveInstallCommand } from "@wopal/ellamaka-cordis/plugins/install-command"
 import { migratePluginStore } from "@wopal/ellamaka-cordis/plugins/migrate-store"
 import { disableRow, enableRow } from "@wopal/ellamaka-cordis/plugins/patch-layer"
+import { prepareDshHost } from "@/core/preparation"
 import { parseProfiles } from "./dsh-plugin-profiles"
 import { CliError, effectCmd, fail } from "../effect-cmd"
 
@@ -34,23 +44,81 @@ import { CliError, effectCmd, fail } from "../effect-cmd"
 const RISK_NOTE =
   "Third-party dsh plugins run in the same process as Ellamaka with filesystem and shell access. Only install plugins you trust."
 
-/**
- * pnpm is a HOST prerequisite, exactly as it is for the official dsh CLI:
- * the product does not bundle or install one. Reporting the gap here keeps
- * the failure actionable — the official installer would otherwise surface it
- * as a bare exit 127 after printing its own log path.
- */
-const PNPM_MISSING =
-  "dsh plugin needs pnpm on PATH (the official dsh installer runs it inside the profile); install pnpm and retry — Ellamaka does not bundle one."
-
-/** True when `pnpm` can be spawned. */
-function pnpmAvailable(): boolean {
-  const probe = spawnSync("pnpm", ["--version"], { stdio: "ignore" })
-  return probe.error === undefined
-}
-
 function dshHome(): string {
   return join(Global.Path.wopalHome, "dsh")
+}
+
+/**
+ * Verify that DSH Home is admissible for a standalone `dsh plugin` write
+ * BEFORE any preparation or filesystem mutation.
+ *
+ * Refuses every `migrating` phase (including `manual-complete`), incompatible
+ * generations (both newer and un-migrated older generations), unknown metadata,
+ * and un-adopted legacy Homes. Only `missing` (fresh Home) or current-generation
+ * `managed`/`state-only` Homes may proceed into preparation + shared runtime lease.
+ */
+export async function assertDshPluginHomeWritable(wopalHome: string): Promise<void> {
+  const state = await readDshHomeState(wopalHome)
+  if (state.kind === "migrating") {
+    throw new Error(formatDshFailureMessage(migratingFailureReason(state)))
+  }
+  if (state.kind === "unknown") {
+    throw new Error(formatDshFailureMessage("DSH_HOME_VERSION_UNKNOWN"))
+  }
+  if (state.kind === "legacy") {
+    throw new Error(formatDshFailureMessage("DSH_HOME_LEGACY_ADOPTION_REQUIRED"))
+  }
+  if (state.kind === "managed" || state.kind === "state-only") {
+    if (state.closureVersion > DSH_CLOSURE_VERSION) {
+      throw new Error(formatDshFailureMessage("DSH_HOME_NEWER_THAN_RUNTIME"))
+    }
+    if (state.closureVersion < DSH_CLOSURE_VERSION) {
+      throw new Error(
+        `DSH Home is at generation ${state.closureVersion} (this build uses generation ${DSH_CLOSURE_VERSION}). ` +
+          `Start Ellamaka or complete the generation ${DSH_CLOSURE_VERSION} migration before running \`ellamaka dsh plugin\`.`,
+      )
+    }
+  }
+}
+
+/**
+ * Guard a mutating standalone `dsh plugin` operation with:
+ * 1. Read-only Home generation / migration preflight (`assertDshPluginHomeWritable`),
+ * 2. Full DSH preparation (Managed Node 24.22.3 + bundled pnpm@11.28.5 + closure +
+ *    profiles + active different-version conflict check),
+ * 3. Shared Home & closure runtime lease (`acquireDshHomeRuntimeAccess`) held
+ *    until the entire operation — including `migratePluginStore`, patch writes,
+ *    and forwarded `dsh official` child processes — exits.
+ */
+export async function withDshPluginWriteGuard<T>(
+  wopalHome: string,
+  profiles: readonly ("web" | "ellamaka-tools")[],
+  operation: () => Promise<T>,
+  options: { runtimeLogFile?: string; usesElectronNode?: boolean } = {},
+): Promise<T> {
+  await assertDshPluginHomeWritable(wopalHome)
+  const preparation = await prepareDshHost({
+    wopalHome,
+    runtimeLogFile: options.runtimeLogFile ?? join(Global.Path.log, "dsh-runtime.log"),
+    profiles,
+    usesElectronNode: options.usesElectronNode ?? Boolean(process.versions.electron),
+  })
+  if (preparation.status !== "prepared") {
+    throw new Error(formatDshFailureMessage(preparation.preparation?.reason ?? "DSH_PREPARATION_FAILED"))
+  }
+  const homeAccess = await acquireDshHomeRuntimeAccess({
+    wopalHome,
+    closureVersion: DSH_CLOSURE_VERSION,
+    dshVersion: dshVersionForManifest(DEFAULT_DSH_RUNTIME_MANIFEST),
+  })
+  if (!homeAccess.ok) {
+    throw new Error(formatDshFailureMessage(homeAccess.reason))
+  }
+  try {
+    return await operation()
+  } finally {
+    await homeAccess.lease.release()
+  }
 }
 
 /** Map a forwarded failure to a user-visible CliError. */
@@ -131,7 +199,6 @@ function forwardToOfficial(home: string, profile: string, pluginArgs: readonly s
   if (command === undefined) {
     throw new Error("cannot resolve the ellamaka launcher for the official dsh installer")
   }
-  if (!pnpmAvailable()) throw new Error(PNPM_MISSING)
   const child = spawnSync(
     command[0],
     [...command.slice(1), "dsh", "official", "--home", home, "plugin", "--profile", profile, ...pluginArgs],
@@ -191,11 +258,8 @@ export const DshPluginCommand = effectCmd({
       )
     }
 
-    yield* Effect.tryPromise({
-      try: () => migratePluginStore(home),
-      catch: toCliError,
-    })
-
+    // `list` is strictly read-only: never migrates legacy stores, acquires write
+    // locks, or modifies Home — so it stays safe during migration diagnostics.
     if (verb === "list") {
       const plugins = yield* Effect.tryPromise({
         try: async () => {
@@ -224,6 +288,9 @@ export const DshPluginCommand = effectCmd({
       return undefined
     }
 
+    const wopalHome = Global.Path.wopalHome
+    const targetProfiles = profiles as ("web" | "ellamaka-tools")[]
+
     if (verb === "enable" || verb === "disable") {
       const enabled = verb === "enable"
       const pkg = rawArgs[1]
@@ -231,21 +298,23 @@ export const DshPluginCommand = effectCmd({
         return yield* fail(`error: plugin ${verb} requires a <package> argument`)
       }
       yield* Effect.tryPromise({
-        try: async () => {
-          let touched = false
-          for (const profile of profiles) {
-            // Only a package the profile's manifest declares can flip state;
-            // the patch layer is the enable/disable surface, not the install
-            // record.
-            const manifest = await readManifestOf(home, profile)
-            const installed = pkg in manifest.dependencies || manifest.bundles.includes(pkg)
-            if (!installed) continue
-            touched = true
-            if (enabled) await enableRow(patchPathOf(home, profile), pkg)
-            else await disableRow(patchPathOf(home, profile), pkg)
-          }
-          if (!touched) throw new Error(`dsh plugin: ${pkg} is not installed`)
-        },
+        try: () =>
+          withDshPluginWriteGuard(wopalHome, targetProfiles, async () => {
+            await migratePluginStore(home)
+            let touched = false
+            for (const profile of profiles) {
+              // Only a package the profile's manifest declares can flip state;
+              // the patch layer is the enable/disable surface, not the install
+              // record.
+              const manifest = await readManifestOf(home, profile)
+              const installed = pkg in manifest.dependencies || manifest.bundles.includes(pkg)
+              if (!installed) continue
+              touched = true
+              if (enabled) await enableRow(patchPathOf(home, profile), pkg)
+              else await disableRow(patchPathOf(home, profile), pkg)
+            }
+            if (!touched) throw new Error(`dsh plugin: ${pkg} is not installed`)
+          }),
         catch: toCliError,
       })
       log.success(`${enabled ? "Enabled" : "Disabled"} ${pkg}`)
@@ -257,10 +326,12 @@ export const DshPluginCommand = effectCmd({
     if (forwarded[0] === "add" && forwarded[1] !== undefined && !forwarded[1].startsWith("file:")) {
       log.info(RISK_NOTE)
     }
-    yield* Effect.try({
-      try: () => {
-        for (const profile of profiles) forwardToOfficial(home, profile, forwarded)
-      },
+    yield* Effect.tryPromise({
+      try: () =>
+        withDshPluginWriteGuard(wopalHome, targetProfiles, async () => {
+          await migratePluginStore(home)
+          for (const profile of profiles) forwardToOfficial(home, profile, forwarded)
+        }),
       catch: toCliError,
     })
     log.info("A running ellamaka server hot-reloads the profile via composition-file watching.")

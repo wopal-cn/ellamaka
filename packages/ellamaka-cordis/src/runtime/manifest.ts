@@ -2,15 +2,16 @@ import { createHash } from "node:crypto"
 import { DSH_CLOSURE_VERSION } from "./closure-version.js"
 
 // ---------------------------------------------------------------------------
-// Runtime manifest types & pure helpers for the DSH production materialisation
-// (DESIGN-dsh.md#dependency-closure-and-runtime-ownership).
+// Runtime manifest types & pure helpers for DSH Home generation & runtime
+// dependencies (DESIGN-dsh.md#dependency-closure-and-runtime-ownership).
 //
 // The manifest carries ONLY the DSH runtime direct dependencies as exact
-// versions (the single editing source is `packages/ellamaka-cordis/package.json`).
-// The complete transitive lock is generated at build time and binds this
-// manifest's fingerprint. Runtime materialization consumes that embedded lock
-// without solving dependencies. The fingerprint covers the exact direct
-// dependency set and Bridge ABI; registry choice affects transport only.
+// versions (the single editing source is `packages/ellamaka-cordis/package.json`)
+// together with the decided Home generation (`closureVersion`). Runtime
+// materialisation installs via bundled `pnpm` into a DSH-version-keyed closure
+// directory (`$WOPAL_HOME/dsh/closures/<dshVersion>/`); `fingerprint` is a
+// manifest integrity digest only, not closure directory identity or a Home
+// generation trigger.
 // ---------------------------------------------------------------------------
 
 export interface DshRuntimeManifestV1 {
@@ -86,6 +87,17 @@ export function computeManifestFingerprint(m: DshRuntimeManifestV1): string {
   return `sha256:${digest}`
 }
 
+const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/
+
+/** Extract and validate the exact `@deepseek-ai/dsh` version carried by a runtime manifest. */
+export function getDshVersionFromManifest(manifest: DshRuntimeManifestV1): string {
+  const version = manifest.dependencies["@deepseek-ai/dsh"]
+  if (typeof version !== "string" || !EXACT_VERSION_RE.test(version)) {
+    throw new Error(`dsh runtime manifest: invalid or missing exact @deepseek-ai/dsh version "${version ?? ""}"`)
+  }
+  return version
+}
+
 // ---------------------------------------------------------------------------
 // Schema parsing
 // ---------------------------------------------------------------------------
@@ -129,8 +141,6 @@ export function parseDshRuntimeManifest(raw: string): DshRuntimeManifestV1 {
  * Build a complete runtime manifest from the package's DSH dependencies.
  * Deterministic for identical inputs: the emitted JSON and the fingerprint are
  * derived purely from closureVersion and the exact direct dependency versions.
- * The fixed transitive lock is generated separately and bound to the resulting
- * manifest fingerprint.
  */
 export function buildDshRuntimeManifest(pkg: DshDependencies): DshRuntimeManifestV1 {
   const dependencies: Record<string, string> = {}

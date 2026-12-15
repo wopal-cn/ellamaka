@@ -241,7 +241,7 @@ describe("lifted patch builders snapshot equality", () => {
     ])
   })
 
-  test("webExtraPatches matches mountDshWeb rc.1 shape exactly", () => {
+  test("webExtraPatches matches mountDshWeb 0.3.0-rc.1 shape exactly", () => {
     const patches = webExtraPatches({
       extraPatches: [{ id: "custom", extra: 1 }],
     })
@@ -249,37 +249,38 @@ describe("lifted patch builders snapshot equality", () => {
       { id: "webserver", disabled: true },
       {
         id: "web-runtime",
-        config: { openBrowser: false, printUrl: false, surfaceContext: false, trustedHosts: [] },
+        config: { openBrowser: false, printUrl: false, surfaceContext: false },
+      },
+      {
+        id: "connection",
+        config: { trustedHosts: [] },
       },
       { id: "custom", extra: 1 },
     ])
   })
 
-  test("webExtraPatches without trustedHosts keeps the empty default (auth-fix-1 default behavior unchanged)", () => {
+  test("webExtraPatches without trustedHosts keeps the empty default on connection", () => {
     const patches = webExtraPatches({})
     const webRuntimeRow = patches.find((row) => (row as { id?: string }).id === "web-runtime")
+    const connectionRow = patches.find((row) => (row as { id?: string }).id === "connection")
     expect(webRuntimeRow).toEqual({
       id: "web-runtime",
-      config: { openBrowser: false, printUrl: false, surfaceContext: false, trustedHosts: [] },
+      config: { openBrowser: false, printUrl: false, surfaceContext: false },
+    })
+    expect(connectionRow).toEqual({
+      id: "connection",
+      config: { trustedHosts: [] },
     })
   })
 
-  test("webExtraPatches injects configured trustedHosts into the web-runtime row (auth-fix-1)", () => {
-    // The web-runtime row is the OFFICIAL fence source: the official bundle
-    // patch wires `connection.trustedHosts: !!js ctx.webRuntime.trustedHosts`,
-    // so configured authorities ride this row into the connection Host/Origin
-    // fence. No separate connection row is composed (the official bundle
-    // already owns that row; a second one would compete with it).
+  test("webExtraPatches injects configured trustedHosts into the connection row", () => {
     const patches = webExtraPatches({
       trustedHosts: ["192.168.1.10:4096", "app.internal"],
     })
-    const webRuntimeRow = patches.find((row) => (row as { id?: string }).id === "web-runtime")
-    expect(webRuntimeRow).toEqual({
-      id: "web-runtime",
+    const connectionRow = patches.find((row) => (row as { id?: string }).id === "connection")
+    expect(connectionRow).toEqual({
+      id: "connection",
       config: {
-        openBrowser: false,
-        printUrl: false,
-        surfaceContext: false,
         trustedHosts: ["192.168.1.10:4096", "app.internal"],
       },
     })

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { acquireHomeLock, releaseHomeLock } from "./home-lock"
+import { acquireHomeLock, downgradeExclusiveToShared, listLiveHomeReaders, releaseHomeLock } from "./home-lock"
 
 const dirs: string[] = []
 
@@ -46,5 +46,29 @@ describe("home shared/exclusive lock — dead reader reaping", () => {
     expect(token?.mode).toBe("shared")
     expect(existsSync(liveLease)).toBe(true)
     if (token) await releaseHomeLock(lockPath, token)
+  })
+
+  test("downgradeExclusiveToShared atomically converts exclusive ownership to shared reader", async () => {
+    const lockPath = join(tmpHome(), "dsh", "state", "home.lock")
+    const exclusive = await acquireHomeLock(lockPath, "exclusive", 500)
+    expect(exclusive?.mode).toBe("exclusive")
+    if (!exclusive) return
+
+    const shared = downgradeExclusiveToShared(lockPath, exclusive)
+    expect(shared.mode).toBe("shared")
+    expect(listLiveHomeReaders(lockPath).some((holder) => holder.id === shared.id)).toBe(true)
+
+    // Exclusive acquisition cannot enter while downgraded shared reader stays alive.
+    expect(await acquireHomeLock(lockPath, "exclusive", 40)).toBeNull()
+
+    // Another shared reader can join cleanly alongside the downgraded token.
+    const coReader = await acquireHomeLock(lockPath, "shared", 200)
+    expect(coReader?.mode).toBe("shared")
+    if (coReader) await releaseHomeLock(lockPath, coReader)
+    await releaseHomeLock(lockPath, shared)
+
+    const after = await acquireHomeLock(lockPath, "exclusive", 200)
+    expect(after?.mode).toBe("exclusive")
+    if (after) await releaseHomeLock(lockPath, after)
   })
 })

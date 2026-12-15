@@ -3,9 +3,16 @@ import { existsSync, readdirSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { acquireDshHomeRuntimeAccess, prepareDshHome, readDshHomeState } from "./home-guard.js"
+import {
+  acquireDshHomeRuntimeAccess,
+  checkActiveDshVersionConflict,
+  formatDshFailureMessage,
+  prepareDshHome,
+  readActiveInstallation,
+  readDshHomeState,
+} from "./home-guard.js"
 import { acquireHomeLock, releaseHomeLock } from "./home-lock.js"
-import { resolveDshLayout } from "./status.js"
+import { closureUsageLockForVersion, resolveDshLayout } from "./status.js"
 
 const roots: string[] = []
 
@@ -350,5 +357,123 @@ describe("prepareDshHome", () => {
       managed: false,
     })
     expect(await fs.readFile(path.join(adopted.backupDir!, "home", "legacy.txt"), "utf8")).toBe("legacy")
+  })
+})
+
+describe("concurrent DSH version conflict & closure usage protection", () => {
+  test("same generation + same dshVersion coexists concurrently and records active installation", async () => {
+    const wopalHome = await tempHome()
+    expect((await prepareDshHome({ wopalHome, closureVersion: 6 })).ok).toBe(true)
+
+    const a = await acquireDshHomeRuntimeAccess({ wopalHome, closureVersion: 6, dshVersion: "0.3.0-rc.1" })
+    const b = await acquireDshHomeRuntimeAccess({ wopalHome, closureVersion: 6, dshVersion: "0.3.0-rc.1" })
+    expect(a).toMatchObject({ ok: true, homeVersion: 6, dshVersion: "0.3.0-rc.1" })
+    expect(b).toMatchObject({ ok: true, homeVersion: 6, dshVersion: "0.3.0-rc.1" })
+    expect(readActiveInstallation(wopalHome)?.dshVersion).toBe("0.3.0-rc.1")
+    expect(checkActiveDshVersionConflict(wopalHome, "0.3.0-rc.1")).toEqual({ conflict: false })
+
+    if (a.ok) await a.lease.release()
+    if (b.ok) await b.lease.release()
+  })
+
+  test("same generation + different dshVersion rejects the second consumer until the first exits, then switches safely", async () => {
+    const wopalHome = await tempHome()
+    expect((await prepareDshHome({ wopalHome, closureVersion: 6 })).ok).toBe(true)
+    const layout = resolveDshLayout(wopalHome)
+    await fs.mkdir(layout.homeDir, { recursive: true })
+    await fs.writeFile(path.join(layout.homeDir, "keep.txt"), "safe")
+
+    const first = await acquireDshHomeRuntimeAccess({
+      wopalHome,
+      closureVersion: 6,
+      dshVersion: "0.2.2-rc.4",
+      lockTimeoutMs: 100,
+    })
+    expect(first).toMatchObject({ ok: true, homeVersion: 6, dshVersion: "0.2.2-rc.4" })
+    expect(checkActiveDshVersionConflict(wopalHome, "0.3.0-rc.1")).toEqual({
+      conflict: true,
+      activeDshVersion: "0.2.2-rc.4",
+    })
+
+    const second = await acquireDshHomeRuntimeAccess({
+      wopalHome,
+      closureVersion: 6,
+      dshVersion: "0.3.0-rc.1",
+      lockTimeoutMs: 60,
+    })
+    expect(second).toEqual({
+      ok: false,
+      reason: "DSH_HOME_ACTIVE_VERSION_CONFLICT",
+      homeVersion: 6,
+      activeDshVersion: "0.2.2-rc.4",
+    })
+    expect(readActiveInstallation(wopalHome)?.dshVersion).toBe("0.2.2-rc.4")
+
+    if (first.ok) await first.lease.release()
+    expect(checkActiveDshVersionConflict(wopalHome, "0.3.0-rc.1")).toEqual({ conflict: false })
+
+    // Once the first consumer exits, switching DSH version on the same generation succeeds without migration.
+    const switched = await acquireDshHomeRuntimeAccess({
+      wopalHome,
+      closureVersion: 6,
+      dshVersion: "0.3.0-rc.1",
+      lockTimeoutMs: 100,
+    })
+    expect(switched).toMatchObject({ ok: true, homeVersion: 6, dshVersion: "0.3.0-rc.1" })
+    expect(readActiveInstallation(wopalHome)?.dshVersion).toBe("0.3.0-rc.1")
+    expect(await fs.readFile(path.join(layout.homeDir, "keep.txt"), "utf8")).toBe("safe")
+    if (switched.ok) await switched.lease.release()
+  })
+
+  test("concurrent race between two different DSH versions admits exactly one and rejects the other in either order", async () => {
+    for (const [firstVer, secondVer] of [
+      ["0.2.2-rc.4", "0.3.0-rc.1"],
+      ["0.3.0-rc.1", "0.2.2-rc.4"],
+    ] as const) {
+      const wopalHome = await tempHome()
+      expect((await prepareDshHome({ wopalHome, closureVersion: 6 })).ok).toBe(true)
+
+      const [r1, r2] = await Promise.all([
+        acquireDshHomeRuntimeAccess({ wopalHome, closureVersion: 6, dshVersion: firstVer, lockTimeoutMs: 120 }),
+        acquireDshHomeRuntimeAccess({ wopalHome, closureVersion: 6, dshVersion: secondVer, lockTimeoutMs: 120 }),
+      ])
+
+      const successes = [r1, r2].filter((r) => r.ok)
+      const failures = [r1, r2].filter((r) => !r.ok)
+      expect(successes).toHaveLength(1)
+      expect(failures).toHaveLength(1)
+      expect(failures[0]).toMatchObject({ ok: false, reason: "DSH_HOME_ACTIVE_VERSION_CONFLICT", homeVersion: 6 })
+      for (const s of successes) {
+        if (s.ok) await s.lease.release()
+      }
+    }
+  })
+
+  test("returns DSH_CLOSURE_IN_USE when the version closure usage lock is held exclusive", async () => {
+    const wopalHome = await tempHome()
+    expect((await prepareDshHome({ wopalHome, closureVersion: 6 })).ok).toBe(true)
+    const closureLock = closureUsageLockForVersion(wopalHome, "0.3.0-rc.1")
+    const exclusive = await acquireHomeLock(closureLock, "exclusive", 200)
+    expect(exclusive).not.toBeNull()
+
+    try {
+      const res = await acquireDshHomeRuntimeAccess({
+        wopalHome,
+        closureVersion: 6,
+        dshVersion: "0.3.0-rc.1",
+        lockTimeoutMs: 40,
+      })
+      expect(res).toEqual({ ok: false, reason: "DSH_CLOSURE_IN_USE", homeVersion: 6 })
+    } finally {
+      if (exclusive) await releaseHomeLock(closureLock, exclusive)
+    }
+  })
+
+  test("formatDshFailureMessage formats plain-language diagnostics without jargon", () => {
+    const conflict = formatDshFailureMessage("DSH_HOME_ACTIVE_VERSION_CONFLICT", { activeDshVersion: "0.2.2-rc.3" })
+    expect(conflict).toContain("另一个 Ellamaka")
+    expect(conflict).toContain("其他功能仍可使用")
+    const inUse = formatDshFailureMessage("DSH_CLOSURE_IN_USE", { dshVersion: "0.3.0-rc.1" })
+    expect(inUse).toContain("请退出另一个 Ellamaka 后重试")
   })
 })

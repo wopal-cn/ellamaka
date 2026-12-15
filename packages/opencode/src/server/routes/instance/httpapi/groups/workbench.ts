@@ -113,11 +113,34 @@ const WorkbenchDshUrlResponse = Schema.Struct({
   url: Schema.optional(Schema.String),
 })
 
+const WorkbenchDshNotice = Schema.Struct({
+  id: Schema.String,
+  product: Schema.Literals(["ellamaka-cli", "ellamaka-desktop"]),
+  releaseVersion: Schema.String,
+  dshVersion: Schema.String,
+  homeGeneration: Schema.Number,
+  guideCommand: Schema.String,
+  guidePath: Schema.String,
+  guideMarkdown: Schema.String,
+  summary: Schema.String,
+  agentPrompt: Schema.String,
+})
+
+const WorkbenchDshNoticeResponse = Schema.Struct({
+  notice: Schema.optional(WorkbenchDshNotice),
+})
+
+const WorkbenchDshNoticeGuideFileResponse = Schema.Struct({
+  path: Schema.String,
+})
+
 export const WorkbenchPaths = {
   sessions: "/workbench/sessions",
   sessionTree: "/workbench/session-tree",
   locations: "/workbench/locations",
   dshUrl: "/workbench/dsh-url",
+  dshNotice: "/workbench/dsh-notice",
+  dshNoticeGuideFile: "/workbench/dsh-notice/guide-file",
 } as const
 
 const WorkbenchErrors = [
@@ -141,6 +164,30 @@ export const WorkbenchApi = HttpApi.make("app-bff-root").add(
           summary: "Resolve the authenticated DSH iframe entry",
           description:
             "Returns the launch-token iframe URL for the mounted dsh web engine, or url: undefined when the engine is disabled or not yet mounted.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.get("dshNotice", WorkbenchPaths.dshNotice, {
+        success: described(WorkbenchDshNoticeResponse, "Current release DSH upgrade/migration notice"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "workbench.dshNotice",
+          summary: "Read the DSH upgrade and migration notice for this release",
+          description:
+            "Returns DSH upgrade notice metadata and the bundled Agent migration guide without writing files, relying on external repository URLs, or guessing prior Home versions.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("dshNoticeGuideFile", WorkbenchPaths.dshNoticeGuideFile, {
+        success: described(WorkbenchDshNoticeGuideFileResponse, "On-demand temporary migration guide file path"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "workbench.dshNoticeGuideFile",
+          summary: "Materialize the bundled DSH migration guide into the temp directory on demand",
+          description:
+            "Called only when the user copies the migration prompt for an Agent so the Agent can read the bundled Markdown from the Ellamaka temp directory without touching DSH Home.",
         }),
       ),
     )

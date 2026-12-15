@@ -11,10 +11,10 @@ describe("rc.2 profile assembly", () => {
     prepareDshProfiles(home)
     const host = await bootDshTools({ home, port: 0 })
     try {
-      const tools = host.ctx.get("tools") as { schemas(): { name: string }[] }
+      const tools = host.ctx.get("tools") as { getAll(): { name: string }[] }
       expect(
         tools
-          .schemas()
+          .getAll()
           .map((s) => s.name)
           .sort(),
       ).toEqual(["bash", "edit", "glob", "grep", "read", "str_replace_editor", "write"].sort())
@@ -40,18 +40,21 @@ describe("rc.2 profile assembly", () => {
       const facts = host.ctx.get("profileContext") as {
         home: string
         name: string
+        packageManager?: { command: string; args: readonly string[]; env: Readonly<Record<string, string>> }
       }
       expect(facts.home).toBe(join(home, "home"))
       expect(facts.name).toBe("web")
-      // The official plugin manager owns installs; Ellamaka injects no
-      // package-manager worker into its profile context.
-      expect(host.ctx.get("profileContext")).not.toHaveProperty("packageManager")
+      // 0.3.0-rc.1 injects Ellamaka's bundled pnpm@11.28.5 packageManager into
+      // ProfileContext so plugin installs never depend on system pnpm/npm.
+      expect(facts.packageManager).toBeDefined()
+      expect(typeof facts.packageManager?.command).toBe("string")
+      expect(Array.isArray(facts.packageManager?.args)).toBe(true)
       const hmr = host.ctx.get("hmr") as { watchConfig: unknown; runExclusive: unknown }
       expect(typeof hmr.watchConfig).toBe("function")
       expect(typeof hmr.runExclusive).toBe("function")
       const presets = host.ctx.get("agentPresets") as { list(): Promise<{ id: string; broken?: boolean }[]> }
       const list = await presets.list()
-      expect(list.map((p) => p.id).sort()).toEqual(["cordis", "minimal", "standard"])
+      expect(list.map((p) => p.id).sort()).toEqual(["chat", "cordis", "minimal", "standard"])
       expect(list.some((p) => p.broken)).toBe(false)
     } finally {
       await host.dispose()

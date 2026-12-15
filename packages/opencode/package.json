@@ -76,6 +76,7 @@
     "ajv": "8.18.0",
     "drizzle-kit": "catalog:",
     "drizzle-orm": "catalog:",
+    "pnpm": "catalog:",
     "prettier": "3.6.2",
     "typescript": "catalog:",
     "vscode-languageserver-types": "3.17.5",

@@ -12,9 +12,10 @@ import { join } from "node:path"
  *   the DSH home.
  * - `$WOPAL_HOME/dsh/home` is the DSH home (`homeDir`): a 100% official-layout
  *   harness home (`profiles/`, `.agent-presets/`, `sessions/`, `settings.yaml`,
- *   ...). Both official resolution paths converge there: A-class config
- *   injection and B-class `$DSH_HOME` env reads (the env is set by the host at
- *   process start; integration code itself never reads it).
+ *   ...).
+ * - `$WOPAL_HOME/dsh/closures/<dshVersion>/` holds immutable/reconcilable
+ *   DSH-version-keyed closures (`nodeLinker: hoisted`), backed by the shared
+ *   store at `$WOPAL_HOME/dsh/store/pnpm-store/`.
  */
 
 /** The one runtime status a manager run can end in. */
@@ -26,7 +27,7 @@ export interface InstallAnchor {
   genId: string
 }
 
-/** The immutable directory layout of the DSH territory (DESIGN §3.4.2). */
+/** The directory layout of the DSH territory (DESIGN §3.4.2). */
 export interface DshLayout {
   /** `$WOPAL_HOME/dsh` — the Ellamaka territory root (NOT the DSH home). */
   readonly dshHome: string
@@ -34,25 +35,33 @@ export interface DshLayout {
   readonly homeDir: string
   /** `dsh/home/profiles` — official-semantics profile area, preserved across versions. */
   readonly profileDir: string
-  /** `dsh/closures` — immutable closures named by content fingerprint. */
+  /** `dsh/closures` — closures keyed by full built-in DSH version (`<dshVersion>`). */
   readonly closuresDir: string
-  /** `dsh/staging` — transient materialisation area (self-managed). */
+  /** `dsh/store/pnpm-store` — shared content-addressable pnpm store. */
+  readonly storeDir: string
+  /** `dsh/store/pnpm-meta` — isolated XDG/npmrc/home directories for managed pnpm. */
+  readonly pnpmMetaDir: string
+  /** `dsh/staging` — legacy transient materialisation area kept for cleanup/tests. */
   readonly stagingDir: string
-  /** `dsh/locks` — materialisation mutex directory. */
+  /** `dsh/locks` — closure materialisation and usage mutex directory. */
   readonly locksDir: string
-  /** `dsh/locks/materialize.lock` — cross-process materialisation mutex. */
+  /** `dsh/locks/materialize.lock` — default cross-process materialisation mutex. */
   readonly lockFile: string
-  /** `dsh/backups` — immutable Home snapshots made before version changes. */
+  /** `$WOPAL_HOME/backups/dsh` — rollback snapshots made before generation changes / migrations. */
   readonly backupsDir: string
   /** `dsh/state` — Ellamaka-owned minimal Home metadata. */
   readonly stateDir: string
-  /** `dsh/state/current.json` — active source closureVersion. */
+  /** `dsh/state/current.json` — active Home closureVersion or migrating record. */
   readonly homeStateFile: string
   /** `dsh/state/managed` — minimal persistent ownership marker. */
   readonly managedMarkerFile: string
   /** `dsh/state/home.lock` — shared runtime / exclusive version-change guard. */
   readonly homeLockPath: string
+  /** `dsh/state/active-installation.json` — currently active DSH installation lease metadata. */
+  readonly activeInstallationFile: string
 }
+
+const EXACT_VERSION_DIR_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
 /**
  * Derive the DSH territory layout from `$WOPAL_HOME`. `$DSH_HOME` is never
@@ -67,24 +76,21 @@ export function resolveDshLayout(wopalHome: string): DshLayout {
     homeDir,
     profileDir: homeProfilesDirOf(dshHome),
     closuresDir: join(dshHome, "closures"),
+    storeDir: join(dshHome, "store", "pnpm-store"),
+    pnpmMetaDir: join(dshHome, "store", "pnpm-meta"),
     stagingDir: join(dshHome, "staging"),
     locksDir: join(dshHome, "locks"),
     lockFile: join(dshHome, "locks", "materialize.lock"),
-    backupsDir: join(dshHome, "backups"),
+    backupsDir: join(wopalHome, "backups", "dsh"),
     stateDir: join(dshHome, "state"),
     homeStateFile: join(dshHome, "state", "current.json"),
     managedMarkerFile: join(dshHome, "state", "managed"),
     homeLockPath: join(dshHome, "state", "home.lock"),
+    activeInstallationFile: join(dshHome, "state", "active-installation.json"),
   }
 }
 
-/**
- * The DSH home of a territory root (`<dshRoot>/home`): the 100% official-layout
- * harness home that both official resolution paths (A-class config injection
- * and B-class `$DSH_HOME` env reads) converge on. Modules that receive the
- * territory root as a parameter derive their DSH-home paths here instead of
- * re-calling `resolveDshLayout(dirname(...))`.
- */
+/** The DSH home of a territory root (`<dshRoot>/home`). */
 export function dshHomeDirOf(dshRoot: string): string {
   return join(dshRoot, "home")
 }
@@ -94,59 +100,65 @@ export function homeProfilesDirOf(dshRoot: string): string {
   return join(dshHomeDirOf(dshRoot), "profiles")
 }
 
-/**
- * Gate the Ellamaka-owned tools integration on `ELLAMAKA_DSH_TOOLS`.
- * Only the exact value `0` disables the tools profile; unset or any other
- * value enables it.
- */
+/** Gate the Ellamaka-owned DSH integration on `ELLAMAKA_DSH_TOOLS`. */
 export function isDshToolsEnabled(env: Record<string, string | undefined>): boolean {
   return env["ELLAMAKA_DSH_TOOLS"] !== "0"
 }
 
-/** @deprecated Use profile-specific intent; retained for the legacy manager API. */
+/** @deprecated Use profile-specific intent; retained for legacy imports. */
 export const isDshEnabled = isDshToolsEnabled
 
-/**
- * Closure directory name: the manifest sha256 digest's first 12 hex chars.
- * Same content ⇒ same name ⇒ idempotent hit (DESIGN §3.4.2).
- */
-export function closureNameForFingerprint(fingerprint: string): string {
-  // fingerprint is "sha256:<64 hex>"
-  return fingerprint.slice("sha256:".length, "sha256:".length + 12)
+/** Extract the exact `@deepseek-ai/dsh` version directory name from a manifest. */
+export function dshVersionForManifest(manifest: { dependencies?: Readonly<Record<string, string>> }): string {
+  const version = manifest.dependencies?.["@deepseek-ai/dsh"]
+  if (typeof version !== "string" || !EXACT_VERSION_DIR_RE.test(version)) {
+    throw new Error(
+      `dsh runtime: manifest must declare an exact @deepseek-ai/dsh version (got ${JSON.stringify(version)})`,
+    )
+  }
+  return version
+}
+
+/** Version-keyed closure directory: `$WOPAL_HOME/dsh/closures/<dshVersion>/`. */
+export function closureDirForVersion(wopalHome: string, dshVersion: string): string {
+  if (!EXACT_VERSION_DIR_RE.test(dshVersion)) {
+    throw new Error(`dsh runtime: invalid closure DSH version "${dshVersion}"`)
+  }
+  return join(resolveDshLayout(wopalHome).closuresDir, dshVersion)
+}
+
+/** Cross-process materialisation mutex for one DSH version closure. */
+export function materializeLockForVersion(wopalHome: string, dshVersion: string): string {
+  if (!EXACT_VERSION_DIR_RE.test(dshVersion)) {
+    throw new Error(`dsh runtime: invalid lock DSH version "${dshVersion}"`)
+  }
+  return join(resolveDshLayout(wopalHome).locksDir, `materialize-${dshVersion}.lock`)
+}
+
+/** Shared-reader / exclusive-mutator usage guard for one DSH version closure. */
+export function closureUsageLockForVersion(wopalHome: string, dshVersion: string): string {
+  if (!EXACT_VERSION_DIR_RE.test(dshVersion)) {
+    throw new Error(`dsh runtime: invalid usage lock DSH version "${dshVersion}"`)
+  }
+  return join(resolveDshLayout(wopalHome).locksDir, `closure-${dshVersion}.lock`)
 }
 
 /**
- * Resolve the install anchor for a manifest's target closure: the absolute
- * path to `@deepseek-ai/dsh/package.json` under `closures/<genId>/`, matching
- * the exact layout the runtime manager materialises (DESIGN §3.4.6). Entries
- * that mount the bridge pass this anchor into `createDshRuntimeApi` /
- * `mountDshWeb` / `mountDshTools` after the manager reports `ready`.
- *
- * @throws when the manifest has no fingerprint (nothing to anchor against).
+ * Resolve the install anchor for a manifest's target closure:
+ * `$WOPAL_HOME/dsh/closures/<dshVersion>/node_modules/@deepseek-ai/dsh/package.json`.
  */
-export function resolveInstallAnchor(wopalHome: string, manifest: { fingerprint?: string }): InstallAnchor {
-  const fingerprint = manifest.fingerprint
-  if (!fingerprint) {
-    throw new Error("dsh runtime: cannot resolve install anchor without a manifest fingerprint")
-  }
-  const closureName = closureNameForFingerprint(fingerprint)
+export function resolveInstallAnchor(
+  wopalHome: string,
+  manifest: { dependencies?: Readonly<Record<string, string>> },
+): InstallAnchor {
+  const dshVersion = dshVersionForManifest(manifest)
   return {
-    path: join(
-      resolveDshLayout(wopalHome).closuresDir,
-      closureName,
-      "node_modules",
-      "@deepseek-ai",
-      "dsh",
-      "package.json",
-    ),
-    genId: closureName,
+    path: join(closureDirForVersion(wopalHome, dshVersion), "node_modules", "@deepseek-ai", "dsh", "package.json"),
+    genId: dshVersion,
   }
 }
 
-/**
- * The npm content-addressed cache used by Arborist for cross-closure reuse
- * (`~/.npm/_cacache`, DESIGN §3.4.7). Interrupted retries fill only gaps.
- */
+/** Legacy npm cache path helper retained for compatibility where referenced. */
 export function expandCacheDir(): string {
   return join(homedir(), ".npm", "_cacache")
 }

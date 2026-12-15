@@ -12,6 +12,13 @@ export interface HomeLockToken {
   readonly tokenPath: string
 }
 
+export interface LiveLockHolder {
+  readonly pid: number
+  readonly time: number
+  readonly id: string
+  readonly tokenPath: string
+}
+
 const OWNER_FILE = "owner.json"
 const WRITER_DIR = "exclusive"
 const READERS_DIR = "shared"
@@ -22,14 +29,12 @@ const POLL_MS = 15
 type Owner = Pick<HomeLockToken, "pid" | "time" | "id">
 
 /**
- * Cross-process shared/exclusive guard for the single DSH Home.
+ * Cross-process shared/exclusive guard for the single DSH Home and per-version
+ * closure usage locks (`closure-<dshVersion>.lock`).
  *
- * A writer first creates the exclusive intent directory atomically. New
- * readers then stop entering; a reader that races the writer re-checks after
- * publishing its token and backs out. The writer waits for all published
- * readers to drain before it returns. This gives version changes an exclusive
- * window while allowing any number of same-version runtime processes to hold
- * shared access for their whole Home-using lifetime.
+ * Lock ordering invariant: whenever both are acquired, ALWAYS acquire
+ * `state/home.lock` BEFORE `locks/closure-<dshVersion>.lock` or
+ * `locks/materialize-<dshVersion>.lock`.
  */
 export async function acquireHomeLock(
   lockPath: string,
@@ -102,6 +107,45 @@ async function acquireExclusive(lockPath: string, deadline: number): Promise<Hom
       await sleep(POLL_MS)
     }
   }
+}
+
+/**
+ * Atomically downgrade a live `exclusive` token into a `shared` reader token
+ * without opening a gap where another writer could claim exclusive ownership.
+ */
+export function downgradeExclusiveToShared(lockPath: string, token: HomeLockToken): HomeLockToken {
+  if (token.mode !== "exclusive") {
+    throw new Error("downgradeExclusiveToShared requires an exclusive token")
+  }
+  const readersPath = join(lockPath, READERS_DIR)
+  mkdirSync(readersPath, { recursive: true })
+  const shared = createToken("shared", join(readersPath, `${process.pid}-${Date.now()}-${randomUUID()}`))
+  if (!publishToken(shared)) {
+    throw new Error(`failed to publish shared token under ${lockPath}`)
+  }
+  releasePublishedToken(token)
+  return shared
+}
+
+/** Reap stale dead reader directories and list currently live reader holders. */
+export function listLiveHomeReaders(lockPath: string): LiveLockHolder[] {
+  const readersPath = join(lockPath, READERS_DIR)
+  reapDeadReaders(readersPath)
+  let entries: string[]
+  try {
+    entries = readdirSync(readersPath)
+  } catch {
+    return []
+  }
+  const holders: LiveLockHolder[] = []
+  for (const name of entries) {
+    const tokenPath = join(readersPath, name)
+    const owner = readOwner(tokenPath)
+    if (owner && isProcessAlive(owner.pid)) {
+      holders.push({ ...owner, tokenPath })
+    }
+  }
+  return holders
 }
 
 export async function releaseHomeLock(_lockPath: string, token: HomeLockToken): Promise<void> {

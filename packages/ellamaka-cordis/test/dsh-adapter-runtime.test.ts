@@ -27,7 +27,7 @@ test("built-in adapter preserves installed schemas and runs the real session-fre
     const output: { tools: Record<string, ToolDefinition> } = { tools: {} }
     await hook["tool.provider"]!({ providerID: "test", modelID: "test" }, output)
     const tools: {
-      schemas(): {
+      getAll(): {
         name: string
         parameters: {
           properties: Record<string, { enum?: unknown[]; const?: unknown; description?: string }>
@@ -37,7 +37,7 @@ test("built-in adapter preserves installed schemas and runs the real session-fre
     } = host.ctx.get("tools")
     const mapping: Record<string, string> = { file_path: "filePath", old_string: "oldString", new_string: "newString" }
     let checked = 0
-    for (const original of tools.schemas()) {
+    for (const original of tools.getAll()) {
       const projected = output.tools[original.name === "pwsh" ? "bash" : original.name]
       if (!projected) continue
       for (const [name, property] of Object.entries(original.parameters.properties)) {

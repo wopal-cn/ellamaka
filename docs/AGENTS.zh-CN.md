@@ -32,6 +32,7 @@ maintenance: 仅在文档规范、文档门禁命令或项目本地文档约定�
 
 - 主/子设计间始终使用相对链接，编辑后核对文件路径与章节锚点。
 - 保留历史研究与已结案提案（`docs/research/`、`docs/proposals/{implemented,rejected,archived}/`）；一次性审计证据放隔离临时目录，不提交进正式文档。
+- `docs/dsh-migrations/dsh-<from>-to-<to>.md` 下的用户向 DSH 升级迁移指南必须严格按 `docs/references/dsh-upgrade-sop.md` 与 `docs/references/dsh-migration-guide-template.md` 编写（大白话用户可读、禁止写入内部实现或调试细节、禁止硬编码产品发行版本号）。
 
 ## User-Supplied Rules
 

@@ -79,6 +79,81 @@ export type WorkbenchDshUrlResponses = {
 
 export type WorkbenchDshUrlResponse = WorkbenchDshUrlResponses[keyof WorkbenchDshUrlResponses]
 
+export type WorkbenchDshNoticeData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/workbench/dsh-notice"
+}
+
+export type WorkbenchDshNoticeErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type WorkbenchDshNoticeError = WorkbenchDshNoticeErrors[keyof WorkbenchDshNoticeErrors]
+
+export type WorkbenchDshNoticeResponses = {
+  /**
+   * Current release DSH upgrade/migration notice
+   */
+  200: {
+    notice?: {
+      id: string
+      product: "ellamaka-cli" | "ellamaka-desktop"
+      releaseVersion: string
+      dshVersion: string
+      homeGeneration: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+      guideCommand: string
+      guidePath: string
+      guideMarkdown: string
+      summary: string
+      agentPrompt: string
+    } | null
+  }
+}
+
+export type WorkbenchDshNoticeResponse = WorkbenchDshNoticeResponses[keyof WorkbenchDshNoticeResponses]
+
+export type WorkbenchDshNoticeGuideFileData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/workbench/dsh-notice/guide-file"
+}
+
+export type WorkbenchDshNoticeGuideFileErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type WorkbenchDshNoticeGuideFileError =
+  WorkbenchDshNoticeGuideFileErrors[keyof WorkbenchDshNoticeGuideFileErrors]
+
+export type WorkbenchDshNoticeGuideFileResponses = {
+  /**
+   * On-demand temporary migration guide file path
+   */
+  200: {
+    path: string
+  }
+}
+
+export type WorkbenchDshNoticeGuideFileResponse =
+  WorkbenchDshNoticeGuideFileResponses[keyof WorkbenchDshNoticeGuideFileResponses]
+
 export type GatewayClearData = {
   body?: never
   path?: never

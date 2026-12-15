@@ -109,13 +109,19 @@ export function buildDesktopConfig(channel: BuildChannel, env: NodeJS.ProcessEnv
       output: "dist",
       buildResources: "resources",
     },
-    files: ["out/**/*", "resources/**/*", "!resources/release-identity.json"],
+    files: ["out/**/*", "resources/**/*", "!resources/release-identity.json", "!resources/pnpm/**"],
     extraResources: [
       {
         // release-identity.json must live outside app.asar (Contents/Resources)
         // so external consumers (wopal-cli) can probe the embedded identity.
         from: "resources/release-identity.json",
         to: "release-identity.json",
+      },
+      {
+        // Bundled pnpm (`pnpm.mjs` + `worker.js`) must live outside app.asar so
+        // Electron Node workers can load worker.js directly across platforms.
+        from: "resources/pnpm",
+        to: "pnpm",
       },
     ],
     protocols: {

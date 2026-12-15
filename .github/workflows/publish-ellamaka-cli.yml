@@ -140,9 +140,6 @@ jobs:
       - name: Check DSH runtime manifest
         run: bun packages/ellamaka-cordis/script/generate-dsh-runtime-manifest.ts --check
 
-      - name: Check DSH runtime lock
-        run: bun packages/ellamaka-cordis/script/generate-dsh-runtime-lock.ts --check
-
       - name: Check DSH Home generation
         run: bun packages/ellamaka-cordis/script/check-dsh-home-generation.ts
 

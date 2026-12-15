@@ -31,3 +31,5 @@ resources/release-identity.json
 # Build artifact: prebuild copies the generated DSH runtime manifest here for
 # the packaged sidecar; regenerated on every build, never committed.
 resources/dsh-runtime-manifest.json
+# Bundled pnpm runtime copied by prebuild/predev for extraResources.
+resources/pnpm

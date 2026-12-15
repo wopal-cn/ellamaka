@@ -54,7 +54,7 @@ function setup() {
   preparations = 0
   globals.__ellamakaDshContainer = {
     get: () => ({
-      schemas: () =>
+      getAll: () =>
         ["bash", "edit", "glob", "grep", "read", "str_replace_editor", "write"].map((name) => ({
           name,
           description: name,

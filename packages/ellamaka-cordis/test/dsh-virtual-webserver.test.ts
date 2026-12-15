@@ -92,6 +92,7 @@ describe("VirtualWebServer route matching", () => {
     vws.register({
       kind: "exact",
       path: "/api/x",
+      auth: "anonymous",
       handler: (req, res) => {
         seen.push("exact")
         res.writeHead(200)
@@ -101,6 +102,7 @@ describe("VirtualWebServer route matching", () => {
     vws.register({
       kind: "prefix",
       path: "/api",
+      auth: "anonymous",
       handler: (req, res) => {
         seen.push("prefix-api")
         res.writeHead(200)
@@ -110,6 +112,7 @@ describe("VirtualWebServer route matching", () => {
     vws.register({
       kind: "prefix",
       path: "/api/x",
+      auth: "anonymous",
       handler: (req, res) => {
         seen.push("prefix-x")
         res.writeHead(200)
@@ -133,9 +136,12 @@ describe("VirtualWebServer route matching", () => {
 
     expect((await get(baseUrl, "/nope")).status).toBe(404)
 
-    vws.registerFallback((req, res) => {
-      res.writeHead(200)
-      res.end("fallback")
+    vws.registerFallback({
+      auth: "anonymous",
+      handler: (req, res) => {
+        res.writeHead(200)
+        res.end("fallback")
+      },
     })
     expect((await get(baseUrl, "/nope")).body).toBe("fallback")
 
@@ -396,6 +402,7 @@ describe("VirtualWebServer outbound redirect rewriting", () => {
     vws.register({
       kind: "exact",
       path: "/login",
+      auth: "anonymous",
       handler: (req, res) => {
         res.writeHead(303, { location: "/" })
         res.end()
@@ -404,6 +411,7 @@ describe("VirtualWebServer outbound redirect rewriting", () => {
     vws.register({
       kind: "exact",
       path: "/clean",
+      auth: "anonymous",
       handler: (req, res) => {
         res.writeHead(303, { location: "/assets/x" })
         res.end()
@@ -412,6 +420,7 @@ describe("VirtualWebServer outbound redirect rewriting", () => {
     vws.register({
       kind: "exact",
       path: "/prefixed",
+      auth: "anonymous",
       handler: (req, res) => {
         res.writeHead(303, { location: "/dsh/y" })
         res.end()
@@ -420,6 +429,7 @@ describe("VirtualWebServer outbound redirect rewriting", () => {
     vws.register({
       kind: "exact",
       path: "/external",
+      auth: "anonymous",
       handler: (req, res) => {
         res.writeHead(303, { location: "http://example.com/" })
         res.end()
@@ -428,6 +438,7 @@ describe("VirtualWebServer outbound redirect rewriting", () => {
     vws.register({
       kind: "exact",
       path: "/ok",
+      auth: "anonymous",
       handler: (req, res) => {
         res.writeHead(200, { "x-hint": "/" })
         res.end("ok")
@@ -456,9 +467,12 @@ describe("VirtualWebServer outbound redirect rewriting", () => {
     const server = makeServer()
     const { baseUrl } = await listen(server)
     vws.attach(server)
-    vws.registerFallback((req, res) => {
-      res.writeHead(302, { Location: "/welcome" })
-      res.end()
+    vws.registerFallback({
+      auth: "anonymous",
+      handler: (req, res) => {
+        res.writeHead(302, { Location: "/welcome" })
+        res.end()
+      },
     })
 
     const res = await fetch(baseUrl + "/deep/path", { redirect: "manual" })
@@ -480,6 +494,7 @@ describe("VirtualWebServer upgrade socket cleanup", () => {
     let socketClosed = false
     vws.registerUpgrade({
       path: "/api/events.mux",
+      auth: "anonymous",
       handler: (req, socket) => {
         socket.once("close", () => {
           socketClosed = true
@@ -550,4 +565,21 @@ test("rc.2 document-relative scripts resolve under the iframe base without corru
     base + "plugins/??first/client.js,second/client.js&rev=def",
     base + "plugins/??first/client.js&rev=ghi",
   ])
+})
+
+describe("VirtualWebServer 0.3.0-rc.1 entry-url contract", () => {
+  test("collectEntryUrls gathers webserver/entry-url contributions", () => {
+    const ctx = makeCtx()
+    const vws = new VirtualWebServer(ctx, { host: "127.0.0.1", port: 4097 })
+    try {
+      ctx.on("webserver/entry-url", (baseUrl: string, entries: { label: string; url: string; open: boolean }[]) => {
+        entries.push({ label: "dsh web", url: `${baseUrl}/?token=abc`, open: true })
+      })
+      expect(vws.collectEntryUrls("http://dsh.invalid")).toEqual([
+        { label: "dsh web", url: "http://dsh.invalid/?token=abc", open: true },
+      ])
+    } finally {
+      vws.dispose()
+    }
+  })
 })

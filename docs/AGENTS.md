@@ -32,6 +32,7 @@ Run before reporting any documentation task done and require `RESULT: PASS`:
 
 - Keep main/sub-design links relative and verify file paths and section anchors after edits.
 - Preserve historical research and archived proposals (`docs/research/`, `docs/proposals/{implemented,rejected,archived}/`); record one-time audit artifacts outside committed docs.
+- Author user-facing DSH upgrade guides under `docs/dsh-migrations/dsh-<from>-to-<to>.md` strictly from `docs/references/dsh-upgrade-sop.md` and `docs/references/dsh-migration-guide-template.md` (plain user language, no internal/debug details, no hardcoded product release versions).
 
 ## User-Supplied Rules
 

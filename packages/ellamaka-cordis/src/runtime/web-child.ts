@@ -116,7 +116,8 @@ export async function serveWebChild(options: WebChildOptions, gateway?: GatewayC
     }
   }
   trace("enter")
-  const { DSH_CLOSURE_VERSION, acquireDshHomeRuntimeAccess } = await import("./manager.js")
+  const { DEFAULT_DSH_RUNTIME_MANIFEST, DSH_CLOSURE_VERSION, acquireDshHomeRuntimeAccess, dshVersionForManifest } =
+    await import("./manager.js")
   const { createDshRuntimeApi } = await import("./loader.js")
   const { bootDshWeb } = await import("../dsh-web.js")
   trace("imports ok")
@@ -126,6 +127,7 @@ export async function serveWebChild(options: WebChildOptions, gateway?: GatewayC
   const homeAccess = await acquireDshHomeRuntimeAccess({
     wopalHome: options.home.replace(/\/dsh$/, ""),
     closureVersion: DSH_CLOSURE_VERSION,
+    dshVersion: dshVersionForManifest(DEFAULT_DSH_RUNTIME_MANIFEST),
   })
   if (!homeAccess.ok) {
     process.stderr.write(`dsh web child: Home access denied: ${homeAccess.reason}\n`)
@@ -164,22 +166,11 @@ export async function serveWebChild(options: WebChildOptions, gateway?: GatewayC
     const address = server.address()
     const boundPort = typeof address === "object" && address !== null ? address.port : options.port
     host.webServer.bindPort(boundPort)
-    // The browser-auth entry the parent must hand the Workbench iframe: the
-    // official fence only mints a cookie for a FIRST visit carrying the launch
-    // token (`?token=…`); a bare visit 401s forever. The child owns the
-    // connection service, so it reports the token-carrying query here — the
-    // parent re-attaches it under its `/dsh` mount per request origin.
-    const connection: unknown = host.ctx.get("connection")
-    if (
-      typeof connection !== "object" ||
-      connection === null ||
-      !("authenticatedUrl" in connection) ||
-      typeof connection.authenticatedUrl !== "function"
-    ) {
-      throw new Error("dsh web child: profile did not provide the connection service")
-    }
-    const authUrl = new URL(connection.authenticatedUrl("http://dsh.invalid"))
-    const authPath = `/?${authUrl.searchParams}`
+    // The browser-auth entry the parent must hand the Workbench iframe:
+    // `@deepseek-ai/dsh-host-authentication-token` publishes the token-bearing
+    // entry URL via `webserver/entry-url`, surfaced as `host.authenticatedPath`.
+    const authUrl = new URL(host.authenticatedPath, "http://dsh.invalid")
+    const authPath = authUrl.search ? `/${authUrl.search}` : "/"
     process.stdout.write(webChildReadyLine(boundPort, authPath))
     trace(`ready written, port=${boundPort}`)
 

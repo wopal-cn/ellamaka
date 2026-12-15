@@ -1,44 +1,37 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { DSH_RUNTIME_ABI, buildDshRuntimeManifest } from "./manifest"
+import { DSH_CLOSURE_VERSION } from "./closure-version"
+import { parseDshHomeGenerations } from "./home-generation"
+import { DSH_RUNTIME_ABI, buildDshRuntimeManifest, getDshVersionFromManifest } from "./manifest"
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"))
+const gatewayPkg = JSON.parse(
+  readFileSync(new URL("../../../dsh-llm-wopal-gateway/package.json", import.meta.url), "utf8"),
+)
 const manifest = JSON.parse(readFileSync(new URL("../../generated/dsh-runtime-manifest.json", import.meta.url), "utf8"))
-const lock = JSON.parse(readFileSync(new URL("../../generated/dsh-runtime-lock.json", import.meta.url), "utf8"))
+const registry = parseDshHomeGenerations(
+  readFileSync(new URL("../../dsh-home-generations.json", import.meta.url), "utf8"),
+)
 
-describe("dsh rc.3 release baseline", () => {
-  test("declares @deepseek-ai/dsh as the only direct official dependency", () => {
+describe("dsh 0.3.0-rc.1 release baseline", () => {
+  test("declares @deepseek-ai/dsh@0.3.0-rc.1 as the pinned official dependency across packages", () => {
     const officialDirectDependencies = Object.keys(pkg.dependencies).filter((name) => name.startsWith("@deepseek-ai/"))
     expect(officialDirectDependencies).toEqual(["@deepseek-ai/dsh"])
-    expect(pkg.dependencies["@deepseek-ai/dsh"]).toBe("0.2.2-rc.3")
+    expect(pkg.dependencies["@deepseek-ai/dsh"]).toBe("0.3.0-rc.1")
+    expect(gatewayPkg.devDependencies["@deepseek-ai/dsh"]).toBe("0.3.0-rc.1")
   })
-  test("locks the Bridge runtime and core bundles through the single DSH root", () => {
-    const expected = {
-      "@deepseek-ai/cordis": "4.1.0",
-      "@deepseek-ai/cordis-plugin-loader": "1.1.0",
-      "@deepseek-ai/schemastery": "3.19.0",
-      "@deepseek-ai/dsh-app-boot": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-base": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-cmdline": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-ptc-runtime": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-ptc-runtime-node": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-tool-str-replace-editor": "0.2.2-rc.3",
-      "@deepseek-ai/dsh-web-app": "0.2.2-rc.3",
-    }
-    for (const [name, version] of Object.entries(expected)) {
-      expect(lock.packages[`node_modules/${name}`]?.version).toBe(version)
-    }
-  })
-  test("binds the generated manifest and full lock to Bridge ABI 2", () => {
+
+  test("binds the generated manifest and generation registry to generation 6 and Bridge ABI 2", () => {
+    expect(DSH_CLOSURE_VERSION).toBe(6)
     expect(DSH_RUNTIME_ABI).toBe(2)
     expect(manifest).toEqual(buildDshRuntimeManifest(pkg))
-    expect(lock.manifestFingerprint).toBe(manifest.fingerprint)
-    for (const [path, entry] of Object.entries<{ version: string }>(lock.packages)) {
-      if (path.match(/node_modules\/@deepseek-ai\/dsh(?:\/|-[^/]+$)/)) {
-        expect(entry.version).toBe("0.2.2-rc.3")
-      }
-    }
+    expect(getDshVersionFromManifest(manifest)).toBe("0.3.0-rc.1")
+
+    const record = registry.generations.find((entry) => entry.dshVersion === "0.3.0-rc.1")
+    expect(record).toEqual({
+      dshVersion: "0.3.0-rc.1",
+      closureVersion: 6,
+      proposal: "2026-12-01-dsh-upgrade-migration.md",
+    })
   })
 })

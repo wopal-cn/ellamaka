@@ -1,1 +1,1 @@
-{"bridgeAbi":2,"closureVersion":5,"dependencies":{"@deepseek-ai/dsh":"0.2.2-rc.3","node-addon-require-builtin":"0.1.10"},"fingerprint":"sha256:f5a04d417608653cd6fbc8e8479079393c618e74cd44ebea4cb4dd0c757e75cf","schema":"ellamaka.dsh-runtime/v1"}
+{"bridgeAbi":2,"closureVersion":6,"dependencies":{"@deepseek-ai/dsh":"0.3.0-rc.1","node-addon-require-builtin":"0.1.10"},"fingerprint":"sha256:f7c1d1785fe38cdfeeb063cd0c134084b9b351c7dc9edcfb59a8b350bce7e3c2","schema":"ellamaka.dsh-runtime/v1"}

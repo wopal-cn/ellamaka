@@ -6,6 +6,7 @@ import { type ProvisionError, SessionProvisioner } from "@/workbench/session-pro
 import { SessionProjection, WorkbenchSpaceNotFound, WorkbenchSpaceQueryFailed } from "@/workbench/session-projection"
 import { SessionDirectoryHealth } from "@/workbench/session-directory-health"
 import { WorkbenchDshUrl } from "@/workbench/dsh-url"
+import { materializeDshMigrationGuideFile, resolveDshReleaseNotice } from "@/workbench/dsh-release-notice"
 import { ensureDshMounted } from "@/workbench/dsh-mount-registry"
 import {
   InvalidSpaceTargetError,
@@ -32,7 +33,16 @@ export const workbenchHandlers = HttpApiBuilder.group(AppBffRootApi, "workbench"
       yield* Effect.promise(() => ensureDshMounted())
       return { url: dshUrl.get(request.headers.host) }
     })
-    return handlers.handle("dshUrl", dshUrlHandler)
+    const dshNoticeHandler = Effect.fn("WorkbenchHttpApi.dshNotice")(function* () {
+      return { notice: resolveDshReleaseNotice() }
+    })
+    const dshNoticeGuideFileHandler = Effect.fn("WorkbenchHttpApi.dshNoticeGuideFile")(function* () {
+      return { path: materializeDshMigrationGuideFile() }
+    })
+    return handlers
+      .handle("dshUrl", dshUrlHandler)
+      .handle("dshNotice", dshNoticeHandler)
+      .handle("dshNoticeGuideFile", dshNoticeGuideFileHandler)
   }),
 )
 

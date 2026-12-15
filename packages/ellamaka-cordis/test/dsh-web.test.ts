@@ -39,10 +39,10 @@ import { scopedEnv } from "./fixture/process-env"
 /** Read the tool names registered on a mounted container (typed guard, no `any`). */
 function readToolNames(ctx: Context): string[] {
   const tools: unknown = ctx.get("tools")
-  if (typeof tools !== "object" || tools === null || !("schemas" in tools) || typeof tools.schemas !== "function") {
-    throw new Error("mounted container exposes no tools.schemas()")
+  if (typeof tools !== "object" || tools === null || !("getAll" in tools) || typeof tools.getAll !== "function") {
+    throw new Error("mounted container exposes no tools.getAll()")
   }
-  return tools.schemas().map((schema: { name: string }) => schema.name)
+  return tools.getAll().map((schema: { name: string }) => schema.name)
 }
 
 /**
@@ -53,7 +53,7 @@ function readToolNames(ctx: Context): string[] {
  */
 type MountedServices = {
   tools: {
-    schemas(): { name: string; parameters: { properties: Record<string, unknown> } }[]
+    getAll(): { name: string; parameters: { properties: Record<string, unknown> } }[]
     execute(exec: unknown): Promise<{ results: { callId: string; result: NativeToolResult }[] }>
   }
   sessions: { list(): unknown[] }
@@ -61,8 +61,11 @@ type MountedServices = {
   shell: { sandboxMode?: string }
   approval: { request(req: unknown): Promise<string> }
   subprocess: OfficialSubprocess
-  desktopProfiles: { current: { name: string; dir: string } }
-  desktopPnpm: { runPlugin?: unknown }
+  profileContext: {
+    name: string
+    dir: string
+    packageManager?: { command: string; args: readonly string[]; env: Readonly<Record<string, string>> }
+  }
   ptcRuntime: { language?: string; isolation?: string }
   agentPresets: { list(): Promise<{ id: string; broken?: unknown }[]> }
   attachments: {
@@ -400,7 +403,7 @@ describe("dsh web engine", () => {
     let host: Awaited<ReturnType<typeof mountDshWeb>> | undefined
     try {
       const generation = { wopalHome, closureVersion: DSH_CLOSURE_VERSION }
-      expect(await prepareDshHome(generation)).toEqual({ ok: true, homeVersion: 5, changed: true })
+      expect(await prepareDshHome(generation)).toEqual({ ok: true, homeVersion: DSH_CLOSURE_VERSION, changed: true })
       prepareDshProfiles(home)
       const profiles = ["web", "ellamaka-tools"].map((name) => join(layout.profileDir, name))
       writeFileSync(join(layout.profileDir, "web", "cordis.patch.yml"), "# Existing Web profile patch\n[]\n")
@@ -428,7 +431,7 @@ describe("dsh web engine", () => {
         await baseline.fiber.dispose()
       }
       const stopped = snapshot()
-      expect(await prepareDshHome(generation)).toEqual({ ok: true, homeVersion: 5, changed: false })
+      expect(await prepareDshHome(generation)).toEqual({ ok: true, homeVersion: DSH_CLOSURE_VERSION, changed: false })
       host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true, gateway: client })
       expect(ctx.llm.listProviders().some((provider) => provider.id === "wopal")).toBe(true)
       expect(snapshot()).toEqual(before)
@@ -922,17 +925,15 @@ describe("dsh web engine", () => {
         await presetScope[Symbol.asyncDispose]()
       }
 
-      // A3: the install-worker contract services are provided on the web
-      // container before the Loader mounts plugin rows, so dshmarket's
-      // `apply()` probe sees desktopProfiles and takes its Desktop path
-      // (which calls desktopPnpm.runPlugin instead of spawning the CLI).
-      const desktopProfiles = service(ctx, "desktopProfiles")
-      expect(desktopProfiles).toBeDefined()
-      expect(desktopProfiles!.current.name).toBe("web")
-      expect(desktopProfiles!.current.dir).toBe(join(home, "home", "profiles", "web"))
-      const desktopPnpm = service(ctx, "desktopPnpm")
-      expect(desktopPnpm).toBeDefined()
-      expect(typeof desktopPnpm!.runPlugin).toBe("function")
+      // 0.3.0-rc.1 replaces desktopProfiles/desktopPnpm with profileContext.packageManager
+      // (bundled pnpm@11.28.5 + managed/Electron Node).
+      const profileContext = service(ctx, "profileContext")
+      expect(profileContext).toBeDefined()
+      expect(profileContext!.name).toBe("web")
+      expect(profileContext!.dir).toBe(join(home, "home", "profiles", "web"))
+      expect(profileContext!.packageManager).toBeDefined()
+      expect(typeof profileContext!.packageManager!.command).toBe("string")
+      expect(profileContext!.packageManager!.args.length).toBeGreaterThan(0)
 
       // The market's post-install acknowledgement is served by the container
       // that owns the composition. With the web container in its own child
@@ -1012,6 +1013,49 @@ describe("dsh web engine", () => {
       expect(aborted).toBe(true)
     } finally {
       await ctx.fiber.dispose()
+    }
+  })
+
+  test("PTC readiness adapts probe syntax to scoped-repl vs function-body programFormat", async () => {
+    const sandbox = { mode: "workspace-write", enforcement: "full", denied: false }
+    for (const [programFormat, expectReturn] of [
+      ["scoped-repl", false],
+      ["repl", false],
+      ["script", false],
+      ["function-body", true],
+    ] as const) {
+      const programs: string[] = []
+      const runtime = {
+        programFormat,
+        resolve: (request: { program: string }) => {
+          programs.push(request.program)
+          return request
+        },
+        run: async (request: {
+          bindings: { functions: Record<string, (args: unknown) => Promise<unknown>> }[]
+          signal?: AbortSignal
+        }) => {
+          if (programs.length === 1) return { value: { ok: true, nonce: 7 }, sandbox }
+          const ready = Object.values(request.bindings[0].functions)[0]
+          await ready({ kind: "ellamaka-readiness", nonce: 7 })
+          return await new Promise<{ error: { kind: "abort"; message: string }; sandbox: typeof sandbox }>(
+            (resolve) => {
+              const onAbort = () => resolve({ error: { kind: "abort", message: "cancelled" }, sandbox })
+              if (request.signal!.aborted) onAbort()
+              else request.signal!.addEventListener("abort", onAbort, { once: true })
+            },
+          )
+        },
+      }
+      const ctx = new Context()
+      ctx.provide("ptcRuntime", runtime)
+      try {
+        await verifyDshPtcBinding(ctx)
+        expect(programs[0].startsWith("return ")).toBe(expectReturn)
+        expect(programs[1].startsWith("return ")).toBe(false)
+      } finally {
+        await ctx.fiber.dispose()
+      }
     }
   })
 
@@ -1204,6 +1248,7 @@ describe("dsh web engine", () => {
       // route's protocol.
       host.webServer.registerUpgrade({
         path: "/test/events.mux",
+        auth: "anonymous",
         handler: (req, socket) => {
           socket.once("close", () => {
             socketClosed = true
@@ -1519,7 +1564,7 @@ describe("dsh tools profile", () => {
 
     try {
       const tools = service(ctx, "tools")!
-      const names = tools.schemas().map((t) => t.name)
+      const names = tools.getAll().map((t) => t.name)
       expect(names).toContain("grep")
       expect(names).toContain("glob")
     } finally {
@@ -1569,7 +1614,7 @@ describe("dsh tools profile", () => {
         executeNativeTool(ctx, `tools-fs-${name}`, name, arguments_, { session })
 
       expect(service(ctx, "fs")!.sandboxMode).toBe("workspace-write")
-      expect(tools.schemas().map((tool) => tool.name)).toEqual(expect.arrayContaining(["read", "write", "edit"]))
+      expect(tools.getAll().map((tool) => tool.name)).toEqual(expect.arrayContaining(["read", "write", "edit"]))
 
       expect((await execute("write", { file_path: "created.txt", content: "created" })).isError).toBe(false)
       expect((await execute("read", { file_path: "created.txt" })).isError).toBe(false)
@@ -1679,7 +1724,7 @@ describe("dsh tools profile", () => {
         executeNativeTool(ctx, `tools-editor-${++call}`, "str_replace_editor", arguments_, { session })
       const editorPath = join(workspace, "editor.txt")
 
-      expect(tools.schemas().map((tool) => tool.name)).toContain("str_replace_editor")
+      expect(tools.getAll().map((tool) => tool.name)).toContain("str_replace_editor")
       expect((await execute({ command: "create", path: editorPath, file_text: "one\ntwo" })).isError).toBe(false)
       expect((await execute({ command: "view", path: editorPath })).isError).toBe(false)
       expect(
@@ -1745,9 +1790,9 @@ describe("dsh tools profile", () => {
       const execute = (arguments_: Record<string, unknown>) =>
         executeNativeTool(ctx, `tools-bash-${++call}`, "bash", arguments_, { session })
       const allowed = join(workspace, "allowed.txt")
-      const bash = tools.schemas().find((tool) => tool.name === "bash")
+      const bash = tools.getAll().find((tool) => tool.name === "bash")
 
-      expect(tools.schemas().map((tool) => tool.name)).toEqual(
+      expect(tools.getAll().map((tool) => tool.name)).toEqual(
         expect.arrayContaining(["read", "write", "edit", "grep", "glob", "bash", "str_replace_editor"]),
       )
       expect(service(ctx, "shell")!.sandboxMode).toBe("workspace-write")

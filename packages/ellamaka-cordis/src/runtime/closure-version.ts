@@ -1,8 +1,8 @@
 /**
  * Product-owned DSH Home compatibility generation.
  *
- * This is deliberately independent from Ellamaka SemVer/channel and from the
- * dependency fingerprint. Bump it monotonically whenever the pinned DSH
- * closure or product-owned DSH files change in a way that can affect Home data.
+ * Decided via official DSH upgrade review + approved proposal and recorded in
+ * `packages/ellamaka-cordis/dsh-home-generations.json` (never tied to source
+ * fingerprints, Electron versions, or Ellamaka SemVer channels).
  */
-export const DSH_CLOSURE_VERSION = 5
+export const DSH_CLOSURE_VERSION = 6

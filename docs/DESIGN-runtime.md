@@ -9,7 +9,7 @@
 
 ## Overview and Scope
 
-原生 Runtime 承载 Ellamaka 的会话、Agent、工具调度、权限与模型执行。服务端拥有会话与消息事实；WopalSpace 应用服务和官方 App BFF 在宿主组合，不能被底层 Runtime 反向依赖。DSH 容器及配置引擎分别见 [DSH](./DESIGN-dsh.md) 与 [Config Consumption](./DESIGN-config-engine.md)。
+原生 Runtime 承载 Ellamaka 的会话、Agent、工具调度、权限与模型执行。服务端拥有会话与消息事实；WopalSpace 应用服务和官方 App BFF 在宿主组合，不能被底层 Runtime 反向依赖。CLI 启动入口（`serve`/`web`/TUI）保持原生启动与 `Server.listen` 非阻塞于 DSH 锁、备份或迁移，并仅向 `stderr` 单次提示当版 DSH 升级指南链接（`ELLAMAKA_DSH_TOOLS=0` 时静默）。DSH 容器及配置引擎分别见 [DSH](./DESIGN-dsh.md) 与 [Config Consumption](./DESIGN-config-engine.md)。
 
 ## Capability Discovery and Runtime Contracts
 

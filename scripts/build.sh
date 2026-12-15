@@ -193,20 +193,6 @@ ensure_dsh_manifest() {
   fi
 }
 
-# ── DSH runtime lock freshness ─────────────────────────────────
-# Same gate as the manifest: release/CI only verifies the embedded lock binds
-# the current manifest fingerprint; dev builds regenerate when the lock is
-# missing or drifted (only happens after a dependency version bump; the
-# generator's fast path exits in milliseconds when the fingerprint matches).
-ensure_dsh_lock() {
-  local generator="$PROJECT_ROOT/packages/ellamaka-cordis/script/generate-dsh-runtime-lock.ts"
-  if [ -n "${ELLAMAKA_RELEASE:-}" ]; then
-    bun "$generator" --check --quiet
-    return 0
-  fi
-  bun "$generator" --quiet
-}
-
 # ── CLI build ──────────────────────────────────────────────
 
 function build_cli() {
@@ -306,9 +292,8 @@ function build_cli() {
   # Step 1: DSH closure check
   if [ -t 2 ]; then printf "  1/%d  dsh closure   checking..." "$total" >&2; fi
   ensure_dsh_manifest
-  ensure_dsh_lock
   if [ -t 2 ]; then printf "\r\033[K" >&2; fi
-  printf "  1/%d  dsh closure   ✓ manifest + lock ready\n" "$total" >&2
+  printf "  1/%d  dsh closure   ✓ manifest ready\n" "$total" >&2
 
   cd "$PROJECT_ROOT/packages/opencode"
 

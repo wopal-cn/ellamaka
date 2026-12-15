@@ -1,96 +1,138 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { rename } from "node:fs/promises"
+import { execFile } from "node:child_process"
+import { createHash, randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { promisify } from "node:util"
+import semver from "semver"
+import { parse as parseYaml } from "yaml"
 import type { DshRuntimeManifestV1 } from "./manifest.js"
 import { canonicalSerialize } from "./manifest.js"
-import type { DshRuntimeLockV1 } from "./lockfile.js"
-import { validateEmbeddedLock } from "./lockfile.js"
-import { DEFAULT_DSH_RUNTIME_LOCK } from "./embed-lock.js"
-import { closureNameForFingerprint, resolveDshLayout, type DshLayout } from "./status.js"
+import { buildManagedPnpmInvocation, prepareManagedPnpm, type ProfilePnpmInvocation } from "./managed-pnpm.js"
+import { acquireHomeLock, releaseHomeLock } from "./home-lock.js"
+import {
+  closureDirForVersion,
+  closureUsageLockForVersion,
+  dshVersionForManifest,
+  resolveDshLayout,
+  resolveInstallAnchor,
+} from "./status.js"
 import { pickFastestRegistry, type FetchLike } from "./registry.js"
 import type { LogBridge } from "./log.js"
 
-/**
- * Closure materialiser (DESIGN §3.4.5 stages 5-7).
- *
- * The materialiser replays the EMBEDDED lock: the complete transitive
- * dependency tree is resolved at BUILD time (source environment, Arborist) and
- * embedded into the binary; at runtime each locked package is downloaded with
- * `pacote` and extracted into `staging/`. The SEA single-file binary never
- * resolves the dependency tree itself (Arborist's tree solver hangs inside a
- * compiled binary).
- *
- * Pure-injection seams:
- * - `deps.extract` is the download/extract boundary. Production resolves
- *   `pacote.extract`; tests inject a fake that synthesises the closure files.
- * - `deps.fetch` (when provided) drives registry selection; production uses
- *   the global `fetch`. Tests inject a stub so the fastest-registry probe
- *   never hits the network.
- * - `options.lock` overrides the embedded lock (tests inject a synthetic
- *   tree); production defaults to `DEFAULT_DSH_RUNTIME_LOCK`.
- *
- * Staging lifecycle (DESIGN §3.4.7, append-only):
- * - cleared at the start (the caller holds the materialise lock);
- * - on success: the verified staging dir is atomically `rename`d into
- *   `closures/<fingerprint>/` and staging is drained;
- * - on failure: the staging scene is kept for diagnosis; the next materialise
- *   overwrites it. A failed staging never overwrites an activated closure.
- */
+const execFileAsync = promisify(execFile)
 
-/** Extract one package spec into a destination dir (pacote in production). */
-export type ExtractLike = (spec: string, dest: string, opts?: { registry?: string }) => Promise<unknown>
+export const CLOSURE_READY_SCHEMA = "ellamaka.dsh-closure-ready/v1"
+export const CLOSURE_READY_FILE = ".ellamaka-ready.json"
+
+export interface ClosureReadyMarker {
+  readonly schema: typeof CLOSURE_READY_SCHEMA
+  readonly dshVersion: string
+  readonly dependencies: Readonly<Record<string, string>>
+  readonly platform: string
+  readonly arch: string
+  readonly libc?: string
+  readonly lockSha256: string
+}
+
+export interface PnpmRunContext {
+  readonly closureDir: string
+  readonly invocation: ProfilePnpmInvocation
+  readonly registry?: string
+  readonly args: readonly string[]
+}
+
+export type RunPnpmLike = (context: PnpmRunContext) => Promise<void>
 
 export interface MaterializeDeps {
-  extract?: ExtractLike
-  /** Fetch for registry selection; production defaults to global fetch. */
+  /** Custom pnpm runner (tests inject a deterministic fake without network). */
+  runPnpm?: RunPnpmLike
+  /** Fetch for fastest-registry probe; production defaults to global fetch. */
   fetch?: FetchLike
-  /**
-   * Explicit registry override for this materialisation (tests use a local
-   * `file:` tarball source). When set, it wins over the dynamic fastest-registry
-   * probe.
-   */
+  /** Explicit registry override (tests or explicit npm_config_registry). */
   registry?: string
+  /** Optional platform override for cross-platform integrity tests. */
+  platform?: { readonly os: string; readonly arch: string; readonly libc?: string }
+  /** Node executable override for test environments without managed Node. */
+  nodeExecutable?: string
+  /** Timeout for closure-in-use lock (defaults to 0 = immediate conflict failure). */
+  inUseLockTimeoutMs?: number
 }
 
 export interface MaterializeResult {
   /** Absolute path to `@deepseek-ai/dsh/package.json` in the activated closure. */
   readonly anchor: string
-  /** Absolute path to the activated closure directory. */
+  /** Absolute path to the activated closure directory (`closures/<dshVersion>`). */
   readonly closureDir: string
+  readonly dshVersion: string
 }
 
 export interface MaterializeOptions {
   readonly home: string
   readonly manifest: DshRuntimeManifestV1
-  /** The embedded lock to replay; production defaults to the build-time lock. */
-  readonly lock?: DshRuntimeLockV1
+  readonly pnpmDir?: string
+  readonly env?: Record<string, string | undefined>
+  readonly usesElectronNode?: boolean
+  readonly nodeExecutable?: string
   readonly deps?: MaterializeDeps
   readonly log?: LogBridge
 }
 
-/** Production extractor: `pacote.extract` from this package's own dependency. */
-async function createRealExtract(): Promise<ExtractLike> {
-  const { default: pacote } = await import("pacote")
-  return (spec, dest, opts) => pacote.extract(spec, dest, { registry: opts?.registry, ignoreScripts: true })
+export class ClosureInUseError extends Error {
+  readonly code = "DSH_CLOSURE_IN_USE"
+  constructor(dshVersion: string) {
+    super(
+      `AI 助手运行环境 (${dshVersion}) 正在被另一个 Ellamaka 进程使用且需要调整依赖，请退出另一个 Ellamaka 后重试。`,
+    )
+    this.name = "ClosureInUseError"
+  }
 }
 
-/** The global fetch (bun & node 18+). */
 const globalFetch: FetchLike = (url, init) => fetch(url, init)
-
-/**
- * One registry probe per process: the first materialisation measures all
- * candidates and reuses the winner for the rest of the process (subsequent
- * closures are usually already cached, so re-probing would be pure overhead).
- */
 let cachedRegistry: string | undefined
 
-/**
- * Resolve the registry for this materialisation. An explicit `deps.registry`
- * (tests) wins; otherwise probe the candidates with the injected fetch (or the
- * global fetch) and cache the winner per process.
- */
-async function resolveRegistry(deps: MaterializeDeps | undefined): Promise<string> {
+export function resetCachedRegistryForTests(): void {
+  cachedRegistry = undefined
+}
+
+let detectedLibcCache: string | undefined | null = null
+export function detectCurrentHostPlatform(override?: MaterializeDeps["platform"]): {
+  os: string
+  arch: string
+  libc?: string
+} {
+  if (override) return override
+  const os = process.platform
+  const arch = process.arch
+  if (os !== "linux") return { os, arch }
+  if (detectedLibcCache === null) {
+    const envLibc = process.env["OPENCODE_LIBC"]
+    if (envLibc === "musl" || envLibc === "glibc") {
+      detectedLibcCache = envLibc
+    } else {
+      try {
+        const report = process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined
+        detectedLibcCache = report?.header?.glibcVersionRuntime ? "glibc" : "musl"
+      } catch {
+        detectedLibcCache = "glibc"
+      }
+    }
+  }
+  return { os, arch, libc: detectedLibcCache }
+}
+
+function explicitUserRegistry(env?: Record<string, string | undefined>): string | undefined {
+  const source = env ?? process.env
+  const val = source["npm_config_registry"] ?? source["PNPM_CONFIG_REGISTRY"]
+  return val && val.trim().length > 0 ? val.trim() : undefined
+}
+
+async function resolveRegistry(
+  deps: MaterializeDeps | undefined,
+  env?: Record<string, string | undefined>,
+): Promise<string | undefined> {
   if (deps?.registry) return deps.registry
+  const userReg = explicitUserRegistry(env)
+  if (userReg) return undefined
   if (cachedRegistry) return cachedRegistry
   const fetchFn = deps?.fetch ?? globalFetch
   const winner = await pickFastestRegistry(fetchFn)
@@ -98,371 +140,483 @@ async function resolveRegistry(deps: MaterializeDeps | undefined): Promise<strin
   return winner.url
 }
 
-/**
- * Derive the package name from a lock path (`node_modules/<name>` possibly
- * nested under a parent package).
- */
-function packageNameFromLockPath(path: string): string {
-  const marker = path.lastIndexOf("node_modules/")
-  return path.slice(marker + "node_modules/".length)
+function sha256Hex(content: string | Buffer): string {
+  return createHash("sha256").update(content).digest("hex")
 }
 
-/** The staging package.json: the manifest's exact DSH direct dependencies. */
 function closurePackageJson(manifest: DshRuntimeManifestV1): string {
-  return JSON.stringify(
-    {
-      name: "ellamaka-dsh-closure",
-      private: true,
-      type: "module",
-      dependencies: manifest.dependencies,
-    },
-    null,
-    2,
+  return (
+    JSON.stringify(
+      {
+        name: "ellamaka-dsh-closure",
+        private: true,
+        type: "module",
+        dependencies: manifest.dependencies,
+      },
+      null,
+      2,
+    ) + "\n"
   )
 }
 
-/**
- * The on-disk npm lockfile v3 document written into the staging/closure dir:
- * the embedded lock's packages table rendered in standard npm v3 shape. The
- * closure's lock is a copy of the build-time tree, so Inspect/Verify validate
- * against the exact tree the release was built with.
- */
-function lockDocument(lock: DshRuntimeLockV1): string {
-  return JSON.stringify({
-    name: "ellamaka-dsh-closure",
-    lockfileVersion: 3,
-    requires: true,
-    packages: {
-      "": {},
-      ...Object.fromEntries(Object.entries(lock.packages).map(([path, entry]) => [path, { ...entry }])),
-    },
-  })
+function writeAtomic(filePath: string, content: string): void {
+  mkdirSync(dirname(filePath), { recursive: true })
+  const tmp = `${filePath}.tmp-${process.pid}-${randomUUID()}`
+  try {
+    writeFileSync(tmp, content)
+    renameSync(tmp, filePath)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
 }
 
-/**
- * The runtime lock: the npm `package-lock.json` the materialiser writes from
- * the embedded lock. This helper reads the lock from a closure/staging dir and
- * validates that it is a well-formed npm lockfile v3 document (used by content
- * verification and the fast-path inspect: presence + shape).
- */
-export function readRuntimeLock(closureDir: string): Record<string, unknown> | null {
-  const path = join(closureDir, "package-lock.json")
-  if (!existsSync(path)) return null
+export function clearReadyMarker(closureDir: string): void {
+  rmSync(join(closureDir, CLOSURE_READY_FILE), { force: true })
+}
+
+export function readReadyMarker(closureDir: string): ClosureReadyMarker | null {
+  const filePath = join(closureDir, CLOSURE_READY_FILE)
+  if (!existsSync(filePath)) return null
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { lockfileVersion?: unknown; packages?: unknown }
-    if (parsed === null || typeof parsed !== "object") return null
-    if (parsed.lockfileVersion !== 3 || typeof parsed.packages !== "object" || parsed.packages === null) {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<ClosureReadyMarker>
+    if (
+      parsed.schema !== CLOSURE_READY_SCHEMA ||
+      typeof parsed.dshVersion !== "string" ||
+      typeof parsed.dependencies !== "object" ||
+      parsed.dependencies === null ||
+      typeof parsed.platform !== "string" ||
+      typeof parsed.arch !== "string" ||
+      typeof parsed.lockSha256 !== "string"
+    ) {
       return null
     }
-    return parsed
+    return parsed as ClosureReadyMarker
   } catch {
     return null
   }
 }
 
-function anchorFor(layout: DshLayout, closureName: string): string {
-  return join(layout.closuresDir, closureName, "node_modules", "@deepseek-ai", "dsh", "package.json")
+function satisfiesConstraint(actual: string, expected: string): boolean {
+  if (actual === expected) return true
+  const validRange = semver.validRange(expected)
+  if (!validRange) return false
+  return semver.satisfies(actual, validRange, { includePrerelease: true })
 }
 
-/** Clear the staging scene. Called only while holding the materialise lock. */
-async function clearStaging(layout: DshLayout, log?: LogBridge): Promise<void> {
-  if (!existsSync(layout.stagingDir)) return
-  log?.info("materializer.staging.clear", { stagingDir: layout.stagingDir })
-  rmSync(layout.stagingDir, { recursive: true, force: true })
+function matchesPlatformList(value: string | undefined, list: unknown): boolean {
+  if (!Array.isArray(list) || list.length === 0) return true
+  const items = list.filter((entry): entry is string => typeof entry === "string")
+  if (items.length === 0) return true
+  if (value === undefined) return false
+
+  const negated = items.filter((item) => item.startsWith("!")).map((item) => item.slice(1))
+  if (negated.includes(value)) return false
+
+  const positive = items.filter((item) => !item.startsWith("!"))
+  if (positive.length > 0) return positive.includes(value)
+  return true
 }
 
-/**
- * Materialise the closure for `manifest.fingerprint` into `closures/`:
- * validate the embedded lock against the manifest, extract every locked
- * package into `staging/`, verify the staged tree, then atomically activate
- * via rename.
- *
- * Throws on any failure (extract error, staged verification failure, invalid
- * install anchor) so the caller can degrade; a failed run never overwrites an
- * already-activated closure.
- */
-export async function materializeClosure(options: MaterializeOptions): Promise<MaterializeResult> {
-  const layout = resolveDshLayout(options.home)
-  const log = options.log
-  const fingerprint = options.manifest.fingerprint
-  if (!fingerprint) {
-    throw new Error("dsh runtime: manifest has no fingerprint to materialise")
+export function packageAppliesToPlatform(
+  meta: { os?: unknown; cpu?: unknown; libc?: unknown } | undefined,
+  platform: { os: string; arch: string; libc?: string },
+): boolean {
+  if (!meta) return true
+  if (!matchesPlatformList(platform.os, meta.os)) return false
+  if (!matchesPlatformList(platform.arch, meta.cpu)) return false
+  if (meta.libc !== undefined && platform.os === "linux") {
+    if (!matchesPlatformList(platform.libc ?? "glibc", meta.libc)) return false
   }
-  const closureName = closureNameForFingerprint(fingerprint)
-  const closureDir = join(layout.closuresDir, closureName)
-  const lock = options.lock ?? DEFAULT_DSH_RUNTIME_LOCK
+  return true
+}
 
-  // Drift gate: the lock must bind this exact manifest (see lockfile.ts).
-  validateEmbeddedLock(lock, options.manifest)
+function parsePackageKeyNameVersion(key: string): { name: string; version: string; baseKey: string } | null {
+  // Examples:
+  //   "@deepseek-ai/dsh@0.3.0-rc.1(abc)" -> name: "@deepseek-ai/dsh", version: "0.3.0-rc.1", baseKey: "@deepseek-ai/dsh@0.3.0-rc.1"
+  //   "yaml@2.9.0" -> name: "yaml", version: "2.9.0", baseKey: "yaml@2.9.0"
+  const peerIdx = key.indexOf("(")
+  const baseKey = peerIdx === -1 ? key : key.slice(0, peerIdx)
+  const searchFrom = baseKey.startsWith("@") ? baseKey.indexOf("/") + 1 : 0
+  const atIdx = baseKey.indexOf("@", searchFrom)
+  if (atIdx <= 0) return null
+  const name = baseKey.slice(0, atIdx)
+  const version = baseKey.slice(atIdx + 1)
+  if (!name || !version) return null
+  return { name, version, baseKey }
+}
 
-  // Append-only: never overwrite a complete, working closure of this
-  // fingerprint. A damaged closure (missing anchor / direct deps) is treated
-  // as missing and re-materialised (DESIGN §3.4.7).
-  if (isClosureComplete(closureDir, options.manifest)) {
-    log?.info("materializer.activate.skip", { closureDir, reason: "exists" })
-    return { anchor: anchorFor(layout, closureName), closureDir }
+function resolveSnapshotDepKey(depName: string, versionSpec: string): string {
+  // In pnpm v9 lockfiles, snapshot dep values can be "0.3.0-rc.1", "0.3.0-rc.1(peer)", or "npm:@pkg@1.0.0"
+  if (versionSpec.startsWith("@") || versionSpec.includes("@")) {
+    const paren = versionSpec.indexOf("(")
+    const head = paren === -1 ? versionSpec : versionSpec.slice(0, paren)
+    const searchFrom = head.startsWith("@") ? head.indexOf("/") + 1 : 0
+    if (head.includes("@", searchFrom)) return versionSpec
   }
-  if (existsSync(closureDir)) {
-    log?.warn("materializer.activate.replace", { closureDir, reason: "damaged" })
-    rmSync(closureDir, { recursive: true, force: true })
+  return `${depName}@${versionSpec}`
+}
+
+interface ParsedLockDocument {
+  importers?: { "."?: { dependencies?: Record<string, { specifier?: string; version?: string }> } }
+  packages?: Record<string, { os?: unknown; cpu?: unknown; libc?: unknown }>
+  snapshots?: Record<
+    string,
+    {
+      optional?: boolean
+      dependencies?: Record<string, string>
+      optionalDependencies?: Record<string, string>
+    }
+  >
+}
+
+function verifyPackageOnDisk(pkgDir: string, expectedName: string, expectedVersion: string): void {
+  const pkgJsonPath = join(pkgDir, "package.json")
+  if (!existsSync(pkgJsonPath)) {
+    throw new Error(`dsh runtime: missing package.json for ${expectedName}@${expectedVersion} at ${pkgDir}`)
   }
-
-  // Self-managed staging: clear any leftover scene from a previous run.
-  await clearStaging(layout, log)
-
-  // Select the fastest reachable registry for this user (per-process cache).
-  const registry = await resolveRegistry(options.deps)
-  log?.info("materializer.registry", { registry })
-
-  // Stage the manifest + the embedded lock (on-disk npm v3 copy) BEFORE the
-  // extracts, so verification (B-02/B-03) can run against the staged tree.
-  mkdirSync(layout.stagingDir, { recursive: true })
-  writeFileSync(join(layout.stagingDir, "package.json"), closurePackageJson(options.manifest))
-  writeFileSync(join(layout.stagingDir, "package-lock.json"), lockDocument(lock))
-  writeFileSync(join(layout.stagingDir, "runtime-manifest.json"), JSON.stringify(options.manifest))
-  log?.info("materializer.stage", { fingerprint, packages: Object.keys(lock.packages).length, registry })
-
-  const extract = options.deps?.extract ?? (await createRealExtract())
-
-  // Download-extract every locked package into its node_modules path.
-  // Failures reject the run; staging is kept for diagnosis (DESIGN §3.4.7).
-  try {
-    await extractAll(lock, layout.stagingDir, extract, registry, log)
-  } catch (error) {
-    throw new Error(`dsh runtime: staged closure extraction failed: ${(error as Error).message}`)
-  }
-
-  // Verify the staged tree CONTENT before activation (B-02). Existence alone is
-  // not enough: a staged direct dep installed at the wrong version must fail
-  // here, keep staging for diagnosis, and never activate. This runs the same
-  // full verifyClosureContent() used by the fast-path inspect (canonical
-  // runtime-manifest compare + runtime-lock shape + pinned dep versions).
-  const stagedClosureDir = layout.stagingDir
-  const missing = directDepsMissingOnDisk({
-    closureDir: stagedClosureDir,
-    manifest: options.manifest,
-  })
-  const stagedAnchor = join(stagedClosureDir, "node_modules", "@deepseek-ai", "dsh", "package.json")
-  if (missing.length > 0 || !existsSync(stagedAnchor)) {
+  const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as { name?: unknown; version?: unknown }
+  if (pkg.name !== expectedName || pkg.version !== expectedVersion) {
     throw new Error(
-      `dsh runtime: staged closure verification failed (missing ${[stagedAnchor, ...missing].filter(Boolean).join(", ")})`,
+      `dsh runtime: closure package mismatch at ${pkgDir}: found ${String(pkg.name)}@${String(pkg.version)}, expected ${expectedName}@${expectedVersion}`,
     )
   }
-  try {
-    verifyClosureContent(stagedClosureDir, options.manifest)
-  } catch (error) {
-    // Keep staging for diagnosis; never activate a wrong-version tree (B-02).
-    log?.warn("materializer.verify.staged.failed", { error })
-    throw new Error(`dsh runtime: staged closure content verification failed: ${(error as Error).message}`)
-  }
-  log?.info("materializer.verify", { fingerprint, packages: Object.keys(options.manifest.dependencies).length })
-
-  // Atomically activate: rename staging → closures/<fingerprint>.
-  mkdirSync(dirname(closureDir), { recursive: true })
-  if (existsSync(closureDir)) {
-    // Another process activated the same closure while we installed; adopt it.
-    await clearStaging(layout, log)
-    log?.info("materializer.activate.adopt", { closureDir })
-    return { anchor: anchorFor(layout, closureName), closureDir }
-  }
-  await rename(layout.stagingDir, closureDir)
-  writeFileSync(join(closureDir, "runtime-manifest.json"), JSON.stringify(options.manifest))
-  log?.info("materializer.activate", { closureDir, fingerprint })
-  return { anchor: anchorFor(layout, closureName), closureDir }
 }
 
 /**
- * Extract every locked package with bounded concurrency (the SEA binary's
- * network stack is reliable for concurrent small downloads; 16 keeps peak
- * memory modest while saturating the fastest registry's throughput).
- *
- * Optional packages (npm `optionalDependencies`, e.g. platform-specific
- * native-binding packages like `@koromix/koffi-*`) follow npm semantics: a
- * download/extract failure is skipped with a warning, never failing the whole
- * closure. A registry mirror may legitimately lack a platform package that
- * the official registry serves. Required packages always fail hard — a missing
- * required package is a genuine tree defect that must surface.
+ * Full structural and content integrity check for a closure directory:
+ * 1. Valid `.ellamaka-ready.json` matching exact DSH version, dependencies, platform, and lock hash.
+ * 2. Closure `package.json` dependencies match `manifest.dependencies`.
+ * 3. Parses `pnpm-lock.yaml` and walks the reachable graph from root dependencies,
+ *    filtering by target platform (`os`/`cpu`/`libc`), and verifies EVERY applicable
+ *    installed package exists on disk with matching name & version via `.modules.yaml`
+ *    `hoistedLocations` (or `node_modules/<name>`).
  */
-async function extractAll(
-  lock: DshRuntimeLockV1,
-  stagingDir: string,
-  extract: ExtractLike,
-  registry: string,
-  log?: LogBridge,
-): Promise<void> {
-  const paths = Object.keys(lock.packages)
-  const CONCURRENCY = 16
-  let cursor = 0
-  let done = 0
-  let skippedOptional = 0
-  const worker = async () => {
-    while (cursor < paths.length) {
-      const path = paths[cursor++]
-      const entry = lock.packages[path]!
-      const spec = `${packageNameFromLockPath(path)}@${entry.version}`
-      const dest = join(stagingDir, ...path.split("/"))
-      try {
-        await extract(spec, dest, { registry })
-      } catch (error) {
-        if (entry.optional === true) {
-          skippedOptional++
-          log?.warn("materializer.extract.optional.skip", {
-            package: spec,
-            error: (error as Error).message,
-          })
-          // Pacote may leave a partial directory behind on failure; a skipped
-          // optional package must not shadow a later activation's verification.
-          rmSync(dest, { recursive: true, force: true })
-          done++
-          continue
-        }
-        // A required package can fail transiently (registry blip, concurrent
-        // cache write). Retry once before failing the whole closure, and name
-        // the package so staging diagnosis is actionable.
-        log?.warn("materializer.extract.retry", {
-          package: spec,
-          error: error instanceof Error ? error.message : String(error),
-        })
-        rmSync(dest, { recursive: true, force: true })
-        try {
-          await extract(spec, dest, { registry })
-        } catch (retryError) {
-          const message = retryError instanceof Error ? retryError.message : String(retryError)
-          throw new Error(`required package ${spec} failed twice: ${message}`, { cause: retryError })
-        }
-      }
-      done++
-      if (done % 64 === 0) {
-        log?.info("materializer.extract.progress", { done, total: paths.length })
-      }
+export function verifyClosureContent(
+  closureDir: string,
+  manifest: DshRuntimeManifestV1,
+  platformOverride?: MaterializeDeps["platform"],
+): void {
+  const dshVersion = dshVersionForManifest(manifest)
+  const platform = detectCurrentHostPlatform(platformOverride)
+
+  const lockPath = join(closureDir, "pnpm-lock.yaml")
+  if (!existsSync(lockPath)) {
+    throw new Error("dsh runtime: closure pnpm-lock.yaml is missing")
+  }
+  const lockRaw = readFileSync(lockPath, "utf8")
+  const lockSha256 = sha256Hex(lockRaw)
+
+  const ready = readReadyMarker(closureDir)
+  if (!ready) {
+    throw new Error("dsh runtime: closure readiness marker (.ellamaka-ready.json) is missing or invalid")
+  }
+  if (ready.dshVersion !== dshVersion) {
+    throw new Error(`dsh runtime: closure ready marker dshVersion ${ready.dshVersion} !== ${dshVersion}`)
+  }
+  if (canonicalSerialize(ready.dependencies) !== canonicalSerialize(manifest.dependencies)) {
+    throw new Error("dsh runtime: closure ready marker dependencies do not match manifest")
+  }
+  if (ready.platform !== platform.os || ready.arch !== platform.arch || (ready.libc ?? undefined) !== platform.libc) {
+    throw new Error(
+      `dsh runtime: closure ready marker platform ${ready.platform}-${ready.arch} does not match ${platform.os}-${platform.arch}`,
+    )
+  }
+  if (ready.lockSha256 !== lockSha256) {
+    throw new Error("dsh runtime: closure pnpm-lock.yaml changed after readiness marker was written")
+  }
+
+  const pkgPath = join(closureDir, "package.json")
+  if (!existsSync(pkgPath)) {
+    throw new Error("dsh runtime: closure package.json is missing")
+  }
+  const closurePkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { dependencies?: unknown }
+  if (canonicalSerialize(closurePkg.dependencies) !== canonicalSerialize(manifest.dependencies)) {
+    throw new Error("dsh runtime: closure package.json dependencies do not match manifest")
+  }
+
+  // Verify exact install anchor and direct constraints first.
+  const anchorPkgPath = join(closureDir, "node_modules", "@deepseek-ai", "dsh", "package.json")
+  verifyPackageOnDisk(dirname(anchorPkgPath), "@deepseek-ai/dsh", dshVersion)
+  for (const [depName, constraint] of Object.entries(manifest.dependencies)) {
+    const depPkgPath = join(closureDir, "node_modules", ...depName.split("/"), "package.json")
+    if (!existsSync(depPkgPath)) {
+      throw new Error(`dsh runtime: missing direct dependency ${depName}`)
+    }
+    const parsed = JSON.parse(readFileSync(depPkgPath, "utf8")) as { name?: unknown; version?: unknown }
+    if (
+      parsed.name !== depName ||
+      typeof parsed.version !== "string" ||
+      !satisfiesConstraint(parsed.version, constraint)
+    ) {
+      throw new Error(
+        `dsh runtime: dependency ${depName} version ${String(parsed.version)} does not satisfy ${constraint}`,
+      )
     }
   }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, paths.length) }, worker))
-  log?.info("materializer.extract.done", {
-    packages: done,
-    ...(skippedOptional > 0 ? { skippedOptional } : {}),
-  })
-}
 
-/** Direct dependency package.json paths missing under a closure dir. */
-function directDepsMissingOnDisk(options: { closureDir: string; manifest: DshRuntimeManifestV1 }): string[] {
-  const missing: string[] = []
-  for (const name of Object.keys(options.manifest.dependencies)) {
-    const pkgPath = join(options.closureDir, "node_modules", ...name.split("/"), "package.json")
-    if (!existsSync(pkgPath)) missing.push(name)
+  const lock = parseYaml(lockRaw) as ParsedLockDocument | null
+  if (!lock || typeof lock !== "object" || !lock.importers?.["."]?.dependencies || !lock.packages || !lock.snapshots) {
+    throw new Error("dsh runtime: closure pnpm-lock.yaml is incomplete or invalid")
   }
-  return missing
-}
 
-/**
- * Verify the closure's CONTENT against the embedded manifest (B-03). A closure
- * whose files merely exist is not trustworthy: a tampered
- * `runtime-manifest.json`, a truncated/corrupt `package-lock.json`, or a
- * direct dependency installed at the wrong version must be treated as damaged
- * and re-materialised.
- *
- * Checks:
- * 1. `runtime-manifest.json` is canonical-identical to the embedded manifest
- *    (fingerprint-exact — object-key order is normalised, so the materialiser's
- *    plain `JSON.stringify` write and the generator's canonical write compare
- *    equal for the same content).
- * 2. `package-lock.json` is a well-formed npm lockfile v3 document (parses as
- *    JSON with `lockfileVersion === 3` and a `packages` object). A truncated
- *    or corrupt lock fails to parse and marks the closure damaged; the lock is
- *    the on-disk copy of the build-time embedded lock.
- * 3. every direct dependency's installed `node_modules/<pkg>/package.json`
- *    `version` equals the manifest's exact version. The DSH manifest pins
- *    exact versions, so an exact string compare is the intended fingerprint
- *    semantics; a range spec would never be emitted by the generator.
- *
- * Throws on the first mismatch.
- */
-function verifyClosureContent(closureDir: string, manifest: DshRuntimeManifestV1): void {
-  const stored = JSON.parse(readFileSync(join(closureDir, "runtime-manifest.json"), "utf8")) as unknown
-  if (canonicalSerialize(stored) !== canonicalSerialize(manifest)) {
-    throw new Error("dsh runtime: closure runtime-manifest.json does not match the embedded manifest")
+  // Verify lockfile root importer dependencies cover & satisfy manifest dependencies.
+  const importerDeps = lock.importers["."].dependencies
+  for (const [name, expected] of Object.entries(manifest.dependencies)) {
+    const recorded = importerDeps[name]
+    const versionPart = recorded?.version ? recorded.version.replace(/\(.*\)$/, "") : undefined
+    if (!versionPart || !satisfiesConstraint(versionPart, expected)) {
+      throw new Error(
+        `dsh runtime: pnpm-lock.yaml root dependency ${name} (${versionPart}) does not satisfy ${expected}`,
+      )
+    }
   }
-  // On-disk lock (B-03): the closure must carry a well-formed npm lockfile v3
-  // document — the copy of the build-time embedded lock the materialiser
-  // wrote at extraction time. Presence + shape is the binding, so a missing,
-  // truncated, or malformed lock marks the closure damaged.
-  if (readRuntimeLock(closureDir) === null) {
-    throw new Error("dsh runtime: closure package-lock.json is missing or malformed")
+
+  // Read hoistedLocations from `.modules.yaml` when available for exact disk locations.
+  let hoistedLocations: Record<string, string[]> | undefined
+  const modulesYamlPath = join(closureDir, "node_modules", ".modules.yaml")
+  if (existsSync(modulesYamlPath)) {
+    const parsedModules = parseYaml(readFileSync(modulesYamlPath, "utf8")) as {
+      hoistedLocations?: Record<string, string[]>
+    } | null
+    hoistedLocations = parsedModules?.hoistedLocations
   }
-  for (const name of Object.keys(manifest.dependencies)) {
-    const pinned = manifest.dependencies[name]
-    const pkgPath = join(closureDir, "node_modules", ...name.split("/"), "package.json")
-    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: unknown }
-    if (pkg.version !== pinned) {
-      throw new Error(`dsh runtime: closure dependency "${name}" is ${String(pkg.version)}, expected ${pinned}`)
+
+  // Traverse reachable dependency graph from root importer, verifying all platform-applicable packages.
+  const visited = new Set<string>()
+  const queue: Array<{ snapshotKey: string; optionalEdge: boolean }> = Object.entries(importerDeps).map(
+    ([name, entry]) => ({
+      snapshotKey: resolveSnapshotDepKey(name, entry.version ?? ""),
+      optionalEdge: false,
+    }),
+  )
+
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (visited.has(current.snapshotKey)) continue
+    visited.add(current.snapshotKey)
+
+    const meta = parsePackageKeyNameVersion(current.snapshotKey)
+    if (!meta) continue
+    const pkgMeta = lock.packages[meta.baseKey]
+    const snap = lock.snapshots[current.snapshotKey]
+    const applicable = packageAppliesToPlatform(pkgMeta, platform)
+
+    if (!applicable) {
+      // Incompatible platform optional dependency must not cause failure; ensure it wasn't mistakenly required.
+      if (!current.optionalEdge && snap && !snap.optional) {
+        throw new Error(
+          `dsh runtime: required package ${meta.baseKey} is incompatible with ${platform.os}-${platform.arch}`,
+        )
+      }
+      continue
+    }
+
+    if (!snap) {
+      if (current.optionalEdge) continue
+      throw new Error(`dsh runtime: pnpm-lock.yaml snapshot missing for ${current.snapshotKey}`)
+    }
+
+    const mappedPaths = hoistedLocations?.[current.snapshotKey]
+    if (mappedPaths && mappedPaths.length > 0) {
+      for (const relPath of mappedPaths) {
+        verifyPackageOnDisk(join(closureDir, relPath), meta.name, meta.version)
+      }
+    } else {
+      verifyPackageOnDisk(join(closureDir, "node_modules", ...meta.name.split("/")), meta.name, meta.version)
+    }
+
+    for (const [depName, depSpec] of Object.entries(snap.dependencies ?? {})) {
+      queue.push({ snapshotKey: resolveSnapshotDepKey(depName, depSpec), optionalEdge: false })
+    }
+    for (const [depName, depSpec] of Object.entries(snap.optionalDependencies ?? {})) {
+      queue.push({ snapshotKey: resolveSnapshotDepKey(depName, depSpec), optionalEdge: true })
     }
   }
 }
 
-/**
- * Whether a closure directory is complete for the given manifest: manifest +
- * lock + runtime-manifest present, the `@deepseek-ai/dsh` anchor present, every
- * direct dependency installed, AND the closure content matches the embedded
- * manifest (fingerprint-exact manifest + pinned dependency versions). Used by
- * the fast-path validate and by the append-only activate guard (a damaged or
- * tampered closure must be re-materialised, DESIGN §3.4.7).
- */
-function isClosureComplete(closureDir: string, manifest: DshRuntimeManifestV1): boolean {
-  if (!existsSync(join(closureDir, "package.json"))) return false
-  if (!existsSync(join(closureDir, "package-lock.json"))) return false
-  if (!existsSync(join(closureDir, "runtime-manifest.json"))) return false
-  if (!existsSync(join(closureDir, "node_modules", "@deepseek-ai", "dsh", "package.json"))) return false
-  if (directDepsMissingOnDisk({ closureDir, manifest }).length > 0) return false
+function isClosureComplete(
+  closureDir: string,
+  manifest: DshRuntimeManifestV1,
+  platformOverride?: MaterializeDeps["platform"],
+): boolean {
   try {
-    verifyClosureContent(closureDir, manifest)
+    verifyClosureContent(closureDir, manifest, platformOverride)
     return true
   } catch {
     return false
   }
 }
 
-/**
- * Verify an already-activated closure on disk (stage Inspect / fast path).
- * Returns the install anchor when the closure is complete, `null` when the
- * closure is missing or damaged (e.g. the `@deepseek-ai/dsh` anchor is gone,
- * a direct dependency is missing, or the embedded manifest is absent).
- */
+/** Verify an already-activated version-keyed closure on disk. */
 export function validateClosureOnDisk(options: {
   home: string
   manifest: DshRuntimeManifestV1
   deps?: MaterializeDeps
 }): string | null {
-  const layout = resolveDshLayout(options.home)
-  const fingerprint = options.manifest.fingerprint
-  if (!fingerprint) return null
-  const closureName = closureNameForFingerprint(fingerprint)
-  const closureDir = join(layout.closuresDir, closureName)
-  if (!isClosureComplete(closureDir, options.manifest)) return null
-  return anchorFor(layout, closureName)
+  try {
+    const dshVersion = dshVersionForManifest(options.manifest)
+    const closureDir = closureDirForVersion(options.home, dshVersion)
+    if (!isClosureComplete(closureDir, options.manifest, options.deps?.platform)) return null
+    return resolveInstallAnchor(options.home, options.manifest).path
+  } catch {
+    return null
+  }
 }
 
-/**
- * Integrity verification (DESIGN §3.4.5 stage 6 / Out of Scope note).
- *
- * Every package's content is exactly what the embedded lock pins: the
- * extraction step downloads the precise version per lock entry, and the
- * runtime's own check here is structural AND content-exact — every direct
- * dependency's package.json must be present under the closure, the stored
- * `runtime-manifest.json` must be canonical-identical to the embedded
- * manifest, and every pinned dependency version must match (B-03). A damaged
- * closure is signalled by throwing.
- */
+/** Integrity check throwing an actionable error when missing or damaged. */
 export async function checkClosureIntegrity(options: {
   home: string
   manifest: DshRuntimeManifestV1
   deps?: MaterializeDeps
 }): Promise<void> {
-  const layout = resolveDshLayout(options.home)
-  const closureName = closureNameForFingerprint(options.manifest.fingerprint ?? "")
-  const closureDir = join(layout.closuresDir, closureName)
-  const missing = directDepsMissingOnDisk({ closureDir, manifest: options.manifest })
-  if (missing.length > 0) {
-    throw new Error(`dsh runtime: closure integrity verification failed, missing packages: ${missing.join(", ")}`)
+  const dshVersion = dshVersionForManifest(options.manifest)
+  const closureDir = closureDirForVersion(options.home, dshVersion)
+  verifyClosureContent(closureDir, options.manifest, options.deps?.platform)
+}
+
+async function defaultRunPnpm(ctx: PnpmRunContext): Promise<void> {
+  const args = [...ctx.invocation.args, ...ctx.args]
+  const res = await execFileAsync(ctx.invocation.command, args, {
+    cwd: ctx.closureDir,
+    env: ctx.invocation.env,
+    windowsHide: true,
+    maxBuffer: 16 * 1024 * 1024,
+  })
+  void res
+}
+
+function buildInstallArgs(storeDir: string, registry: string | undefined): string[] {
+  const args = [
+    "install",
+    "--ignore-scripts",
+    "--config.node-linker=hoisted",
+    "--config.auto-install-peers=true",
+    `--config.store-dir=${storeDir}`,
+  ]
+  if (registry) args.push(`--config.registry=${registry}`)
+  return args
+}
+
+function publishVerifiedClosureState(
+  closureDir: string,
+  manifest: DshRuntimeManifestV1,
+  platform: { os: string; arch: string; libc?: string },
+): void {
+  const dshVersion = dshVersionForManifest(manifest)
+  const lockRaw = readFileSync(join(closureDir, "pnpm-lock.yaml"), "utf8")
+  const lockSha256 = sha256Hex(lockRaw)
+  writeAtomic(join(closureDir, "runtime-manifest.json"), `${canonicalSerialize(manifest)}\n`)
+  const ready: ClosureReadyMarker = {
+    schema: CLOSURE_READY_SCHEMA,
+    dshVersion,
+    dependencies: manifest.dependencies,
+    platform: platform.os,
+    arch: platform.arch,
+    ...(platform.libc ? { libc: platform.libc } : {}),
+    lockSha256,
   }
-  verifyClosureContent(closureDir, options.manifest)
+  writeAtomic(join(closureDir, CLOSURE_READY_FILE), `${canonicalSerialize(ready)}\n`)
+  // Verify again right after writing `.ellamaka-ready.json` so disk state is airtight.
+  verifyClosureContent(closureDir, manifest, platform)
+}
+
+/**
+ * Materialise or repair the version-keyed DSH closure (`$WOPAL_HOME/dsh/closures/<dshVersion>/`)
+ * using bundled `pnpm.mjs` + `worker.js` and the shared store.
+ *
+ * Protection rules:
+ * - Acquires `closure-<dshVersion>.lock` in `exclusive` mode; fails immediately with
+ *   `ClosureInUseError` (`DSH_CLOSURE_IN_USE`) if any process holds a live shared lease.
+ * - Clears `.ellamaka-ready.json` BEFORE making any in-place dependency or repair mutation,
+ *   ensuring interrupted updates force a full verify & repair on the next start.
+ * - Retries cleanly (deleting `node_modules` and `pnpm-lock.yaml` while reusing the shared
+ *   pnpm store) if incremental update/repair cannot recover.
+ */
+export async function materializeClosure(options: MaterializeOptions): Promise<MaterializeResult> {
+  const layout = resolveDshLayout(options.home)
+  const log = options.log
+  const dshVersion = dshVersionForManifest(options.manifest)
+  const closureDir = closureDirForVersion(options.home, dshVersion)
+  const usageLockPath = closureUsageLockForVersion(options.home, dshVersion)
+  const platform = detectCurrentHostPlatform(options.deps?.platform)
+  const anchor = resolveInstallAnchor(options.home, options.manifest).path
+
+  const usageToken = await acquireHomeLock(usageLockPath, "exclusive", options.deps?.inUseLockTimeoutMs ?? 0)
+  if (!usageToken) {
+    throw new ClosureInUseError(dshVersion)
+  }
+
+  try {
+    if (isClosureComplete(closureDir, options.manifest, platform)) {
+      log?.info("materializer.activate.skip", { closureDir, dshVersion, reason: "exists" })
+      return { anchor, closureDir, dshVersion }
+    }
+
+    const pnpm = await prepareManagedPnpm({
+      wopalHome: options.home,
+      pnpmDir: options.pnpmDir,
+      env: options.env,
+    })
+    const nodeExec = options.deps?.nodeExecutable ?? options.nodeExecutable ?? process.execPath
+    const invocation = buildManagedPnpmInvocation({
+      wopalHome: options.home,
+      nodeExecutable: nodeExec,
+      pnpmMjsPath: pnpm.pnpmMjs,
+      usesElectronNode: options.usesElectronNode,
+      parentEnv: options.env,
+    })
+
+    const registry = await resolveRegistry(options.deps, options.env)
+    const runPnpm = options.deps?.runPnpm ?? defaultRunPnpm
+    const installArgs = buildInstallArgs(layout.storeDir, registry)
+
+    log?.info("materializer.prepare.start", {
+      dshVersion,
+      closureDir,
+      registry: registry ?? "user-configured",
+    })
+
+    // In-place update/repair MUST delete `.ellamaka-ready.json` BEFORE modifying
+    // `package.json` or `node_modules`.
+    clearReadyMarker(closureDir)
+    mkdirSync(closureDir, { recursive: true })
+    writeAtomic(join(closureDir, "package.json"), closurePackageJson(options.manifest))
+
+    let attempt1Error: Error | undefined
+    try {
+      await runPnpm({ closureDir, invocation, registry, args: installArgs })
+      publishVerifiedClosureState(closureDir, options.manifest, platform)
+      log?.info("materializer.activate", { closureDir, dshVersion, mode: "incremental" })
+      return { anchor, closureDir, dshVersion }
+    } catch (error) {
+      attempt1Error = error instanceof Error ? error : new Error(String(error))
+      log?.warn("materializer.repair.reinstall", {
+        closureDir,
+        dshVersion,
+        reason: attempt1Error.message,
+      })
+    }
+
+    // Attempt 1 failed or left unverifiable tree: wipe closure tree (preserving shared store!)
+    // and perform a clean reinstall. `.ellamaka-ready.json` stays cleared on failure.
+    clearReadyMarker(closureDir)
+    rmSync(join(closureDir, "node_modules"), { recursive: true, force: true })
+    rmSync(join(closureDir, "pnpm-lock.yaml"), { force: true })
+    writeAtomic(join(closureDir, "package.json"), closurePackageJson(options.manifest))
+
+    try {
+      await runPnpm({ closureDir, invocation, registry, args: installArgs })
+      publishVerifiedClosureState(closureDir, options.manifest, platform)
+      log?.info("materializer.activate", { closureDir, dshVersion, mode: "clean-reinstall" })
+      return { anchor, closureDir, dshVersion }
+    } catch (cleanError) {
+      clearReadyMarker(closureDir)
+      const message = cleanError instanceof Error ? cleanError.message : String(cleanError)
+      throw new Error(
+        `dsh runtime: closure install failed for ${dshVersion} (incremental: ${attempt1Error.message}; clean: ${message})`,
+      )
+    }
+  } finally {
+    await releaseHomeLock(usageLockPath, usageToken)
+  }
 }

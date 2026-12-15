@@ -1,20 +1,20 @@
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import type { DshRuntimeManifestV1 } from "./manifest.js"
-import type { DshRuntimeLockV1 } from "./lockfile.js"
 import type { DshRuntimeApi } from "./loader.js"
+import type { DshProfileName } from "./profile-resources.js"
+import type { ManagedNodeDeps, ManagedNodeOwner } from "./managed-node.js"
 import {
   MATERIALIZE_TIMEOUT_MS,
-  closureNameForFingerprint,
+  closureDirForVersion,
+  dshVersionForManifest,
   isDshEnabled,
-  resolveDshLayout,
   resolveInstallAnchor,
   type DshRuntimeStatus,
 } from "./status.js"
-import type { ExtractLike } from "./materializer.js"
+import { ClosureInUseError, type MaterializeDeps, type PnpmRunContext, type RunPnpmLike } from "./materializer.js"
 import { createDshLogger, type DshLoggerOptions, type LogBridge } from "./log.js"
 import { DEFAULT_DSH_RUNTIME_MANIFEST } from "./embed-manifest.js"
-import { acquireDshHomeRuntimeAccess } from "./home-guard.js"
+import { acquireDshHomeRuntimeAccess, formatDshFailureMessage } from "./home-guard.js"
 import { createDshPreparationService } from "./preparation.js"
 
 // Re-export the wiring surface entries consume from `@wopal/ellamaka-cordis/runtime`
@@ -23,16 +23,71 @@ import { createDshPreparationService } from "./preparation.js"
 export { DEFAULT_DSH_RUNTIME_MANIFEST }
 export { DSH_CLOSURE_VERSION } from "./closure-version.js"
 export {
+  MIGRATION_ID_5_TO_6,
+  autoMigrationMarkerPath,
+  beginManualDshMigration,
+  beginWithdrawDshMigration,
+  completeManualDshMigration,
+  finishWithdrawDshMigration,
+  migratingFailureReason,
+  recoverAutoDshMigration,
   acquireDshHomeRuntimeAccess,
+  checkActiveDshVersionConflict,
+  formatDshFailureMessage,
+  hasLiveInstallationUsers,
   prepareDshHome,
+  readActiveInstallation,
   readDshHomeState,
   withDshHomeExclusiveAccess,
 } from "./home-guard.js"
+export { createAutoMigration5To6, restoreAutoMigration } from "./migrations/run-5-to-6.js"
+export { inspectMigration5To6 } from "./migrations/inspect-5-to-6.js"
+export type {
+  DshAutoMigration,
+  DshHomeMigratingPhase,
+  DshMigrationPath,
+  DshMigrationTransitionResult,
+  ActiveInstallationRecord,
+  DshHomeFailureReason,
+  DshHomeRuntimeAccessResult,
+  DshHomeRuntimeLease,
+} from "./home-guard.js"
 export { createDshPreparationContributors, createDshPreparationService } from "./preparation.js"
-export { MANAGED_NODE_VERSION, managedNodePaths, inspectManagedNode, mayDeleteManagedNode } from "./managed-node.js"
-export type { ManagedNodeOwner, ManagedNodeRecord } from "./managed-node.js"
-export type { DshHomeFailureReason, DshHomeRuntimeAccessResult, DshHomeRuntimeLease } from "./home-guard.js"
-export { resolveInstallAnchor } from "./status.js"
+export {
+  MANAGED_NODE_VERSION,
+  managedNodeAsset,
+  managedNodePaths,
+  inspectManagedNode,
+  mayDeleteManagedNode,
+} from "./managed-node.js"
+export type { ManagedNodeDeps, ManagedNodeOwner, ManagedNodeRecord } from "./managed-node.js"
+export {
+  MANAGED_PNPM_VERSION,
+  ManagedPnpmError,
+  buildManagedPnpmInvocation,
+  getRegisteredEmbeddedPnpmAssets,
+  inspectManagedPnpm,
+  managedPnpmPaths,
+  prepareManagedPnpm,
+  registerEmbeddedPnpmAssets,
+} from "./managed-pnpm.js"
+export type { EmbeddedPnpmAssets, ProfilePnpmInvocation, ResolvedManagedPnpm } from "./managed-pnpm.js"
+export {
+  CLOSURE_READY_FILE,
+  CLOSURE_READY_SCHEMA,
+  ClosureInUseError,
+  detectCurrentHostPlatform,
+} from "./materializer.js"
+export { canonicalSerialize } from "./manifest.js"
+export type { MaterializeDeps, PnpmRunContext, RunPnpmLike } from "./materializer.js"
+export {
+  closureDirForVersion,
+  closureUsageLockForVersion,
+  dshVersionForManifest,
+  materializeLockForVersion,
+  resolveDshLayout,
+  resolveInstallAnchor,
+} from "./status.js"
 export { pickFastestRegistry, CANDIDATE_REGISTRIES, DEFAULT_REGISTRY } from "./registry.js"
 export type { RegistryCandidate, RegistryProbeResult } from "./registry.js"
 export type { InstallAnchor } from "./status.js"
@@ -84,9 +139,8 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<unknown>
  */
 export type LoaderResolver = (installAnchor: string) => unknown
 
-export interface ManagerDeps {
+export interface ManagerDeps extends MaterializeDeps {
   fetch?: FetchLike
-  extract?: ExtractLike
   /**
    * Loader-resolution hook. When omitted, `finishReady` runs a structural
    * loadability check on the closure's `@deepseek-ai/dsh` package.json.
@@ -105,8 +159,12 @@ export interface InitializeDshOptions {
   readonly print?: boolean
   readonly entry: "serve" | "web" | "tui" | "init"
   readonly manifest: DshRuntimeManifestV1
-  /** The embedded lock to materialise from; defaults to the build-time lock. */
-  readonly lock?: DshRuntimeLockV1
+  readonly profiles?: readonly DshProfileName[]
+  readonly legacyAdoptionConfirmed?: boolean
+  readonly pnpmDir?: string
+  readonly usesElectronNode?: boolean
+  readonly nodeOwner?: ManagedNodeOwner
+  readonly managedNodeDeps?: ManagedNodeDeps
   readonly deps?: ManagerDeps
   /** For tests: explicit env instead of `process.env`. */
   readonly env?: Record<string, string | undefined>
@@ -120,14 +178,13 @@ export interface InitializeDshOptions {
 interface ManagerContext {
   readonly options: InitializeDshOptions
   readonly log: LogBridge
-  readonly fingerprint: string
-  readonly closureName: string
+  readonly dshVersion: string
   readonly closureDir: string
   anchor: string
 }
 
 /**
- * The durable in-flight work per `home::fingerprint`. It settles only when the
+ * The durable in-flight work per `home::dshVersion`. It settles only when the
  * underlying materialisation settles, so a timed-out caller never
  * removes the entry while the abandoned materialisation is still running (B-05).
  */
@@ -139,7 +196,6 @@ const inFlight = new Map<string, Promise<DshRuntimeStatus>>()
  */
 export function initializeDshRuntime(options: InitializeDshOptions): Promise<DshRuntimeStatus> {
   const env = options.env ?? process.env
-  const fingerprint = options.manifest.fingerprint ?? ""
 
   // 1. Gate — disabled short-circuits before ANY filesystem access and before
   // any log output: the logger is constructed lazily, so `ELLAMAKA_DSH_TOOLS=0`
@@ -157,12 +213,17 @@ export function initializeDshRuntime(options: InitializeDshOptions): Promise<Dsh
     minLevel: options.logLevel,
     print: options.print,
   })
-  if (!fingerprint) {
-    log.error("dsh.init.degraded", { reason: "manifest has no fingerprint" })
+  let dshVersion: string
+  try {
+    dshVersion = dshVersionForManifest(options.manifest)
+  } catch (error) {
+    log.error("dsh.init.degraded", {
+      reason: error instanceof Error ? error.message : String(error),
+    })
     return Promise.resolve("degraded")
   }
 
-  const key = `${options.wopalHome}::${fingerprint}`
+  const key = `${options.wopalHome}::${dshVersion}`
   const timeoutMs = options.timeoutMs ?? MATERIALIZE_TIMEOUT_MS
   const existing = inFlight.get(key)
   if (existing) {
@@ -172,20 +233,13 @@ export function initializeDshRuntime(options: InitializeDshOptions): Promise<Dsh
     return raceTimeout(existing, timeoutMs, log)
   }
 
+  const anchor = resolveInstallAnchor(options.wopalHome, options.manifest).path
   const ctx: ManagerContext = {
     options,
     log,
-    fingerprint,
-    closureName: closureNameForFingerprint(fingerprint),
-    closureDir: join(resolveDshLayout(options.wopalHome).closuresDir, closureNameForFingerprint(fingerprint)),
-    anchor: join(
-      resolveDshLayout(options.wopalHome).closuresDir,
-      closureNameForFingerprint(fingerprint),
-      "node_modules",
-      "@deepseek-ai",
-      "dsh",
-      "package.json",
-    ),
+    dshVersion,
+    closureDir: closureDirForVersion(options.wopalHome, dshVersion),
+    anchor,
   }
 
   // The durable work settles only when the materialisation settles; it owns the lock and
@@ -221,14 +275,19 @@ function raceTimeout(work: Promise<DshRuntimeStatus>, timeoutMs: number, log: Lo
 /** Run the Plan-owned preparation contributors before admitting a runtime. */
 async function run(ctx: ManagerContext): Promise<DshRuntimeStatus> {
   const { options, log } = ctx
-  log.debug("dsh.stage.resolve", { fingerprint: ctx.fingerprint, closureDir: ctx.closureDir })
+  log.debug("dsh.stage.resolve", { dshVersion: ctx.dshVersion, closureDir: ctx.closureDir })
   const service = createDshPreparationService({
     wopalHome: options.wopalHome,
     logFile: options.logFile,
     logLevel: options.logLevel,
     print: options.print,
     manifest: options.manifest,
-    lock: options.lock,
+    profiles: options.profiles,
+    legacyAdoptionConfirmed: options.legacyAdoptionConfirmed,
+    pnpmDir: options.pnpmDir,
+    usesElectronNode: options.usesElectronNode ?? !!process.versions.electron,
+    nodeOwner: options.nodeOwner,
+    managedNodeDeps: options.managedNodeDeps,
     deps: options.deps,
     env: options.env,
     timeoutMs: options.timeoutMs,
@@ -242,7 +301,11 @@ async function run(ctx: ManagerContext): Promise<DshRuntimeStatus> {
     },
   )
   if (result.state !== "READY") {
-    log.error("dsh.init.degraded", { reason: result.reason, state: result.state })
+    log.error("dsh.init.degraded", {
+      reason: result.reason,
+      state: result.state,
+      message: result.reason ? formatDshFailureMessage(result.reason, { dshVersion: ctx.dshVersion }) : undefined,
+    })
     return "degraded"
   }
 
@@ -250,9 +313,20 @@ async function run(ctx: ManagerContext): Promise<DshRuntimeStatus> {
   const access = await acquireDshHomeRuntimeAccess({
     wopalHome: options.wopalHome,
     closureVersion: options.manifest.closureVersion,
+    dshVersion: ctx.dshVersion,
   })
   if (!access.ok) {
-    log.error("dsh.home.access.failed", { reason: access.reason, homeVersion: access.homeVersion })
+    log.error("dsh.home.access.failed", {
+      reason: access.reason,
+      homeVersion: access.homeVersion,
+      activeDshVersion: access.activeDshVersion,
+      message: formatDshFailureMessage(access.reason, {
+        homeVersion: access.homeVersion,
+        runtimeVersion: options.manifest.closureVersion,
+        activeDshVersion: access.activeDshVersion,
+        dshVersion: ctx.dshVersion,
+      }),
+    })
     return "degraded"
   }
   try {

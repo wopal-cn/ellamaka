@@ -71,6 +71,7 @@ declare module "virtual:opencode-server" {
     env?: Record<string, string | undefined>
     legacyAdoptionConfirmed?: boolean
     profiles?: readonly ("web" | "ellamaka-tools")[]
+    pnpmDir?: string
   }
 
   export const prepareDshHost: (options: DshHostPreparationOptions) => Promise<{
@@ -91,8 +92,10 @@ declare module "virtual:opencode-server" {
   export const acquireDshHomeRuntimeAccess: (options: {
     wopalHome: string
     closureVersion: number
+    dshVersion?: string
     lockTimeoutMs?: number
   }) => Promise<DshHomeRuntimeAccessResult>
+  export const dshVersionForManifest: (manifest: DshRuntimeManifest) => string
 
   /** The four levels DSH understands; the host TRACE maps down to DEBUG. */
   export type DshLogLevel = "DEBUG" | "INFO" | "WARN" | "ERROR"
@@ -143,6 +146,7 @@ declare module "virtual:opencode-server" {
     logLevel?: "DEBUG" | "INFO" | "WARN" | "ERROR"
     getLogLevel?: () => "DEBUG" | "INFO" | "WARN" | "ERROR"
     runtime?: DshRuntimeApi
+    pnpmDir?: string
     disableCodeRuntime?: boolean
     /**
      * Launch command the dshmarket install worker re-spawns for `dsh plugin`

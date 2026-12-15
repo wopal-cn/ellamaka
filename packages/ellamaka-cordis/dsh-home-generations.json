@@ -1,0 +1,15 @@
+{
+  "schema": "ellamaka.dsh-home-generations/v1",
+  "generations": [
+    {
+      "dshVersion": "0.2.2-rc.3",
+      "closureVersion": 5,
+      "proposal": null
+    },
+    {
+      "dshVersion": "0.3.0-rc.1",
+      "closureVersion": 6,
+      "proposal": "2026-12-01-dsh-upgrade-migration.md"
+    }
+  ]
+}

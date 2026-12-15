@@ -1,10 +1,22 @@
 import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
-import { dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { DEFAULT_DSH_RUNTIME_MANIFEST, resolveInstallAnchor } from "@wopal/ellamaka-cordis/runtime"
+import {
+  DEFAULT_DSH_RUNTIME_MANIFEST,
+  DSH_CLOSURE_VERSION,
+  acquireDshHomeRuntimeAccess,
+  buildManagedPnpmInvocation,
+  dshVersionForManifest,
+  formatDshFailureMessage,
+  managedNodePaths,
+  migratingFailureReason,
+  prepareManagedPnpm,
+  readDshHomeState,
+  resolveInstallAnchor,
+  type ProfilePnpmInvocation,
+} from "@wopal/ellamaka-cordis/runtime"
 import { isBunfsPath } from "@wopal/ellamaka-cordis/plugins/install-command"
-import { Global } from "@wopal/ellamaka-core/global"
 
 /**
  * Internal process role for the official `dsh` CLI.
@@ -49,7 +61,9 @@ export function parseOfficialInvocation(argv: readonly string[]): OfficialInvoca
   return { home, forwarded }
 }
 
-function isRunCliModule(value: unknown): value is { runCli: () => Promise<void> } {
+function isRunCliModule(
+  value: unknown,
+): value is { runCli: (options?: { packageManager?: ProfilePnpmInvocation }) => Promise<void> } {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -61,8 +75,8 @@ function isRunCliModule(value: unknown): value is { runCli: () => Promise<void> 
 export interface ResolveDshEntryPointOptions {
   /** The Ellamaka territory root (`$WOPAL_HOME`). */
   wopalHome: string
-  /** The build's pinned runtime manifest (its fingerprint names the closure). */
-  manifest: { fingerprint?: string }
+  /** The build's pinned runtime manifest (its DSH version names the closure). */
+  manifest: { dependencies?: Readonly<Record<string, string>> }
   /** Filesystem presence probe; defaults to `existsSync`. */
   exists?: (path: string) => boolean
   /** This module's URL; defaults to `import.meta.url`. */
@@ -115,20 +129,93 @@ export function resolveDshEntryPoint(options: ResolveDshEntryPointOptions): stri
 /**
  * Run the official CLI when this process was launched as its child role.
  * Returns false for every ordinary invocation.
+ *
+ * Defense-in-depth: even if invoked directly (outside `ellamaka dsh plugin`),
+ * verifies Home state, acquires a shared Home + closure runtime lease for the
+ * duration of the official CLI run, and injects Ellamaka's bundled
+ * `pnpm@11.28.5` + managed/Electron Node as `packageManager` so system
+ * `node`/`npm`/`pnpm` are never required.
  */
 export async function runDshOfficialIfRequested(argv: readonly string[]): Promise<boolean> {
   const invocation = parseOfficialInvocation(argv)
   if (invocation === undefined) return false
-  const bin = resolveDshEntryPoint({
-    wopalHome: Global.Path.wopalHome,
-    manifest: DEFAULT_DSH_RUNTIME_MANIFEST,
+
+  const resolvedHome = resolve(invocation.home)
+  // The guard, lease and DSH_HOME must all derive from this one validated target.
+  if (basename(resolvedHome) !== "dsh") {
+    throw new Error(`dsh official: --home must be a "dsh" directory under the Ellamaka Home, got ${resolvedHome}`)
+  }
+  const wopalHome = dirname(resolvedHome)
+  const state = await readDshHomeState(wopalHome)
+  if (state.kind === "migrating") {
+    throw new Error(formatDshFailureMessage(migratingFailureReason(state)))
+  }
+  if (state.kind === "unknown") {
+    throw new Error(formatDshFailureMessage("DSH_HOME_VERSION_UNKNOWN"))
+  }
+  if (state.kind === "legacy") {
+    throw new Error(formatDshFailureMessage("DSH_HOME_LEGACY_ADOPTION_REQUIRED"))
+  }
+  if (state.kind === "managed" || state.kind === "state-only") {
+    if (state.closureVersion > DSH_CLOSURE_VERSION) {
+      throw new Error(formatDshFailureMessage("DSH_HOME_NEWER_THAN_RUNTIME"))
+    }
+    if (state.closureVersion < DSH_CLOSURE_VERSION) {
+      throw new Error(
+        `DSH Home is at generation ${state.closureVersion} (this build uses generation ${DSH_CLOSURE_VERSION}).`,
+      )
+    }
+  }
+
+  const homeAccess = await acquireDshHomeRuntimeAccess({
+    wopalHome,
+    closureVersion: DSH_CLOSURE_VERSION,
+    dshVersion: dshVersionForManifest(DEFAULT_DSH_RUNTIME_MANIFEST),
   })
-  process.env.DSH_HOME = join(invocation.home, "home")
-  process.argv = [process.execPath, bin, ...invocation.forwarded]
-  // The official entry point exits the process for the plugin command; the
-  // boolean only matters for a caller that ever reaches it.
-  const official: unknown = await import(pathToFileURL(bin).href)
-  if (!isRunCliModule(official)) throw new Error(`dsh: ${bin} does not export the official CLI entry`)
-  await official.runCli()
-  return true
+  if (!homeAccess.ok) {
+    throw new Error(formatDshFailureMessage(homeAccess.reason))
+  }
+
+  try {
+    const bin = resolveDshEntryPoint({
+      wopalHome,
+      manifest: DEFAULT_DSH_RUNTIME_MANIFEST,
+    })
+    const pnpm = await prepareManagedPnpm({
+      wopalHome,
+      pnpmDir: process.env["ELLAMAKA_DSH_PNPM_DIR"],
+    })
+    const usesElectronNode = Boolean(process.versions.electron)
+    const managedNode = managedNodePaths({ wopalHome }).executable
+    const nodeExecutable = usesElectronNode
+      ? process.execPath
+      : existsSync(managedNode)
+        ? managedNode
+        : !process.versions.bun
+          ? process.execPath
+          : undefined
+    if (!nodeExecutable) {
+      throw new Error(
+        `dsh: managed Node runtime is not prepared at ${managedNode}. ` +
+          "Run `ellamaka dsh plugin` or `ellamaka serve` so Ellamaka prepares the managed Node runtime first.",
+      )
+    }
+    const packageManager = buildManagedPnpmInvocation({
+      wopalHome,
+      nodeExecutable,
+      pnpmMjsPath: pnpm.pnpmMjs,
+      usesElectronNode,
+    })
+
+    process.env.DSH_HOME = join(resolvedHome, "home")
+    process.argv = [process.execPath, bin, ...invocation.forwarded]
+    // The official entry point sets process.exitCode for the plugin command;
+    // the shared lease stays held until `runCli` settles.
+    const official: unknown = await import(pathToFileURL(bin).href)
+    if (!isRunCliModule(official)) throw new Error(`dsh: ${bin} does not export the official CLI entry`)
+    await official.runCli({ packageManager })
+    return true
+  } finally {
+    await homeAccess.lease.release()
+  }
 }

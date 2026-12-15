@@ -5,6 +5,7 @@ import {
   buildDshRuntimeManifest,
   canonicalSerialize,
   computeManifestFingerprint,
+  getDshVersionFromManifest,
   manifestsTextEqual,
   parseDshRuntimeManifest,
   type DshRuntimeManifestV1,
@@ -154,6 +155,14 @@ describe("buildDshRuntimeManifest", () => {
     const b = buildDshRuntimeManifest({ dependencies: { ...PKG.dependencies, "@deepseek-ai/cordis": "4.0.2" } })
     expect(a.fingerprint).not.toBe(b.fingerprint)
     expect(a.fingerprint).toMatch(/^sha256:[0-9a-f]{64}$/)
+  })
+
+  test("extracts exact @deepseek-ai/dsh version from manifest", () => {
+    const m = buildDshRuntimeManifest(PKG)
+    expect(getDshVersionFromManifest(m)).toBe("0.1.1-rc.2")
+    expect(() => getDshVersionFromManifest(makeManifest({ dependencies: { "@deepseek-ai/dsh": "^0.3.0" } }))).toThrow(
+      /exact @deepseek-ai\/dsh version/,
+    )
   })
 })
 
