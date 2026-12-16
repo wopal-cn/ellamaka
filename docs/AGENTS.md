@@ -11,7 +11,7 @@ Supplements `../AGENTS.md` with unbypassable documentation rules injected whenev
 ## Authority and Skill Routing
 
 - Load **`dev-doc-master`** before creating, updating, module-splitting, or reviewing `DESIGN*.md` or `PRD*.md`.
-- Load **`dev-proposal`** before creating, approving, moving, or archiving files under `proposals/{proposed,implemented,rejected,archived}/{class}/`.
+- Load **`df-proposal`** before creating, approving, moving, or archiving files under `proposals/{proposed,implemented,rejected,archived}/{class}/`.
 - Even if a harness or subagent enters `docs/` without loading those skills, every rule below applies unconditionally.
 
 ## Non-Negotiable Documentation Rules

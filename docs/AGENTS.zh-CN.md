@@ -11,7 +11,7 @@ maintenance: 仅在文档规范、文档门禁命令或项目本地文档约定�
 ## Authority and Skill Routing
 
 - 创建、更新、模块拆分或审查 `DESIGN*.md`、`PRD*.md` 前必须加载 **`dev-doc-master`**。
-- 创建、批准、迁移或归档 `proposals/{proposed,implemented,rejected,archived}/{class}/` 下的提案前必须加载 **`dev-proposal`**。
+- 创建、批准、迁移或归档 `proposals/{proposed,implemented,rejected,archived}/{class}/` 下的提案前必须加载 **`df-proposal`**。
 - 即使运行环境或子代理在未加载上述技能的情况下进入 `docs/`，以下所有规则依然无条件生效。
 
 ## Non-Negotiable Documentation Rules
