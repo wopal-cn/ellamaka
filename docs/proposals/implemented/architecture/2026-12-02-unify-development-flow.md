@@ -80,7 +80,7 @@ DF 稳定错误码的 HTTP 映射为：`DF_CONFIRM_REQUIRED`、`DF_REFERENCE_INV
 
 三类只读查询的映射为：无效输入、确认缺失、非法 locator/身份、不支持的 Plan 格式为 400；资源不存在为 404；权限不足或路径越界为 403；身份歧义为 409；损坏状态/文档、读取写入或远端操作失败为 500（聚合查询仍使用约定的 failures，稳定领域 code 不丢失）。已有 operation 的错误与 preview/apply 契约保持不变；新增操作的错误分类在 owning contract 中与真实 HTTP/local 行为一致。
 
-交付范围只含 Ellamaka 仓库。CLI 适配归[子提案 5](../../../../../../projects/wopal-cli/docs/proposals/implemented/architecture/2026-12-02-integrate-development-flow-sdk.md)，本体提案与技能过渡归[子提案 6](../../../../../../.wopal/docs/proposals/implemented/process/2026-12-01-unify-proposal-flow.md)，统一 SOP 与普通项目切换归[子提案 7](../../../../../../.wopal/docs/evolutions/refactor-dev-flow.md)。不修改其他项目的源码、技能或现状 DESIGN。
+交付范围只含 Ellamaka 仓库。CLI 适配归[子提案 5](../../../../../../projects/wopal-cli/docs/proposals/implemented/architecture/2026-12-02-integrate-development-flow-sdk.md)，本体提案与技能过渡归[子提案 6](../../../../../../.wopal/docs/proposals/implemented/process/2026-12-01-unify-proposal-flow.md)，统一 SOP 与普通项目切换归[子提案 7](../../../../../../.wopal/docs/proposals/proposed/architecture/2026-12-01-refactor-dev-flow.md)。不修改其他项目的源码、技能或现状 DESIGN。
 
 ## Flow Graph
 
