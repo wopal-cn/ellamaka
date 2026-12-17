@@ -14,9 +14,9 @@ Status: implemented
 
 ## Design Basis
 
-- [开发工作流总提案](../../../../../../docs/products/wopal-space/proposals/proposed/architecture/2026-11-20-development-governance.md) 规定跨项目目标、统一 Proposal、Flow Node 语义、四状态、授权及验收。
+- [开发工作流总提案](../../../../../../docs/products/wopal-space/proposals/implemented/architecture/2026-11-20-development-governance.md) 规定跨项目目标、统一 Proposal、Flow Node 语义、四状态、授权及验收。
 - [WopalSpace Application Domain](../../../DESIGN-wopalspace.md)、[Ellamaka SDK](../../../DESIGN-ellamaka-sdk.md)、[Distribution](../../../DESIGN-distribution.md)、[Ontology Sync](../../../DESIGN-wopalspace.md#ontology-synchronization) 是现行 service、统一 HttpApi/OpenAPI、local/HTTP transport、发布与 Git 安全边界。明确改变现行 Evolution 排除在 service 外的决定，并修订 `DESIGN-wopalspace.md` 中“列表结果统一为 `{ items, total }`”的通用约定（新增游标分页、聚合 `failures` 与 `graphStatus` 关联状态）；Product 管理及未涉及的 Skill Lifecycle 不迁入。本体 Git 写操作与稀疏安全仍由技能指导下的原生 Git 承担，不迁入 service。
-- [CLI DESIGN](../../../../../../projects/wopal-cli/docs/DESIGN.md)、[CLI Evolution](../../../../../../projects/wopal-cli/docs/DESIGN-evolution.md)、[现行开发工作流](../../../../../../.wopal/docs/DESIGN-coding-workflow.md)、[Active Plan Graph](../../../../../../.wopal/skills/dev-flow/references/active-plan-graph.md) 提供原行为及迁移约束。旧 dev-flow 集成/清理测试只证明旧行为，不构成新 API、Graph 记账与 local/HTTP 路径的证据。
+- [CLI DESIGN](../../../../../../projects/wopal-cli/docs/DESIGN.md)、[CLI Evolution](../../../../../../projects/wopal-cli/docs/DESIGN-evolution.md)、[现行开发工作流](../../../../../../.wopal/docs/DESIGN-coding-workflow.md)、[Flow Graph 交付事实](../../../../../../.wopal/docs/DESIGN-coding-workflow.md#flow-graph-delivery-facts) 提供原行为及迁移约束。旧 dev-flow 集成/清理测试只证明旧行为，不构成新 API、Graph 记账与 local/HTTP 路径的证据。
 
 ## Decision
 
@@ -80,7 +80,7 @@ DF 稳定错误码的 HTTP 映射为：`DF_CONFIRM_REQUIRED`、`DF_REFERENCE_INV
 
 三类只读查询的映射为：无效输入、确认缺失、非法 locator/身份、不支持的 Plan 格式为 400；资源不存在为 404；权限不足或路径越界为 403；身份歧义为 409；损坏状态/文档、读取写入或远端操作失败为 500（聚合查询仍使用约定的 failures，稳定领域 code 不丢失）。已有 operation 的错误与 preview/apply 契约保持不变；新增操作的错误分类在 owning contract 中与真实 HTTP/local 行为一致。
 
-交付范围只含 Ellamaka 仓库。CLI 适配归[子提案 5](../../../../../../projects/wopal-cli/docs/proposals/implemented/architecture/2026-12-02-integrate-development-flow-sdk.md)，本体提案与技能过渡归[子提案 6](../../../../../../.wopal/docs/proposals/implemented/process/2026-12-01-unify-proposal-flow.md)，统一 SOP 与普通项目切换归[子提案 7](../../../../../../.wopal/docs/proposals/proposed/architecture/2026-12-01-refactor-dev-flow.md)。不修改其他项目的源码、技能或现状 DESIGN。
+交付范围只含 Ellamaka 仓库。CLI 适配归[子提案 5](../../../../../../projects/wopal-cli/docs/proposals/implemented/architecture/2026-12-02-integrate-development-flow-sdk.md)，本体提案与技能过渡归[子提案 6](../../../../../../.wopal/docs/proposals/implemented/process/2026-12-01-unify-proposal-flow.md)，统一 SOP 与普通项目切换归[子提案 7](../../../../../../.wopal/docs/proposals/implemented/architecture/2026-12-01-refactor-dev-flow.md)。不修改其他项目的源码、技能或现状 DESIGN。
 
 ## Flow Graph
 
