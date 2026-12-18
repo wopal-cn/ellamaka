@@ -1,7 +1,7 @@
 # DESIGN — Testing and Verification
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-18
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -26,6 +26,12 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | DSH、Desktop 原生宿主或发布路径 | DSH 升级运行 `generate-dsh-runtime-manifest.ts --check`、`check-dsh-home-generation.ts` 与 Cordis `test:contracts` / `test:tools` / `test:ci`；Desktop 与 CLI 打包、托管 Node / 内置 pnpm 闭包安装、跨进程冲突及迁移恢复在目标 OS 隔离 Home 上验证，mock 或静态检查不能代替。 |
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
+
+### Installed Desktop Diagnostics
+
+macOS 已安装制品的调试入口是 [desktop-debug.sh](../scripts/desktop-debug.sh)，不替代源码开发入口 `dev.sh desktop`。脚本以 Main、Beta 或 prod（stable）对应的已安装应用为目标，固定回环地址 `127.0.0.1`，从 9222 或指定端口起有界顺延。运行中的应用须先正常退出；端口冲突不终止其他进程。仅在监听 PID、回环地址与 CDP 响应均验证通过时报告成功。`status` 查询实际进程和连接地址，不依赖 PID 文件。应用退出释放原生 CDP 端口，调试会话由 Agent 独立清理。该入口不改变打包版应用的默认启动行为。
+
+脚本是 `scripts/` 下的便利工具，不配自动化测试：端口顺延、进程和监听归属判断、启动参数及失败处理经代码评审把关，脚本行为与真实安装版、CDP 客户端连接一并在获授权的目标 macOS 宿主上冒烟验证，覆盖启动、状态查询与失败路径。
 
 ## Add Verification with the Feature
 

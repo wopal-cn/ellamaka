@@ -34,7 +34,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | packages/effect-drizzle-sqlite/                                                                                              | 通用 Drizzle + Effect + SQLite 适配器                                                                                              | ./packages/effect-drizzle-sqlite/AGENTS.md |
 | packages/wopalspace/                                                                                                         | private WopalSpace 应用服务：Setup、Ontology 与基础 Space 业务，对外只经 Public Platform SDK 暴露                                  | ./packages/wopalspace/AGENTS.md       |
 | packages/plugin/                                                                                                             | 公开插件 contract（`@wopal/ellamaka-plugin`）                                                                                      | ./packages/plugin/AGENTS.md           |
-| scripts/                                                                                                                     | 只放面向用户的便利脚本：构建、开发、发布。每个脚本必须在 `scripts/README.md` 登记。CI 门禁、测试工具等代码归属于拥有它的 package。 | —                                     |
+| scripts/                                                                                                                     | 只放面向用户的便利脚本：构建、开发、发布、调试。每个脚本必须在 `scripts/README.md` 登记。CI 门禁、测试工具等代码归属于拥有它的 package。脚本是轻量便利工具，经代码评审与目标平台手动冒烟验证，不配自动化测试；需要自动化测试的逻辑归所属 package 的代码。 | —                                     |
 
 快速判断边界时保留以下事实：
 
@@ -113,6 +113,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - 所有测试相关工作统一遵循 WopalSpace 装配的 `testing.md` 规则（**测试最佳实践**），包括 TDD 适用性判定、测试价值、最低成本分层、确定性与隔离、异步同步、资源 owner、并发边界、flaky 根因证明和验证成本。凡 canonical 规则判定适合 RED 循环的行为变更都必须走 TDD；本项目规范只补充 Ellamaka 特有命令与约束。
 - 修改平台宿主、运行时闭包或发布制品时，在对应真实平台/制品路径验证；说明静态检查未覆盖的边界。
 - 手动验证只用于 package/host 自动化检查无法观察的 GUI 或原生宿主行为。
+- 真实模型验证与调试：仅在确有必要时调用真实模型，使用 Wopal 网关中的本地免费模型 `spark-auto`；调用前确认路由指向免费本地部署，禁止回退到收费模型。如果该模型不可用或无法确认路由，停止真实模型调用并报告原因，不得自行改用收费模型。常规自动化测试仍使用隔离 fixture 与受控替身。
 - 质量门禁是真实失败，不是打印：`bun run lint` 把每条诊断与 `.ci/oxlint-baseline.json` 逐键比较，出现新键、同键次数上升、已修复却未扣除（stale）或基线文件缺失都失败，详见 `docs/DESIGN-testing-verification.md`。基线只能收缩——修掉一条诊断后运行 `bun run lint:fix` 扣除，禁止手工抬高次数或新增条目。基线文件缺失时从记录它的提交恢复；只有 Git 历史上从未建立过基线的仓库才用 `bun run lint:init` 初始化——工作区或可访问历史中已有该文件时拒绝，浅克隆无法判断时同样拒绝（失败关闭）。迭代局部改动时用 `bun run lint:files <files>`。
 - 格式化由 `bun run format:check` 门禁，检查集合与 `bun run format` 写入的集合由 `packages/opencode/script/format/files.ts` 从 `git ls-files` 与 `.prettierignore` 推导。`packages/opencode`、`packages/ui`、生成代码当前不在全量格式化范围；`src/wopal/` 与 `src/workbench/` 只做 lint。需要格式化时运行 `bun run format`，不要手工排版。
 - 提交钩子对暂存文件运行同一套 lint 与格式化判定，并执行密钥扫描；任一项失败时其余检查仍会执行。钩子读工作区内容而非索引：部分暂存的文件可能按与提交内容不同的版本判定。该缺口是已接受的取舍，修复路径是显式运行 `bun run format` / `bun run lint:fix`，不接受改写索引的钩子。
@@ -159,6 +160,8 @@ GUI、Onboarding 与 Desktop 壳层行为的验证入口。Agent 可用 CDP 检�
 | 停止                | `./scripts/dev.sh stop <backend\|frontend\|desktop\|all>` | —                                                     |
 
 - Desktop CDP：`agent-browser --session <name> connect <port>` 连接 Electron 窗口做 UI 验证。9222 被占用时可指定端口，例如 `./scripts/dev.sh desktop --cdp-debug 9333` 后 `connect 9333`；只需所选端口空闲。
+- 验证已安装的 Desktop APP 时，Agent 必须使用 `./scripts/desktop-debug.sh` 开启原生 CDP，并通过 `./scripts/desktop-debug.sh status` 核对实际端口；只允许 `127.0.0.1` 监听，不得杀掉占用端口的其他进程或未经用户授权退出正在运行的 APP。
+- Agent 使用 agent-browser 调试时必须使用独立的命名会话；无论成功、失败还是取消，结束调试都要执行 `agent-browser --session <name> close`，核实本次会话及其创建的进程已清理，不得遗留进程，也不得关闭其他会话或无关进程。
 - 日志（dev 运行）：`.wopal-space/logs/dev/<scope>/ellamaka-dev-{tui,serve,sidecar}.log`。`<scope>` 是拥有 `scripts/dev.sh` 的仓库/工作树根（解析符号链接）的 md5 前 10 个十六进制字符；可从 `.wopal-space/logs/dev/registry` 解析，或按 dev.sh 同样方式计算 `printf '%s' "<root>" | md5 -q | cut -c1-10`。工作树运行记入其 base space 的 ledger。
 - Plan 的 User Validation 必须引用本表并给出用户可直接复制运行的命令；"启动应用"这类泛化措辞不可接受。
 

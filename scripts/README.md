@@ -21,6 +21,7 @@
 | `release-npm.sh`      | SDK / Plugin 独立 npm 发布（预览 / `--confirm` 正式发布） |
 | `withdraw-release.sh` | 整版撤回已发布版本                       |
 | `dev.sh`              | 本地开发服务器（tui / serve / desktop）  |
+| `desktop-debug.sh`    | 已安装 macOS Desktop 原生 CDP 调试与状态查询 |
 | `scalar-doc.ts`       | Scalar API 文档与调试                    |
 | `dsh-migrate-home.sh` | DSH home 布局一次性迁移                  |
 
@@ -118,6 +119,20 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 `--with-doc` 默认关闭。文档进程的端口固定从 4100 起、被占用时自动 bump，起停和状态都走同一套 ledger：`status` 会打印 `doc url`，`stop doc` / `restart doc` 单独管理。
 
 开发模式 channel 固定为 `local`（`ellamaka-local.db`）。
+
+### `desktop-debug.sh` — 已安装 Desktop 调试
+
+在 macOS 调试已安装的 Main、Beta 或生产版 Desktop，无需构建或修改 APP。需要 Bash、`ps`、`lsof`、`curl`、`python3`，从系统或用户 Applications 目录定位对应 APP；已运行的 APP 需先经用户确认正常退出（Cmd+Q）。
+
+```bash
+./scripts/desktop-debug.sh                 # Main，9222 起自动顺延
+./scripts/desktop-debug.sh -c beta         # Beta
+./scripts/desktop-debug.sh -c prod -p 9333 # 生产版，从 9333 起自动顺延
+./scripts/desktop-debug.sh status          # 查询所有渠道
+./scripts/desktop-debug.sh status -c main  # 查询 Main
+```
+
+只允许 `127.0.0.1` 监听；从起始端口依次检查最多 100 个端口（不超过 65535），不强杀占用者。成功时输出实际 PID、端口及连接命令，状态查询核对真实进程、监听地址、CDP 响应，不依赖 PID 文件。连接失败或无法验证本机监听时不报告成功。App 正常退出后端口释放；不提供强制停止选项。各次启动日志按 `main-20261217-143025.log`（频道-日期-时间，同秒冲突时追加序号）独立写入空间的 `.wopal-space/logs/desktop-debug/`（非空间时写入 `$WOPAL_HOME/logs/desktop-debug/`，默认 `~/.wopal`）。调试期间 CDP 无额外身份认证，本机其他进程也可能接入。
 
 ### `scalar-doc.ts` — Scalar API 文档与调试
 
