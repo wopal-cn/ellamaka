@@ -1,11 +1,14 @@
 # Workbench 聊天可靠性与性能优化
 
-Status: proposed
+Status: approved
 
 - **Class**: architecture
 - **Created**: 2026-12-17
-- **Review**: PASS — 2026-12-19
+- **Review**: SKIPPED — 2026-12-19
 - **Verification**: PENDING
+- **Approved**: 2026-12-19 — 愚佛（Sam）
+- **Authorized scope**: Ellamaka 会话参数继承、Command/summarize 与原生续接契约、弹窗生命周期与焦点修复、聊天增量投影与活动尾部渲染优化及其验证和文档同步；排除本体插件、Gateway、Spark Server、DSH、无关重构与方案列明的非目标。
+- **Delivery**: direct
 
 ## Problem
 
@@ -31,9 +34,9 @@ Status: proposed
 
 ## Proposal
 
-本提案只授权 Ellamaka 的变更：先修复会话执行参数继承和 Workbench 弹窗异常关闭，再优化聊天时间线。两项缺陷分别建立回归证据，性能改动以正确版本为对照，现有功能保持。Native Wopal Plugin 的必要配套修复由独立的[本体提案：插件目标会话参数继承](../../../../../../.wopal/docs/proposals/proposed/bug-fix/2026-12-19-plugin-session-inheritance.md)授权，本提案不修改本体。Ellamaka 先提供通过局部契约验证的 Runtime 候选版本，本体插件随后采用该契约；不要求 Ellamaka 提案先完成全量验收或归档；不变更 Gateway。两份提案各自评审、审批、实施和验收，真实插件通知链路在两个候选版本结合后联合验证（两项目各自的局部检查先行，联合证据形成后各自独立评审和验收），未通过前不得宣布完整解决 Wopal 通知导致的模型/档位错误。
+本提案只授权 Ellamaka 的变更：先修复会话执行参数继承和 Workbench 弹窗异常关闭，再优化聊天时间线。两项缺陷分别建立回归证据，性能改动以正确版本为对照，现有功能保持。Native Wopal Plugin 的必要配套修复由独立[本体提案](../../../../../../.wopal/docs/proposals/) `2026-12-19-plugin-session-inheritance` 授权，本提案不修改本体或 Gateway。Ellamaka 在独立工作树完成 T01–T09、V01–V05、实施评审、用户验收、合入验证与结项；不依赖插件候选版本或插件验收。完整 Wopal Plugin 通知链路在下游本体提案独立交付时验证；在其交付前只宣称 Ellamaka 范围内的修复完成，不宣称插件旧缓存覆盖缺陷已消除。
 
-当前产品尚未正式发布，Ellamaka 与 Native Wopal Plugin 按新继承契约一次性配套交付。新版插件与旧 Runtime 的混用不在支持范围内；不新增运行时版本门禁、能力标识或协商协议，不为该组合提供回退路径。现有显式调用参数及已有会话数据保持兼容，源码开发与候选制品使用实际配套版本完成联合验证，不以正式版本号为前置条件。
+当前产品尚未正式发布，采用单向串行交付：先交付 Ellamaka，再基于其实际已交付版本交付 Native Wopal Plugin，无须等待正式发版。现有显式调用参数及已有会话数据保持兼容；旧插件可继续使用新 Runtime，但自身旧缓存覆盖缺陷留待本体修复。新版插件与旧 Runtime 混用不在支持范围内；不新增运行时版本门禁、能力标识、协商协议或该组合的回退路径。
 
 ### 会话模型与思考等级
 
@@ -61,7 +64,7 @@ Server 在接受消息时集中完成缺省档位解析，落盘前确定结果�
 
 显式的会话设置更新只作用于此后接受的请求，不改写已接受消息、正在发出的模型请求、retry 和前端已排队的明确快照。自动回注在活动/重试时延续接受顺序中用于下一普通步骤的快照：例如 A/xhigh 正在执行，UI 改选 B/high 但尚未提交，通知仍为 A/xhigh；若用户已明确提交 B/high 且 Server 接受并按既有消息顺序成为下一步快照，则之后的通知为 B/high，已在途的 A 请求不变；空闲时通知采用保存选择 B/high。读、解析与提交执行快照在同一目标会话的短接受边界内保持一致，按既有 MessageV2.isAfter 的服务端 time.created、同毫秒 id 顺序决定最新普通消息，不以客户端响应到达顺序或压缩后数组位置取最新。并发设置更新按已提交的相容状态读取；不锁住模型生成、工具执行或跨会话请求，不新增持久副本。接受前失败不能使未完整接受的消息成为下一步执行快照，不能污染既有有效 Agent/模型/档位或保存选择；保留既有错误及恢复路径。保持 promptAsync 持久接受、幂等及失败边界。
 
-原生 prompt / promptAsync、命令、背景结果回注与插件通知采用同一解析契约。面向已有目标会话的纯通知/继续/回复在没有主动模型或角色变更意图时省略 agent、model、variant，由 Server 解析；不得靠 system-reminder 文本识别调用意图，不在 Server 识别 Wopal 插件专属通知。原生 task 工具的 injectBackgroundResult（tool/task.ts）当前显式传入 currentParent.agent ?? ctx.agent，须取消该覆盖；Workbench 沙箱模式提醒（prompt-input.tsx）和 TUI 工作区创建提醒（dialog-workspace-create.tsx）是另外两条既有 noReply:true 路径，须验证持久接受后的快照和不启动新生成的语义。旧客户端的显式参数仍优先，旧插件传入的过期显式模型不会被 Server 猜测纠正，因此本体修复是完整交付的必要依赖。手动 shell 占位消息保留同模型档位，不改变 shell 语义。
+原生 prompt / promptAsync、命令、背景结果回注与插件通知采用同一解析契约。面向已有目标会话的纯通知/继续/回复在没有主动模型或角色变更意图时省略 agent、model、variant，由 Server 解析；不得靠 system-reminder 文本识别调用意图，不在 Server 识别 Wopal 插件专属通知。原生 task 工具的 injectBackgroundResult（tool/task.ts）当前显式传入 currentParent.agent ?? ctx.agent，须取消该覆盖；Workbench 沙箱模式提醒（prompt-input.tsx）和 TUI 工作区创建提醒（dialog-workspace-create.tsx）是另外两条既有 noReply:true 路径，须验证持久接受后的快照和不启动新生成的语义。旧客户端的显式参数仍优先，旧插件传入的过期显式模型不会被 Server 猜测纠正，因此完整插件链路修复归下游本体提案，不构成本提案独立交付的前置条件。手动 shell 占位消息保留同模型档位，不改变 shell 语义。
 
 **命令入口**：POST /session/{sessionID}/command 保留现有 CommandInput、返回值、模板、命令权限及 subtask 判定规则。普通命令的 Agent 优先级为命令配置 cmd.agent → 请求 input.agent → 目标会话继承规则；模型优先级保留 cmd.model → cmd.agent 明确配置的模型 → input.model，三者均缺失时按该请求显式 Agent 的配置（若有）和目标会话规则解析；variant 按最终模型走统一规则，显式 input.variant 优先。不把 currentModel()/defaultInfo() 的提前兜底当成显式参数传给 prompt，也不把尚未接受的 UI 选择当成活动快照。subtask 命令分开解析：子任务保持命令指定的 Agent、模型优先级和已有 subtask 判定，缺省模型按目标父会话当前执行参数确定，实际子会话仍按既有 TaskTool 规则以子 Agent 配置模型优先、缺失时用命令生成的任务模型，不改变子 Agent 自身配置的优先级；承载 SubtaskPart 的父用户消息只使用 input.agent/input.model/input.variant 或目标父会话继承值，不把命令专用子任务角色或模型写成父会话快照。父档位不跨模型或会话传给子任务。模板及命令准备不占用接受锁，最终解析与接受使用同一相容目标快照，保留既有错误、插件 hook 和事件边界。
 
@@ -144,7 +147,7 @@ T01、T04、T05 保留修复前失败、修复后通过的证据；T06、T08 记
 
 | 编号 / 场景 | 操作 | 通过条件 |
 | --- | --- | --- |
-| V01 真实插件任务及档位 | 联合已通过各自局部契约验证的 Ellamaka 与 Native Wopal Plugin 候选版本，新建测试会话，使用确认免费的 spark-auto 执行多步任务并触发实际 Wopal Task 完成/进度通知及续接；结束后刷新会话；用已有受控 fixture 补足压缩恢复、不同模型等无法稳定安排的分支 | 插件通知不显式覆盖目标模型/角色；会话选择、已接受普通消息与模型请求档位一致，通知后不丢失；专用请求独立。不支持的档位由 T01–T03 证明；联合证据两份提案引用，未通过不得宣称完整修复 |
+| V01 真实 Runtime 执行及档位 | 使用本项目实际开发入口的新建独立测试会话，使用确认免费的 spark-auto 执行多步任务、原生 task 背景结果回注及通过现有 SDK/HTTP 入口发送省略 agent/model/variant 的续接与 noReply 通知；结束后刷新会话。使用既有隔离测试环境或会话配置隔离旧插件的通知，不加载另一个项目的候选工作树；用 T01–T03 受控 fixture 补足压缩恢复、不同模型及不支持档位等分支 | 目标会话的已接受普通消息、实际模型请求与有效快照一致，原生通知及省略参数的调用不意外改变模型、角色或档位，noReply 不独立启动生成，专用请求保持独立，刷新后持久状态正确；实际 Wopal Plugin 链路由下游 P04 证明，不作为本提案验收前提 |
 | V02 运行中操作弹窗 | 在任务持续回复时逐一打开服务器列表、诊断中心、模型/档位、沙箱等代表性弹层，切换页签、选项或焦点，观察聊天、会话树和状态健康数据确实有更新；再通过 Escape、外部点击或选择正常关闭 | 非预期关闭为零，弹窗内容、已选页签及有效焦点正常，可继续操作；正常关闭仍有效。记录原现场问题能否复现，不通过重新打开掩盖失败 |
 | V03 长会话渲染及滚动 | 在长历史测试会话运行持续任务，观察底部跟随；向上阅读/加载历史、跳转用户消息、跨行选择复制、展开工具，等待新输出及不等高的完成前缀从视口上方迁移，记录首个可见帧及稳定后的锚点/底部间距，再返回底部 | 无空白、重复、缺行、可见跳动（首个可见帧及稳定后同锚点行内偏移或底部间距差不超过 2 CSS px）、强制回底或选区/展开状态丢失；稳定活动行的 DOM 不重挂载，已完成且可回收的内容进入虚拟历史，实际挂载历史 DOM 不随已完成前缀线性增长 |
 | V04 并行及运行控制 | 至少两个面板运行或查看测试任务，切换 Space、Panel、Chat/TUI/Context；保留草稿、附件、终端状态；在活动任务中输入/排队，执行 Stop 后继续正常提交 | 后台任务和终端不因切换中断，草稿及队列保持，焦点和请求目录归属正确；Stop 实际取消任务并恢复正常操作，不重复提交；断线恢复、权限/问题等分支结合 T09 和必要的针对性补验 |
@@ -154,14 +157,4 @@ T01、T04、T05 保留修复前失败、修复后通过的证据；T06、T08 记
 
 - 自动化优先使用已有测试入口，补充必要用例后执行相关包 typecheck、行为测试和适用静态门禁；App 使用 browser-condition unit、check:workbench-boundaries 及相关 Playwright 测试。修改测试后、运行包内测试前执行 check:test-isolation；完整 CI 按现行规则执行。
 - 实机沿用 AGENTS.md 的 Manual Verification Entry Points（dev.sh desktop / CDP 或经授权的已安装制品调试入口），不建设新环境。使用独立测试会话与无破坏性目录，不影响正在使用的任务。真实模型只使用已确认免费本地路由的 spark-auto，确保子 Agent、摘要和标题等间接请求也不收费；无法确认则停止并报告。按已有规则完成原生 Windows UI 验证，未验证的平台不得报告通过。
-- 先验证两个 Bug，再分别验证投影和尾部优化。保留测试结果、请求档位、必要截图/DOM 观察与 CDP 前后数据，使用现有工具或临时探针即可。独立实施评审逐项核对 T01–T09、V01–V05 的结果与未验证项；功能回归、确定性性能门槛失败或必要验证缺失不能报告完整通过。用户只需最终体验，不承担技术验证。同步所属 DESIGN，遵守现有交付规则。
-
-## Review
-
-- **Verdict**: PASS
-- **Scope**: 独立复审（对照 Ellamaka 源码 HEAD `c41c17d9c4`、配套本体提案及本轮已确认设计决策）。
-- **Basis**: 上一轮 2 项 Blocker 与 4 项 Warning 已全部核实解决，未引入新的设计缺陷、契约冲突或功能退化风险：
-  - `SessionPrompt.command`、subtask 父子参数分离、`POST /session/{sessionID}/summarize` 成对可选模型与 400 无副作用拒绝、`SessionCompaction.create` 完整快照与手动摘要 marker 边界均已明确并纳入 T03。
-  - 取消 `tool/task.ts` `injectBackgroundResult` 的显式 `agent` 覆盖，并同步覆盖 Workbench 沙箱提醒与 TUI 工作区创建提醒两条 `noReply:true` 入口（T01/T03）。
-  - 与本体提案对齐一次性配套交付契约，移除版本门禁/协商复杂度。
-  - 弹窗焦点保护已覆盖 `panel.tsx` 异步 `setTimeout(focusEditor)`；实时尾部展开状态明确复用既有 200 条有界 `chatExpansionState`（工具/reasoning/injection）；视口上方不等高前缀迁移的首帧锚点行为契约已纳入设计与 V03。
+- 先验证本项目两个 Bug，再分别验证投影和尾部优化。保留测试结果、请求档位、必要截图/DOM 观察与 CDP 前后数据，使用现有工具或临时探针即可。独立实施评审逐项核对 T01–T09、V01–V05 的结果与未验证项；功能回归、确定性性能门槛失败或必要验证缺失不能报告本项目完整通过。用户只需最终体验，不承担技术验证。同步所属 DESIGN，按现有交付规则独立结项；保存实际落地提交及可供下游使用的 Runtime/SDK 来源与验证证据，不要求下游插件参与本项目验收。
