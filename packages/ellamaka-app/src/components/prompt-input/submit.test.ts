@@ -52,6 +52,7 @@ const syncedDirectories: string[] = []
 let params: { id?: string } = {}
 let selected = "/repo/worktree-a"
 let variant: string | undefined
+let failShell = false
 
 const promptValue: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
 
@@ -70,6 +71,9 @@ const clientFor = (directory: string) => {
       },
       shell: async () => {
         sentShell.push(directory)
+        if (failShell) {
+          throw new Error("shell rejected")
+        }
         return { data: undefined }
       },
       prompt: async () => ({ data: undefined }),
@@ -412,6 +416,66 @@ describe("prompt submit worktree selection", () => {
 
     expect(storedSessions["/repo/worktree-a"]).toEqual([{ id: "session-1", title: "New session 1" }])
     expect(optimisticSeeded).toEqual([true])
+  })
+
+  test("does not restore editor focus on failed submit when canRestoreFocus is false (B-03)", async () => {
+    params = { id: "ses-restore" }
+    failShell = true
+    const editor = document.createElement("div")
+    editor.contentEditable = "true"
+    editor.textContent = "ls"
+    document.body.append(editor)
+    let focusCalls = 0
+    const origFocus = editor.focus.bind(editor)
+    editor.focus = () => {
+      focusCalls += 1
+      origFocus()
+    }
+    const rafQueue: FrameRequestCallback[] = []
+    const origRaf = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = (cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    }
+
+    try {
+      let allowed = false
+      const submit = createPromptSubmit({
+        info: () => ({ id: "ses-restore", directory: "/repo/main" }) as never,
+        imageAttachments: () => [],
+        commentCount: () => 0,
+        autoAccept: () => false,
+        mode: () => "shell",
+        working: () => false,
+        editor: () => editor,
+        queueScroll: () => undefined,
+        promptLength: (value) => value.reduce((sum, part) => sum + ("content" in part ? part.content.length : 0), 0),
+        addToHistory: () => undefined,
+        resetHistoryNavigation: () => undefined,
+        setMode: () => undefined,
+        setPopover: () => undefined,
+        canRestoreFocus: () => allowed,
+        onSubmit: () => undefined,
+      })
+
+      await submit.handleSubmit({ preventDefault: () => undefined } as unknown as Event)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(rafQueue.length).toBeGreaterThan(0)
+      rafQueue.splice(0).forEach((cb) => cb(0))
+      expect(focusCalls).toBe(0)
+
+      allowed = true
+      await submit.handleSubmit({ preventDefault: () => undefined } as unknown as Event)
+      await Promise.resolve()
+      await Promise.resolve()
+      rafQueue.splice(0).forEach((cb) => cb(0))
+      expect(focusCalls).toBe(1)
+    } finally {
+      failShell = false
+      globalThis.requestAnimationFrame = origRaf
+      editor.remove()
+    }
   })
 })
 

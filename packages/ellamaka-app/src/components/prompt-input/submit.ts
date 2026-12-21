@@ -21,6 +21,7 @@ import { Identifier } from "@/utils/id"
 import { Worktree as WorktreeState } from "@/utils/worktree"
 import { buildRequestParts } from "./build-request-parts"
 import { setCursorPosition } from "./editor-dom"
+import { hasActiveOverlay, hasExpandedSelection, shouldSkipRestoreFocus } from "./focus-guard"
 import { formatServerError } from "@/utils/server-errors"
 import { reportWorkbenchError } from "@/utils/workbench-error"
 
@@ -206,6 +207,7 @@ type PromptSubmitInput = {
   onQueue?: (draft: FollowupDraft) => void
   onAbort?: () => void
   onSubmit?: () => void
+  canRestoreFocus?: () => boolean
   /**
    * Draft-session adoption: when the composer belongs to an unpersisted
    * workbench draft (draft: prefixed session id), the real session is created
@@ -469,8 +471,10 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       input.setMode(mode)
       input.setPopover(null)
       requestAnimationFrame(() => {
+        if (input.canRestoreFocus?.() === false) return
         const editor = input.editor()
-        if (!editor) return
+        if (!editor || !editor.isConnected) return
+        if (hasActiveOverlay() || hasExpandedSelection(editor) || shouldSkipRestoreFocus(editor)) return
         editor.focus()
         setCursorPosition(editor, input.promptLength(currentPrompt))
         input.queueScroll()

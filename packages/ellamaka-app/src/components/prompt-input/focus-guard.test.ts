@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { shouldSkipRestoreFocus } from "./focus-guard"
+import { hasActiveOverlay, shouldSkipRestoreFocus } from "./focus-guard"
 
 describe("shouldSkipRestoreFocus", () => {
   test("skips when focus is in a terminal input", () => {
@@ -89,5 +89,92 @@ describe("shouldSkipRestoreFocus", () => {
     expect(shouldSkipRestoreFocus(editor)).toBe(false)
 
     editor.remove()
+  })
+
+  test("skips restoring focus while a popover, dialog, select, or menu overlay is open (T05)", () => {
+    const editor = document.createElement("div")
+    editor.contentEditable = "true"
+    document.body.append(editor)
+
+    const popover = document.createElement("div")
+    popover.dataset.component = "popover-content"
+    const innerButton = document.createElement("button")
+    popover.append(innerButton)
+    document.body.append(popover)
+
+    innerButton.focus()
+    expect(shouldSkipRestoreFocus(editor)).toBe(true)
+
+    popover.remove()
+    editor.remove()
+  })
+
+  test("skips restoring focus while an overlay trigger is expanded before content mounts (T05)", () => {
+    const editor = document.createElement("div")
+    editor.contentEditable = "true"
+    const trigger = document.createElement("button")
+    trigger.dataset.slot = "popover-trigger"
+    trigger.setAttribute("aria-expanded", "true")
+    document.body.append(editor, trigger)
+
+    trigger.focus()
+    expect(shouldSkipRestoreFocus(editor)).toBe(true)
+
+    trigger.remove()
+    editor.remove()
+  })
+
+  test("does not treat generic tree/accordion aria-expanded or hidden overlays as active overlays (T05)", () => {
+    const editor = document.createElement("div")
+    editor.contentEditable = "true"
+    const treeNode = document.createElement("button")
+    treeNode.setAttribute("role", "treeitem")
+    treeNode.setAttribute("aria-expanded", "true")
+    const hiddenPopover = document.createElement("div")
+    hiddenPopover.dataset.component = "popover-content"
+    hiddenPopover.hidden = true
+    document.body.append(editor, treeNode, hiddenPopover)
+
+    editor.focus()
+    expect(shouldSkipRestoreFocus(editor)).toBe(false)
+
+    treeNode.remove()
+    hiddenPopover.remove()
+    editor.remove()
+  })
+
+  test("ignores expanded overlay triggers inside display:none ancestors (B-03)", () => {
+    const panel = document.createElement("div")
+    panel.style.display = "none"
+    const trigger = document.createElement("button")
+    trigger.dataset.slot = "popover-trigger"
+    trigger.setAttribute("aria-expanded", "true")
+    panel.append(trigger)
+    document.body.append(panel)
+
+    expect(hasActiveOverlay()).toBe(false)
+
+    panel.remove()
+  })
+
+  test("skips restoring focus when an expanded text selection exists outside the editor (B-03)", () => {
+    const editor = document.createElement("div")
+    editor.contentEditable = "true"
+    const transcript = document.createElement("p")
+    transcript.textContent = "selectable transcript text"
+    document.body.append(editor, transcript)
+
+    const range = document.createRange()
+    range.setStart(transcript.firstChild!, 0)
+    range.setEnd(transcript.firstChild!, 10)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+
+    expect(shouldSkipRestoreFocus(editor)).toBe(true)
+
+    selection.removeAllRanges()
+    editor.remove()
+    transcript.remove()
   })
 })

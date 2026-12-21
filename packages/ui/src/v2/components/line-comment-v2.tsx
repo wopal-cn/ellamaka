@@ -1,4 +1,4 @@
-import { type ComponentProps, type JSX, Show, onMount, splitProps } from "solid-js"
+import { type ComponentProps, type JSX, Show, createSignal, onMount, splitProps } from "solid-js"
 import { ButtonV2 } from "./button-v2"
 import "./line-comment-v2.css"
 
@@ -70,6 +70,7 @@ export interface LineCommentEditorV2Props extends Omit<ComponentProps<"div">, "c
 
 export function LineCommentEditorV2(props: LineCommentEditorV2Props) {
   let textareaRef: HTMLTextAreaElement | undefined
+  const [composing, setComposing] = createSignal(false)
 
   const [local, rest] = splitProps(props, [
     "heading",
@@ -123,7 +124,11 @@ export function LineCommentEditorV2(props: LineCommentEditorV2Props) {
             placeholder={local.placeholder ?? "Add context for this change"}
             value={local.value}
             onInput={(e) => local.onInput(e.currentTarget.value)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onBlur={() => setComposing(false)}
             onKeyDown={(e) => {
+              if (e.isComposing || composing() || e.keyCode === 229) return
               e.stopPropagation()
               if (e.key === "Escape") {
                 e.preventDefault()

@@ -241,11 +241,11 @@ describe("build.sh release channel guard", () => {
     }
   }, 120_000)
 
-  test("dsh closure generators resolve through PROJECT_ROOT", () => {
-    // The generators locate their own package root, but bun resolves the script
+  test("dsh closure generator resolves through PROJECT_ROOT", () => {
+    // The generator locates its own package root, but bun resolves the script
     // argument against the caller's cwd: a repo-relative path failed every
     // invocation from outside the repo root. Run build.sh from a throwaway cwd
-    // and check the argv the generators were actually launched with.
+    // and check the argv the generator was actually launched with.
     const elsewhere = mkdtempSync(join(tmpdir(), "ellamaka-build-cwd-"))
     const build = runBuildSh(["cli"], {}, elsewhere)
     try {
@@ -253,7 +253,7 @@ describe("build.sh release channel guard", () => {
         .map((call) => call[0])
         .filter((script): script is string => typeof script === "string")
       const generators = invoked.filter((script) => script.includes("packages/ellamaka-cordis/script/"))
-      expect(generators).toHaveLength(2)
+      expect(generators).toHaveLength(1)
       for (const script of generators) {
         expect(script.startsWith(join(REPO_ROOT, "packages/ellamaka-cordis/script/"))).toBe(true)
       }

@@ -202,30 +202,6 @@
     },
     {
       "rule": "TISO001",
-      "file": "packages/ellamaka-app/src/context/comments.test.ts",
-      "detail": "mock.module(@solidjs/router)",
-      "count": 2
-    },
-    {
-      "rule": "TISO001",
-      "file": "packages/ellamaka-app/src/context/comments.test.ts",
-      "detail": "mock.module(@wopal/ui/context)",
-      "count": 2
-    },
-    {
-      "rule": "TISO001",
-      "file": "packages/ellamaka-app/src/context/terminal.test.ts",
-      "detail": "mock.module(@solidjs/router)",
-      "count": 2
-    },
-    {
-      "rule": "TISO001",
-      "file": "packages/ellamaka-app/src/context/terminal.test.ts",
-      "detail": "mock.module(@wopal/ui/context)",
-      "count": 2
-    },
-    {
-      "rule": "TISO001",
       "file": "packages/ellamaka-app/src/pages/session/chat-blocks.test.tsx",
       "detail": "mock.module(./workbench-markdown-renderer)",
       "count": 2

@@ -5,7 +5,7 @@ Status: approved
 - **Class**: architecture
 - **Created**: 2026-12-17
 - **Review**: SKIPPED — 2026-12-19
-- **Verification**: PENDING
+- **Verification**: BLOCK — 2026-12-20
 - **Approved**: 2026-12-19 — 愚佛（Sam）
 - **Authorized scope**: Ellamaka 会话参数继承、Command/summarize 与原生续接契约、弹窗生命周期与焦点修复、聊天增量投影与活动尾部渲染优化及其验证和文档同步；排除本体插件、Gateway、Spark Server、DSH、无关重构与方案列明的非目标。
 - **Delivery**: direct
@@ -158,3 +158,222 @@ T01、T04、T05 保留修复前失败、修复后通过的证据；T06、T08 记
 - 自动化优先使用已有测试入口，补充必要用例后执行相关包 typecheck、行为测试和适用静态门禁；App 使用 browser-condition unit、check:workbench-boundaries 及相关 Playwright 测试。修改测试后、运行包内测试前执行 check:test-isolation；完整 CI 按现行规则执行。
 - 实机沿用 AGENTS.md 的 Manual Verification Entry Points（dev.sh desktop / CDP 或经授权的已安装制品调试入口），不建设新环境。使用独立测试会话与无破坏性目录，不影响正在使用的任务。真实模型只使用已确认免费本地路由的 spark-auto，确保子 Agent、摘要和标题等间接请求也不收费；无法确认则停止并报告。按已有规则完成原生 Windows UI 验证，未验证的平台不得报告通过。
 - 先验证本项目两个 Bug，再分别验证投影和尾部优化。保留测试结果、请求档位、必要截图/DOM 观察与 CDP 前后数据，使用现有工具或临时探针即可。独立实施评审逐项核对 T01–T09、V01–V05 的结果与未验证项；功能回归、确定性性能门槛失败或必要验证缺失不能报告本项目完整通过。用户只需最终体验，不承担技术验证。同步所属 DESIGN，按现有交付规则独立结项；保存实际落地提交及可供下游使用的 Runtime/SDK 来源与验证证据，不要求下游插件参与本项目验收。
+
+## Review and Verification
+
+- **Verdict**: BLOCK
+- **Findings**: 3 Blocker / 2 Warning
+- **Reviewed version**: `7a45a77d8979c4f7f3e2ee3bf06850227285d3ac`；branch `workbench-chat-reliability`；增量基线 `f45478dc4a7532fb94c481be20884880e605582d`；delivery_base `b12ca6369079121d8e6b01fcd0e28c7d4a382416`。候选工作树检查时干净。Flow Graph 节点 `f6cfa6db-f8fb-4345-9a18-0b06ba866821`（按交接信息为 validating，reviewCommit 为第四轮基线；本轮未变更节点）。
+- **Reviewed range**: `8a9f5fd665`、`1480526e1a`、`2bbb45238f`、`1876be5a49`、`2d0908bffb`、`4baebf87db`、`7a45a77d89`，39 文件（+1108/-158）。只评审本轮增量及直接影响，完整 delivery_base 用于文档门禁与 diff 检查；不重开第四轮已经关闭的 B-01–B-05、W-01/W-02。
+
+### Review dimensions and results
+
+| Dimension | Actual scope | Status / findings |
+| --- | --- | --- |
+| Code correctness | Virtua offset/jump/viewport 恢复、CSS、DSH 通知读写和 BFF、13 处 IME handler、Electron/pnpm 引导及弹窗布局 | findings / partially verified：W-03、W-04；真实浏览器、Desktop 引导与性能未独立验证 |
+| Code quality | 改动路径及直接调用方、回归断言、输入法规则中英同步、测试隔离 | findings：B-07、B-08 |
+| Delivery quality | 完整基线 DESIGN 门禁、AGENTS、锁文件与 patch、测试结果及当前候选身份 | findings / partially verified：B-06、B-07、B-08；候选全量 CI 未跑 |
+
+### Blocker
+
+#### B-06：所属 DESIGN 未同步，严格 docset 门禁实际失败（Delivery quality）
+
+- Location: `docs/DESIGN-dsh.md:47`、`docs/DESIGN-app.md:133,135`、`docs/DESIGN.md:28`、`patches/virtua@0.49.1.patch`。
+- Problem: 在精确候选上执行完整 delivery_base 的 strict + check-sync，exit 1 / RESULT: FAIL：`packages/opencode/src/workbench/dsh-release-notice.ts` 所属 DESIGN-dsh.md 未更新；Virtua patch 无所属映射，要求 main DESIGN 同步。前者不仅是机械门禁：DESIGN-dsh.md:47 及 DESIGN-app.md:133 仍描述按产品/DSH/Home 去重或只读投影，与新的跨产品 Home 状态和 POST dismiss 契约不符，而 DESIGN-app.md:135 已描述新契约。
+- Required fix: 同步 DSH 所属设计与 App BFF 表述，按既有 Source Carrier 归属将 Virtua patch 与 App 虚拟滚动的实际契约对应，避免新增重复设计文档或使用不实 pure-refactor 豁免。
+- Acceptance: 从完整 delivery_base 运行 strict + check-sync，RESULT PASS；核对文档中去重维度、状态所有者、dismiss 端点与实现一致。
+
+#### B-07：新视口空白回归存在固定等待，且关键故障路径证据不足（Code quality / Delivery quality）
+
+- Location: `packages/ellamaka-app/e2e/regression/workbench-chat-reliability.spec.ts:857–884,886–925,927–959`；`.wopal/rules/testing.md:91,100`。
+- Problem: 新 E2E 在 929、940、943、956 四处使用 waitForTimeout(200) 猜测隐藏、滚动和尺寸更新完成，违反事件/状态同步规则。readViewportPaint 在整个 scroller 查找 data-row-key，可将仍可见的 live-tail 计入 paintedRows；virtPointerEvents 在 virtualizer 不存在时为 null，而 not.toBe("none") 仍通过。TUI 切换不验证 viewport 确实隐藏并恢复；上下边界没有验证实际 scrollTop 与边界，first/last button 的 click 本身可能触发自动滚动；未确认工具展开与尺寸变化已发生。顶部 poll 也可在旧的可见行尚未更新时满足。因而现有断言不足以证明无 wheel 时虚拟历史确实从初始 offset、隐藏恢复及边界无 scroll event 的故障中恢复；不等同于已复现候选实际空白。人工插入 file 节点的 computedStyle 检查仅证明 CSS 契约。
+- Required fix: 保留现有 V03 断言，新增场景按真实可观察状态同步；明确 virtual history 容器存在、可见范围内预期的非空虚拟历史内容，验证隐藏及恢复、实际边界、目标工具展开及真实尺寸变化。避免 locator 自动滚动掩盖故障；不增加固定等待、重试或放宽断言。
+- Acceptance: 提供能够区分故障实现与修复实现的 RED/受控反例或等价行为证据；精确新候选以 --repeat-each=3 --retries=0 重跑相关 E2E，确保无需 wheel，保留既有锚点/内容/交互断言。
+
+#### B-08：新增真实 DialogProvider 回归在合法组合筛选中受既有 module mock 污染（Code quality / Delivery quality）
+
+- Location: `packages/ellamaka-app/src/pages/workbench/parts/session-tree-dialogs.test.tsx:101–114,150–162`；直接影响 `packages/ellamaka-app/src/pages/session/workbench-chat-timeline.test.tsx:42–50,70–77`（既有）。
+- Problem: 精确候选 App 全量 1290 pass / 0 fail，新增测试单文件 2/2 PASS；但包级 --test-name-pattern 筛选组合实际 31 pass / 2 fail，新增两项均因 dialog.getInput() 为 null 失败。最小复现：在 packages/ellamaka-app 执行 `bun test --conditions=browser src/pages/session/workbench-chat-timeline.test.tsx src/pages/workbench/parts/session-tree-dialogs.test.tsx --test-name-pattern 'DialogRenameSession IME handling' --force-exit`，0 pass / 2 fail / 46 filtered out，exit 1；仅运行后一个文件相同 pattern 则 2 pass / 0 fail。前者顶层 mock.module 将 useDialog().show 替换为空操作，仅在 afterAll 恢复，筛选时既有测试未执行，真实 DialogProvider 测试被污染。新增测试本身真实挂载 provider、以 microtask 同步，没有假 mock 或 setTimeout 轮询；问题是新验收测试与直接相关的既有测试基础设施不隔离，不是认定产品 IME 处理失败，也不扩大为清理全仓历史 mock 债务。静态 isolation gate 通过不能排除此运行时污染。
+- Required fix: 在直接相关测试的 mock 生命周期/隔离边界内消除该依赖，让新增真实 Provider 用例在单独、组合、筛选及全量运行中都不受其他用例的 module mock 影响；不把 provider 替换为假实现，不以固定顺序或串行全仓掩盖。
+- Acceptance: 复跑最小复现、单文件、包级筛选和 App 全量通过；保留 Enter/Escape、229、compositionstart/end 的现有行为断言，同时核对组合态不调用 preventDefault 与失焦后的正常 Escape。
+
+### Warning
+
+#### W-03：DSH dismiss 失败被静默当作本次进程已读（Code correctness）
+
+- Location: `packages/ellamaka-app/src/pages/workbench/parts/status-bar.tsx:226–237`；`packages/opencode/src/workbench/dsh-release-notice.ts:153–157,174–184`。
+- Problem: 用户关闭时先写 dismissedNoticeKeys，再 fire-and-forget POST，既不读取默认非 throw 的 HTTP 错误/响应结果，也吞掉 Promise rejection。GET 成功后连接中断或状态文件不可写，UI 本进程已读缓存仍会阻止同 key 再显示，后端未持久化，重启/其他客户端再次提示。suppressNoticeDismiss 只解决程序化 removeDiagnostic 同步触发 onDismiss 的问题（view-store.tsx:141–153），不能解决 POST 失败。服务端版本/Home key、旧产品前缀兼容及同 ID 幂等通过已有单测；未观察到正常成功路径问题。现有 httpapi-global 测试主要检查路由清单，status-bar 单测主要检查诊断构造回调，不证明真实 GET/POST 失败后收敛。
+- Recommended fix / acceptance: 区分待确认与已持久化，按实际 POST 响应确认，失败后允许恢复/重试而非永久压住当前会话的通知；用现有测试边界覆盖 GET→dismiss→GET、写入失败/断连后恢复，以及静默移除不 POST。无需引入新的持久化体系。
+
+#### W-04：Electron 引导检查仍有两个可误判 ready 的边界（Code correctness）
+
+- Location: `scripts/dev.sh:1307–1318,1350–1359,1461–1469,1489–1503`；`packages/ellamaka-desktop/src/main/index.ts:272–274`。
+- Problem: binary 检查只有 dist/version 和 package.json 同时存在才比较版本；缺 dist/version 但 path.txt 和可执行文件存在时直接返回成功，无法确认当前二进制版本。ready 日志检查已排除单纯 renderer banner，但仍将 electron-vite 的 starting electron app（spawn 返回后记录，应用尚可初始化失败）以及包含 server ready 的 awaiting server ready 当成功，可能在 sidecar 尚无 listener 时打印 Electron ready、记录 '-' 端口。后者是本轮声称改善 ready 判定时仍遗留的直接相关问题，并非声称新引入旧行为。已核对本机 electron-vite 实际入口及 Desktop 主进程日志顺序；未实机启动复现。pnpm 复制走现有包脚本、读取安装依赖中的 pnpm.mjs 和 worker.js；未发现新增联网行为。
+- Recommended fix / acceptance: 缺版本元数据按未准备处理（保留显式有效 ELECTRON_EXEC_PATH）；仅以实际成功就绪信号或现有真实 listener 作为 ready，不把启动中日志当成功；用现有引导测试及隔离 Desktop smoke 核对缺版本、启动后失败和真正 ready，不新增重复管理机制。
+
+### Verification results
+
+以下为本轮独立执行，均在精确候选工作树（命令中相对路径按所在包或仓库根解析）：
+
+| Check | Result |
+| --- | --- |
+| git rev-parse HEAD / status --short --branch / log / diff --stat | 精确 HEAD、分支、7 commits、39 files (+1108/-158)，干净 |
+| git diff --check f45478dc4a..HEAD；git diff --check b12ca63690..HEAD | PASS / PASS |
+| bash -n scripts/dev.sh | PASS |
+| patch -d node_modules/virtua -p1 -R --dry-run < patches/virtua@0.49.1.patch | PASS（两个 patch 文件目标可干净反向应用，不实际反向修改） |
+| bun install --frozen-lockfile --offline --dry-run | PASS，exit 0；锁文件及 patchedDependencies 同为 0.49.1，未执行真实安装 |
+| python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base b12ca6369079121d8e6b01fcd0e28c7d4a382416 | **FAIL / exit 1**，两条同步错误，B-06 |
+| python3 ../../.wopal/skills/space-master/scripts/verify-agents.py packages/ellamaka-app/AGENTS.md --base b12ca6369079121d8e6b01fcd0e28c7d4a382416 | RESULT PASS |
+| packages/opencode: bun test test/workbench/dsh-release-notice.test.ts test/server/httpapi-global.test.ts | 9 pass / 0 fail |
+| packages/ellamaka-app: bun run test:unit --force-exit | 1290 pass / 0 fail |
+| packages/ellamaka-app: bun run test:unit --force-exit --test-name-pattern 'DialogRenameSession IME handling\|PromptNavigator\|DSH status bar issue and message formatting\|diagnostics retry and DSH release notice' | **31 pass / 2 fail**，1257 filtered out，B-08（正则实际用竖线分隔，表格转义） |
+| packages/ellamaka-app: bun test --conditions=browser src/pages/workbench/parts/session-tree-dialogs.test.tsx --force-exit | 2 pass / 0 fail |
+| packages/ellamaka-app: bun test --conditions=browser src/pages/session/workbench-chat-timeline.test.tsx src/pages/workbench/parts/session-tree-dialogs.test.tsx --test-name-pattern 'DialogRenameSession IME handling' --force-exit | **0 pass / 2 fail**，46 filtered out；只保留 session-tree-dialogs 文件、相同 pattern 复跑 2 pass / 0 fail |
+| packages/ui: bun run test | 31 pass / 0 fail |
+| packages/ellamaka-app: bun run lint:css；bun run check:workbench-boundaries | PASS / PASS，0 tracked debt items |
+| packages/ellamaka-app: bun run check:bff | PASS，9 app-private operations；实际重新生成并比较客户端，未改跟踪代码 |
+| bun run check:test-isolation；bun run test:isolation-gate | PASS，796 files / 569 baselined / 0 new / 0 stale；95 pass / 0 fail |
+| bun test --config /dev/null scripts/lib/dev-electron-bootstrap-integration.test.ts scripts/lib/dev-entry-url-integration.test.ts | BLOCKED（0 pass / 10 fail，沙箱中 source dev.sh:73 的 /bin/ps Operation not permitted；exit 126 或空 stdout）。最初不带 --config 的根目录调用按项目配置未发现测试，未计为通过。此环境失败不归为产品缺陷，也不将实施方 10/10 报告冒称独立通过。 |
+
+静态核查及验证界限：Virtua 实际安装的 lib/solid/index.jsx 中 ACTION_SYNC_SCROLL 清理 flushed jump 且只触发 virtual state 更新，原生 scroll 相同 offset 时也允许清理未确认 jump；钳制无位移时主动同步，初始读取 scrollOffset、viewport ResizeObserver 恢复后同步，scroller/resizer 清理结构保留。静态未发现明确新增泄漏；不能据此证明真实浏览器、resize 竞争、长期性能无回归。CSS 作用域限聊天 timeline，移除 translateZ(0) 后仍有 isolation；可能改变嵌套布局/合成成本，需按影响范围复验。prompt navigator 的 50% + translateY(-50%)、max-height、可滚动列表与现有宽度约束在常规布局静态相容，25 项相关测试包含在 App 全量中；未实机测极短视口。DialogProvider 仅在组合态 Escape capture stopPropagation、不 preventDefault，focusout/end 重置并随 active scope 清理监听；其余变更 handler 有 flag/229 或既有 helper 保护，未发现明确新的非 IME Escape/Enter 误拦截；原生 IME、嵌套焦点切换未实机验证。AGENTS 中英文新增规则实质一致、机械校验通过。DSH 无效 Retry 已移除，DSH_PNPM_MISSING 中英文路径一致，BFF 生成契约通过。
+
+### Other notes
+
+- 实施方分批报告的 typecheck、E2E tsgo、Chromium 12 passed（3 次无重试）、bootstrap 10/10 等为交接证据，本轮未取得其原始日志做独立复核；不将其当独立运行结果。本轮未独立启动 Chromium/Electron、未运行全包 typecheck、未在候选上运行全量 bun run ci:local。因已经有明确 Blocker，且引导测试需要脱离当前沙箱，未申请本轮提权重跑；修复后在合规宿主环境补跑 bootstrap、当前 HEAD 完整 CI、E2E 与必要 typecheck。第三轮的 CI 不能视作新生产代码和 CI 变更后的完整通过。
+- V01 真实 spark-auto：Not Verified（费用红线，未请求模型）；原生 Windows UI：Not Verified（无实机，用户授权不验）。V04 真实后端终止、V05 原有采样可追溯性及长期运行限制沿用；本次 patch/CSS 直接影响渲染，旧 V05 支持性证据不等于新 HEAD 性能验证，需对受影响场景补证，不重开其余已关闭项。
+- 本轮原始评审只追加记录，未修改代码、仓库测试、DESIGN、AGENTS、Flow Graph 或其他文件，未提交或执行集成。经用户要求，将误写至主检出的记录纠正至本实施分支；上一轮裁决及处置依据保留在 Git 历史。此次归属纠正不改变受评候选版本、评审发现或验证证据。当前候选不得作为独立验收 PASS 推进；由 Coordinator 修复上述增量问题后定点复审。
+
+### Coordinator Response (Round 5 Fixes)
+
+- **修复提交**：`4de1ccfb597b10dc6bf66a0e6205254a4ea93ed1`（分支 `workbench-chat-reliability`，10 文件，+438 / -143），全部 3 个 Blocker 和 2 个 Warning 均已接受并完成最小修复。
+- **B-06（已修复）**：同步 `docs/DESIGN-dsh.md`、`docs/DESIGN-app.md` 中 DSH 通知共享状态、旧产品前缀兼容与 `POST /workbench/dsh-notice/dismiss` 契约表述；在 `docs/DESIGN.md` 的 Official App & BFF 载体列补齐 `patches/virtua@0.49.1.patch`，并在 `docs/DESIGN-app.md` 补充虚拟视口同步与 `content-visibility: visible` 覆写说明。`verify-docset.py --strict --check-sync --base b12ca6369079121d8e6b01fcd0e28c7d4a382416` 返回 `RESULT: PASS`。
+- **B-07（已修复）**：重写 `packages/ellamaka-app/e2e/regression/workbench-chat-reliability.spec.ts` 新增视口回归：
+  - 将单轮大消息改为 16 轮已完成工具历史 + 1 轮尾部活动消息，使 `chat-virtual-history` 真正填满视口并持有可展开工具行；
+  - 删除全部 4 处 `waitForTimeout(200)`；分离 `paintedVirtualRows`（仅统计 `chat-virtual-history` 内可见行）与 `paintedLiveTailRows`；
+  - 为 `POST /pty` 提供 mock，消除未模拟 `/pty` 触发 `fallbackToChat` 导致 TUI 切换竞态的问题；校验切换后 `scrollerVisible` 真隐藏/真恢复；
+  - 边界场景校验真实 `scrollTop`/`maxScrollTop` 及顶部重绘 `firstVirtualRowKey` 变化，通过 DOM `.click()` 展开视口内可见且折叠的虚拟历史工具按钮（不触发 Playwright 自动滚动遮盖），等待 `aria-expanded="true"` 与 `scrollHeight` 增长，并通过 `expectVirtuaInteractive()` 轮询等待 `virtPointerEvents` 离开 Virtua 正常的滚动防抖期、确认非空且非 `"none"`。
+- **B-08（已修复）**：将 `packages/ellamaka-app/src/pages/session/workbench-chat-timeline.test.tsx` 中 5 个顶层 `mock.module(...)` 以及 `packages/ellamaka-app/src/pages/session/chat-blocks.test.tsx` 中 `@wopal/ui/context/dialog` 和 `@/context/language` 两个顶层 `mock.module(...)` 移入 `beforeAll(...)` 并保留 `...realDialogExports` / `...realLanguageExports`，消除 `--test-name-pattern` 组合筛选时的跨文件模块污染。
+- **W-03（已修复）**：在 `packages/ellamaka-app/src/pages/workbench/parts/status-bar.tsx` 抽出 `createDshNoticeDismissController`，调用 `sdk.bff.workbench.dshNoticeDismiss({ throwOnError: true })` 并兼容非抛错错误响应对象；仅在后端确认成功后写入 `dismissedNoticeKeys`，静默移除跳过 POST，失败时递增 `noticeRetrySeq` 触发重试展示，避免本进程永久压住通知。补充单测覆盖静默移除、网络拒连、非抛错失败与重试成功。
+- **W-04（已修复）**：`scripts/dev.sh` 的 `electron_binary_ready()` 现要求 `dist/version` 与 `package.json` 存在且非空版本一致（保留显式有效 `ELECTRON_EXEC_PATH` 覆写）；`desktop_log_state()` 排除 `"awaiting server ready"` 与单纯 `"starting electron app..."`；新增 `detect_desktop_sidecar_port()` 并在等待循环中支持以实际监听端口判定就绪。补充缺 `dist/version` 与 `"starting electron app..."`/`"awaiting server ready"`/`"server ready"` 用例。
+- **验证证据（精确候选 `4de1ccfb597b10dc6bf66a0e6205254a4ea93ed1`）**：
+  - 全量 `bun run ci:local`：`CI-LOCAL RESULT: PASS`（16/16，日志：`~/.gemini/antigravity/brain/169fc4d1-7c64-41e7-aeb0-a9ae9b0d1883/scratch/r5/ci-local.log`，首行 `HEAD=4de1ccfb597b10dc6bf66a0e6205254a4ea93ed1`），含 `typecheck`（15/15）、`test-isolation`（796 files / 569 baselined / 0 new / 0 stale）、`unit-tests`、`root-script-tests`（含 bootstrap 11/11）、`test-order-isolation`、`e2e-opencode`、`e2e-app`、`dsh-tools`（63/63）。
+  - 变更前同等代码验证：`verify-docset.py --strict --check-sync --base b12ca6369079121d8e6b01fcd0e28c7d4a382416` `RESULT: PASS`；B-08 包级筛选 `34 pass / 0 fail`、三文件全量 `125 pass / 0 fail`；App 全量 `1291 pass / 0 fail`；`desktop-cdp.test.ts` `15 pass / 0 fail`；Playwright `workbench-chat-reliability.spec.ts --repeat-each=3 --retries=0` `12 passed (12.3s)`（随后仅对 spec 做 Prettier 格式化、对 `status-bar.tsx` 做 `Boolean(...)` → `?? false` lint 修正，并被上述精确 HEAD `ci:local` 覆盖）。
+  - 未验证项维持如实记录：`V01` 真实 `spark-auto`（费用红线）、原生 Windows UI（无实机）。
+
+
+### Round 6 Focused Re-review
+
+- **Round 6 verdict**: BLOCK
+- **Remaining findings**: 1 Blocker (B-07) / 1 Warning (W-04). B-06、B-08、W-03 已关闭；仅核对第五轮五项及修复直接影响，不重开早先已关闭事项。
+- **Reviewed version**: `fc3bb9506e5ebd1afdf0fcb693bed556c6e5332a`，分支 `workbench-chat-reliability`，送审前工作区干净；代码候选 `4de1ccfb597b10dc6bf66a0e6205254a4ea93ed1`，之后只新增本 Proposal 的 Coordinator Response。完整 delivery_base 为 `b12ca6369079121d8e6b01fcd0e28c7d4a382416`；上一轮代码基线 `7a45a77d8979c4f7f3e2ee3bf06850227285d3ac`。实际修复 commit 以其父 `374140a8c5` 比较为 10 files / +438 / -143；第五轮代码基线到修复候选还包含此前两次评审归属纠正的 Proposal 文档提交，合计 11 files / +494 / -335，不是额外生产改动。
+
+| Finding | Disposition | Independent basis |
+| --- | --- | --- |
+| B-06 | Closed | 完整 delivery_base 的 strict docset + check-sync 实跑 RESULT PASS；DSH ID、Home 状态文件、旧前缀兼容、BFF GET/POST、Virtua Source Carrier 与实现相符 |
+| B-07 | Open — Blocker, narrowed | 新 E2E 实跑 12/12，原有 V03 保留；虚拟区可见行、TUI 隐藏恢复、边界和展开断言已改进，受控反例证明顶部 resize 路径可检出同步失效；但预滚动首次挂载没有发生，见下 |
+| B-08 | Closed | 原最小复现 2/2、三文件组合 125/125、包级筛选 34/34，均独立通过；精确候选 CI 全量 App 1313/1313 含脚本测试、顺序隔离 PASS |
+| W-03 | Closed | dismiss helper 失败不写本地已读，成功才标记，静默移除不 POST，失败触发诊断重新展示；真实服务持久化单测及筛选用例通过 |
+| W-04 | Open — Warning, narrowed | 缺版本及启动中日志判断已修复；新 listener 快速放行仍可把无关进程监听端口当作 Electron ready，真实受控反例见下 |
+
+#### B-06 — Closed
+
+`docs/DESIGN-dsh.md:47`、`docs/DESIGN-app.md:99,133,135` 与 `docs/DESIGN.md:28` 已同步。服务端 `dsh-release-notice.ts:109,160–184` 的实际 ID 是 DSH 版本 + Home 代际，按 Home 的 state 文件共享，兼容旧产品前缀；实际 BFF `handlers/workbench.ts:41–55` GET 查询已读，POST dismiss 返回持久化结果。Virtua patch 归 Official App & BFF，作用为 scroll 同步与钳制恢复，聊天样式覆写在 App 的 index.css:173–176；无需额外 DESIGN。完整 strict check-sync 实跑通过，不使用 pure-refactor 豁免。
+
+#### B-07 — Open (remaining pre-scrolled-mount verification)
+
+- 已关闭第五轮四处固定等待、混计 live-tail、null pointerEvents 放行、未证实隐藏/边界/工具展开等问题。新 fixture 用 16 个已完成历史轮 + 当前活动轮，`workbench-chat-reliability.spec.ts:896–968,1003–1105` 按虚拟历史容器筛选相交行；TUI POST /pty mock 和 scrollerVisible 的真值转换明确；上下边界校验真实 offset；DOM click 不调用 Playwright locator 自动滚动，随后校验 aria-expanded、scrollHeight 变化及 pointerEvents。全 spec 无 waitForTimeout。原 V03 未改，独立真实 Chromium 3 workers、repeat-each=3、retries=0，四项各 3 次共 12/12 PASS（12.5s）。
+- **剩余问题**：`workbench-chat-reliability.spec.ts:744–822,970–1031` 新 fixture 初始已经存在 16 个完成轮，`chat-transcript-incremental.ts:624–645` 将早于 live turn 的轮次放进 virtualRows，`workbench-chat-timeline.tsx:1061–1081` 据此先挂载 VirtualHistory；测试没有要求虚拟列表首次挂载时已经处于非零 scrollTop，也没有证明 completion 之后才满足的条件。用临时复制的原 spec 加只读 MutationObserver 和状态采样（不改仓库代码、测试或依赖）独立执行 1/1 PASS（5.1s）：首次 chat-virtual-history 出现时 scrollTop=0；beforeComplete 已有虚拟区、scrollTop=1590、6 个可见虚拟行、liveTailChildren=2，afterComplete 同为 1590/6/2，且未再次挂载。完成后的 <=2 和 virtualRows 可见断言在推送 idle 事件前就已成立。这不是预滚动首次挂载的证据。
+- **受控反例**：同一临时 Chromium spec 通过 route.fetch/fulfill 仅在浏览器收到的 Virtua 模块内使 ACTION_SYNC_SCROLL case 立即 break，其他代码与断言不变。故障对照在顶部工具展开后的 scrollHeight 增长断言失败（2360 -> 2360，5s 超时）；正常候选 12/12 通过。由此确认新 E2E 对顶部尺寸更新失效有辨别力；不是候选自然失败，也不代表初始 offset 路径已被覆盖。
+- **最小关闭条件**：补一项真实、可观察的预滚动首次挂载场景（可用原单轮长 live-tail fixture 或现有真实 Virtualizer 的针对性浏览器验证），明确在新虚拟区出现前已有非零 scrollTop，并等待实际迁移/完成事实后断言虚拟历史内容可见、offset/交互正常、无需 wheel；对这一子场景给出受控反例或等价证据。保留本次已经通过的 TUI、上下边界、V03 断言，不要求重写其余测试或产品代码。
+
+#### B-08 — Closed
+
+`workbench-chat-timeline.test.tsx:24–80` 把 5 个顶层 mock.module 移到 beforeAll，`chat-blocks.test.tsx:33–46` 同样移动 dialog/language mock；保留真实 exports 和 afterAll 恢复。独立重跑原两文件最小筛选 2 pass / 0 fail / 46 filtered；三文件全量 125 pass / 0 fail；原包级组合筛选 34 pass / 0 fail / 1257 filtered。既有真实 DialogProvider 测试及 isComposing、229、compositionstart/end 断言未削弱；源码 `packages/ui/src/context/dialog.tsx:64–86` 组合态只 stopPropagation，正常 Escape 才 preventDefault，focusout 清除组合态；rename handler 也在组合态直接返回。未冒称原生 IME 实机验证。精确候选 CI App 全量、test-order-isolation 均通过。
+
+#### W-03 — Closed
+
+`status-bar.tsx:138–174,264–310`：成功返回后才 markDismissed；throwOnError 与非抛错 error/response.ok=false 统一失败回调，pending 在 finally 释放，noticeRetrySeq 触发重建诊断并允许用户重新关闭，静默 remove 的同步 suppress 保护仍生效。实际 view-store removeDiagnostic 先移除再同步回调，重建诊断不会重复调用旧回调。新 controller 单测（包含成功、网络拒绝、非抛错 HTTP 失败、恢复与静默 no-op）在独立包级筛选中通过；服务端 DSH release notice 与 HttpApi 相关现有用例独立 9/9 PASS。GET/POST 持久化路径经源码及服务层真实磁盘 fixture 核对，未另外冒称完整端到端 UI+HTTP 故障注入。
+
+#### W-04 — Open (remaining false-positive listener)
+
+- `scripts/dev.sh:1307–1320,1351–1360` 的 dist/version 必备、非空一致和 override 分支已正确；starting electron app 与 awaiting server ready 不再被当作 ready，实际 server ready 才命中。精确候选 CI 原始日志中 7 个 bootstrap 用例及 4 个 dev-entry-url 用例全部通过。
+- **剩余问题**：`scripts/dev.sh:1363–1370,1475–1482,1501–1511` 新增的 `detect_desktop_sidecar_port` 使用 `lsof -nP -p "$child_pids" -iTCP -sTCP:LISTEN`，缺少 -a。macOS lsof 本机手册明确默认对不同选择集 OR 而非 AND，因此会把不属于目标子进程的 loopback listener 纳入结果。原来此探测用于记录端口；本次把它提升为等待循环提前 break 的成功依据，导致 sidecar 没有监听也可显示 Electron ready、错误记录端口。后续 record_listener 的归属检查虽会拒绝无关 listener，却不会撤销 ready 或纠正 desktop 主记录。
+- **独立受控反例**：仅提取候选原函数到临时 shell，不 source 全脚本；起短时目标父进程及不监听的 sleep 子进程，另用隔离 Python socket 创建非目标 loopback listener。实际调用原函数 exit 0、返回数字端口；以 lsof -a 独立核对目标子进程 LISTEN 数=0，返回端口所属监听进程不在目标子进程集合。只给对照函数加 -a 后不再返回数字端口。另直接比较真实 lsof 选择参数，原 OR 查询包含外部 fixture listener，AND 查询不包含。探针子进程和 socket 已清理；未启动真实 Electron 或接触用户正在使用的服务。
+- **最小关闭条件**：端口探测只认可实际归属本次启动的 sidecar listener，修正 lsof 选择交集并避免把其他进程的监听当成 ready。沿用现有引导测试补目标无 listener + 外部 listener 不提前成功、目标正确 listener 成功的对照（以及已通过的日志/版本情形），无需新进程管理系统。
+
+### Round 6 verification evidence
+
+| Check | Result |
+| --- | --- |
+| Candidate identity, review branch, actual 10-file fix, HEAD follow-up scope, full/incremental git diff --check | PASS |
+| python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict --check-sync --base b12ca6369079121d8e6b01fcd0e28c7d4a382416 | RESULT PASS, independent |
+| bun run check:test-isolation (repo root) | 796 files / 569 baselined / 0 new / 0 stale, PASS |
+| App original minimal two-file filter; three-file unfiltered; original package test-name-pattern combination | 2/2; 125/125; 34/34, all independent PASS |
+| App session-tree-dialogs and dialog-custom-provider tests | 4/4, independent PASS |
+| App Playwright workbench-chat-reliability.spec.ts --repeat-each=3 --retries=0 (CI=1, 3 workers, isolated port/output) | 12/12 PASS (12.5s), independent; no real model call |
+| Temporary mount observation; browser-only sync action disabled contrast | Normal 1/1 PASS (5.1s), first mount offset 0; controlled fault 1 FAIL at top scrollHeight assertion, not a candidate failure |
+| opencode DSH notice and global HttpApi tests | 9/9 PASS, independent |
+| bash -n scripts/dev.sh; exact helper listener ownership probe | Syntax PASS; real foreign listener counterexample reproduced, W-04 |
+| Root bootstrap + dev-entry-url integration tests | Independent invocation blocked by sandbox /bin/ps at dev.sh:73 (exit126, 0 pass/11 fail); verified exact-host CI original log 11/11 PASS for these files; not a product test failure |
+
+Reused original implementation evidence: scratch/r5/ci-local.log first line HEAD=4de1ccfb597b10dc6bf66a0e6205254a4ea93ed1, verified actual summary 16/16 PASS, unit-tests 14 tasks uncached, App 1313 pass/0 fail including scripts, root-script-tests includes the above 11 passing cases, test-order-isolation PASS, Chromium e2e-app 47 passed (32.6s), dsh-tools 63/63. Only Proposal text changed after code candidate; no need to mechanically rerun full CI. Implementation's separate 12/12 repeated evidence independently confirmed at current HEAD; no claim of independently rerunning all 16 CI steps or actual Desktop. V01 real spark-auto and native Windows UI remain Not Verified; original V04 real backend stop and V05 current-production performance limits remain as previously recorded, not reopened in this focused re-review. Temporary probes used space tmp, not tracked project files. No fee-bearing model requests, no new worktree or branch.
+
+This round is a targeted BLOCK, not a new full delivery review. Only append this record to the specified implementation worktree Proposal; preserve previous verdict, Coordinator Response and original prefix. Header Verification remains BLOCK (matching current review). No code, repository tests, DESIGN, AGENTS, Flow Graph, main checkout Proposal, commits, merge, push or migration changed by this reviewer. Resolve only the remaining B-07 subcase and W-04 listener ownership; verify targeted fixes, then ask user to arrange next focused review. No acceptance or integration authorization is implied.
+
+### Coordinator Response (Round 6 Fixes)
+
+- **修复提交**：`a08ad2ff4595e6f16b98623e580ac9a8150c50ea`（分支 `workbench-chat-reliability`，3 文件，+330 / -19），接受并关闭剩余 1 个 Blocker（B-07）和 1 个 Warning（W-04）。
+- **W-04（已修复）**：
+  - `scripts/dev.sh` 的 `detect_desktop_sidecar_port()` 为 `lsof` 补上 `-a`（AND 交集），避免 macOS `lsof` 默认 OR 把无关进程的本机监听端口误判为 sidecar ready；同时给 `pgrep -P` 与 `lsof` 管道补 `|| true`，防止在 `set -euo pipefail` 下“尚无子进程/尚无监听”直接退出 1 中断启动等待。
+  - `scripts/lib/dev-electron-bootstrap-integration.test.ts` 新增真实 OS 级 `detect_desktop_sidecar_port` 对照用例：起外部隔离 `Bun.serve` loopback 监听 + 目标无监听子进程（断言返回空字符串、不命中外部端口），以及目标子进程真实监听 loopback 端口（断言精确命中目标子进程端口）。
+- **B-07（已修复）**：
+  - 保留原有 16 轮用例（TUI 隐藏/恢复、上下边界、顶部展开），并将 `clickVisibleVirtualToolTrigger` / `readToolTriggerState` 选择器收紧为 `button[data-slot='chat-tool-trigger']`（消除此前误命中空文本复制按钮的偶发 flake）；`expectVirtuaInteractive()` 改为引用盒捕获单次 `readViewportPaint()` 快照断言，避免 poll 与复读之间的竞态；顶部展开前补齐对称的 `expectVirtuaInteractive()`。
+  - 新增独立子用例 `"virtual history stays painted on first mount when scroller is already pre-scrolled"`：16 轮数据（第 0 轮与第 15 轮 running），在 `addInitScript` 中用 `MutationObserver` 选住第 0 行阻断早期迁移并等待自动滚动至 `scrollTop > 500 && !hasVirtualHistory`；随后先提交第 0 轮完成事件、再清空选区，触发 `VirtualHistory` 在 `scrollTop > 500` 下一次性挂载并记录 `__vhLastMount`；全程**无任何 `scroller.scrollTop = ...` 赋值或 wheel 事件**，断言 `lastMount.scrollTop > 500`、`virtPointerEvents` 非空且非 `"none"`，且渲染范围直接落在预滚动视口附近（`/_(0[89]|1[0-5])/`）而非停在顶部第 0 轮。
+- **验证证据（精确候选 `a08ad2ff4595e6f16b98623e580ac9a8150c50ea`）**：
+  - `bash -n scripts/dev.sh` PASS；`dev-electron-bootstrap-integration.test.ts` + `dev-entry-url-integration.test.ts` 12 pass / 0 fail（38 expects）；`desktop-cdp.test.ts` 15 pass / 0 fail（29 expects）。
+  - `check:test-isolation` 796 files / 569 baselined / 0 new / 0 stale；`prettier --check` 与 `tsgo -p e2e/tsconfig.json --noEmit` PASS。
+  - Playwright `workbench-chat-reliability.spec.ts --repeat-each=3 --retries=0`：**15 passed (12.9s)**（0 flake，0 `waitForTimeout`）。
+  - **受控反例（临时副本，未改仓库）**：仅禁用浏览器侧 Virtua 模块中的 `initialOffset`（改为 `0`）并移除 `onViewportObserve?.()` 后，新子用例在 `lastMount.scrollTop=1386`、`settled.scrollTop=1467` 下实际卡在 `["user:msg_u_pre_00", ..., "user:msg_u_pre_05"]` 并失败（`Expected: true, Received: false`）；保留补丁的候选在 `lastMount.scrollTop=1527`、`settled.scrollTop=1574` 下直接渲染 `["user:msg_u_pre_11", "assistant:msg_a_pre_11:prt_pre_t_11", "user:msg_u_pre_12"]` 并通过。（仅禁用 `initialOffset` 而保留 `onViewportObserve?.()` 时仍会由 ResizeObserver 触发 `$syncScroll` 兜底通过，说明两条预滚动同步路径均生效。）
+  - 延续说明：本轮仅改 `scripts/dev.sh` 与两份测试文件，未改动生产 TS/CSS/DESIGN/AGENTS；`4de1ccfb59` 的全量 `ci:local`（16/16 PASS）及 `B-06`/`B-08`/`W-03` 关闭状态维持有效。`V01`（真实 `spark-auto`）和原生 Windows UI 仍保持 `Not Verified`。
+
+
+### Round 7 Focused Re-review
+
+- **Round 7 verdict**: REVISE (0 Blocker / 1 Warning)
+- **Reviewed version**: `ea785b1bc26ef6c61b44dd587e3ed96ddd0cf3e7`, branch `workbench-chat-reliability`, clean before review; code candidate `a08ad2ff4595e6f16b98623e580ac9a8150c50ea`. Increment `fc3bb9506e..a08ad2ff45` confirmed 3 files / +330 / -19; subsequent commit only adds previous review and Coordinator Response in this Proposal. Delivery base `b12ca6369079121d8e6b01fcd0e28c7d4a382416`. Only B-07 pre-scrolled mount and W-04 listener readiness and their direct effects reviewed. No reopening closed items.
+
+| Dimension | Actual scope | Status |
+| --- | --- | --- |
+| Code correctness | Desktop listener ownership and reserved-port exclusion | findings: W-04 |
+| Code quality | scoped listener selection, test synchronization and selectors | passed in targeted scope |
+| Delivery quality | B-07 browser regression, exact candidate and full-base document gate | passed in targeted scope; limits below |
+
+#### B-07 — Closed
+
+- `workbench-chat-reliability.spec.ts:1107–1356` uses actual renderer, 16-turn fixture with earliest running turn, real selection protection and completion event. Before release it waits for scrollTop > 500 and absent VirtualHistory; no test assignment of scroller.scrollTop or wheel event in this subcase. After completing turn 0 and releasing selection, MutationObserver records absent-to-present transition with scrollTop > 500. The existing 16-turn test now targets actual chat-tool-trigger, preserves atomic successful poll snapshot, and checks interactivity before top expansion; V03 remains intact.
+- Independent exact-HEAD Chromium: CI=1, 3 workers, isolated port and output, full spec repeat-each=3 / retries=0: 15/15 PASS (13.9s). All five cases run three times, including existing V03 and both virtual-history cases; zero waitForTimeout in spec. E2E typecheck passed.
+- Independent temporary copied-spec observation, normal patch: before release scrollTop=1723, hasVirtualHistory=false, liveTailChildren=32; recorded subsequent mount at 1527, settled offset 1574, virtPointerEvents=auto, mounted keys user:msg_u_pre_11, assistant:msg_a_pre_11:prt_pre_t_11, user:msg_u_pre_12. Normal probe 1/1 PASS. An earlier transient mount at offset 0 was observed before the protected unmounted state; the verified condition is the fresh mount from the pre-scrolled absent state, not a claim that the first-ever DOM insertion after page navigation was at nonzero offset.
+- Controlled fault comparison (temporary browser route only, no repository test/code/dependency modification): set scroller initialOffset=0 and remove onViewportObserve?.() in the served Virtua module, injection confirmed. Before release offset 1568 and virtual history absent; mount offset 1386, settled offset 1467, virtPointerEvents=auto, but mounted keys remained at turns 00–05. The original new-case final key assertion failed (expected true, received false). This is a controlled RED, not a natural candidate failure. It discriminates the original synchronization failure; the original 16-turn case independently checks intersecting visible virtual rows during hide/recover and boundary resizing. At the sampled settled mount in the new case, paintedVirtualRows=0 even on the corrected path (the migrated prefix is above the viewport and live-tail remains); the new-case evidence establishes correct mounted range, not actual visible virtual-row pixels in that sample. Together the targeted behavioral evidence is sufficient for the remaining pre-scroll sync subcase; no additional product changes required.
+
+#### W-04 — Open (foreign ownership fixed; directly related reserved listener false positive)
+
+- `scripts/dev.sh:1363–1371` now uses lsof -nP -a -p and protects both no-result pipelines with || true. Independently ran exact function under set -euo pipefail with real isolated sockets and short-lived child processes: target child without listener + foreign loopback listener returned exit 0 / empty; no child returned exit 0 / empty; target child with real loopback listener returned its exact port. The old OR query comparison returned a numeric port with no target listener. The new repository regression covers foreign negative and owned positive; the previously reported external ownership defect is closed.
+- Remaining directly related false-ready edge: `scripts/dev.sh:1367` filters reserved ports using grep -vE ":($reserved_ports)$" **before** extracting field 9. Actual macOS lsof output ends with "127.0.0.1:<port> (LISTEN)", not ":<port>". Thus an owned but explicitly reserved listener (e.g. Electron CDP debug port) still passes the exclusion. `cmd_desktop:1471–1485` supplies 5173 and optional cdp_port as reserved and uses any nonempty detection to break readiness wait; `packages/ellamaka-desktop/src/main/index.ts:406` configures the Electron debug port. In a CDP startup, this can declare ready before the sidecar listener exists and put the reserved port into the desktop ledger. This is a residual issue in the same readiness predicate, not a new unrelated review area or a claim that the AND fix failed. The reserved-port filter predates this patch; its use as readiness evidence is the reason it matters here.
+- Independent actual socket probe: target child owned exactly one loopback listener, first supplied reserved=5173 and got the exact target port; then supplied reserved=5173|<that actual port> and still got the same port (exit 0). Actual lsof row ends in (LISTEN). A temporary comparison moving awk field extraction before the existing reserved exclusion returned exit 0 / empty for the reserved case. All fixture listeners and child processes cleaned up; no real Desktop or user service disturbed.
+- Minimal correction: extract the address/port before matching the reserved list (or equivalent exact filter) and add a reserved-only owned listener negative to the existing regression, preserving positive owned and negative foreign cases. No new process management, port policy or architecture required. Warning can be fixed and verified or explicitly accepted by user under dev-flow; do not treat this REVISE as approval.
+
+### Round 7 verification evidence
+
+| Check | Result |
+| --- | --- |
+| Exact branch / HEAD / diff scope; full-base and incremental git diff --check; bash -n scripts/dev.sh | PASS |
+| strict docset --check-sync --base b12ca6369079121d8e6b01fcd0e28c7d4a382416 | Independent RESULT PASS |
+| check:test-isolation | Independent PASS: 796 files / 569 baselined / 0 new / 0 stale |
+| tsgo -p e2e/tsconfig.json --noEmit | Independent PASS |
+| Workbench reliability Chromium 3 workers, repeat-each=3, retries=0 | Independent 15/15 PASS (13.9s) |
+| Temporary copied-spec mount observation and sync-disabled comparison | Normal 1/1 PASS (5.1s); injected fault failed intended row-key assertion |
+| Actual helper listener ownership and reserved-port probes | Original foreign/no-child and owned cases PASS; reserved-only owned case FAIL (remaining W-04); corrected filter contrast PASS |
+
+Prior exact 4de1ccfb59 CI 16/16 PASS was inspected in round 6; no production TS/CSS change this round, only the three scoped files, so use prior evidence for unaffected checks rather than claiming a full new-head CI run. Implementation reports root bootstrap/dev-entry 12/12, desktop-cdp 15/15 and formatting PASS; no separate round-6-fix log was located at the expected scratch/r6 location, so these are supplied results, not independently rerun or raw-log verified. Full root suite is known to require /bin/ps outside the current sandbox; the exact-function real socket probes directly verify this finding without full script sourcing or elevation. V01 real spark-auto and native Windows UI remain Not Verified; earlier V04/V05 verification limitations remain unchanged. No model charges or actual Desktop startup.
+
+Append-only review requested by user: this latest verdict is REVISE; previous review body and header Verification: BLOCK are retained byte-for-byte by explicit append-only boundary, and therefore header still reflects the preceding round. Coordinator should align the current header/latest section when saving this review in Git; do not read old BLOCK as the new verdict. Only this implementation-branch Proposal is modified; main, production code, repository tests, DESIGN, AGENTS, Flow Graph, branches, and worktrees are untouched; reviewer does not commit, merge, push or authorize acceptance.

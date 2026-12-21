@@ -15,7 +15,7 @@ export const DSH_MIGRATION_GUIDE_COMMAND = "ellamaka dsh migration guide"
 export const DSH_MIGRATION_GUIDE_FILENAME = "dsh-0.2.2-rc.3-to-0.3.0-rc.1.md"
 
 export interface DshReleaseNotice {
-  /** Dedup key scoped to product + DSH version + Home generation (not the product release version). */
+  /** Dedup key scoped to DSH version + Home generation (shared across CLI and Desktop for the same WOPAL_HOME). */
   readonly id: string
   readonly product: DshReleaseProduct
   readonly releaseVersion: string
@@ -33,7 +33,7 @@ export interface DshReleaseNotice {
   readonly agentPrompt: string
 }
 
-const CLI_SEEN_FILENAME = "dsh-release-notice.json"
+const SEEN_FILENAME = "dsh-release-notice.json"
 
 /** Return the bundled DSH upgrade and migration guide Markdown (works completely offline). */
 export function getDshMigrationGuide(): string {
@@ -78,8 +78,9 @@ function normalizedVersion(raw: string | undefined): string {
  *
  * Contract: embeds the shared CLI/Desktop migration guide directly (no external
  * GitHub repo URL dependency), exports the guide to `Global.Path.tmp` only on
- * demand when the user clicks "Copy for Agent", and deduplicates by product +
- * DSH version + Home generation so ordinary later releases do not repeat it.
+ * demand when the user clicks "Copy for Agent", and deduplicates by DSH version
+ * + Home generation under `$WOPAL_HOME/state/dsh-release-notice.json` so CLI,
+ * packaged Desktop channels, and dev builds share dismissal state.
  * NEVER reads `$WOPAL_HOME/dsh/state/current.json` or guesses what prior DSH
  * version the user ran; the Agent decides applicability on the machine by
  * following the guide.
@@ -103,9 +104,9 @@ export function resolveDshReleaseNotice(
   const homeGeneration = input.homeGeneration ?? DSH_CLOSURE_VERSION
   const guideMarkdown = getDshMigrationGuide()
   const guidePath = resolveDshMigrationGuideTempPath(input.tmpDir)
-  // Deduplicated by what the guide covers (DSH version + Home generation), so an ordinary
-  // later release with the same DSH/generation does not re-show the same migration guide.
-  const id = `${product}::dsh@${dshVersion}::gen@${homeGeneration}`
+  // Deduplicated by what the guide covers (DSH version + Home generation), shared
+  // across CLI and all Desktop channels using the same WOPAL_HOME.
+  const id = `dsh@${dshVersion}::gen@${homeGeneration}`
 
   const summary =
     `内置 DSH 已升级至 ${dshVersion}（本次升级有破坏性变更）。` +
@@ -156,10 +157,38 @@ function writeSeenIds(file: string, seen: readonly string[]): void {
   renameSync(tmp, file)
 }
 
+export function isDshReleaseNoticeSeen(seen: readonly string[], noticeId: string): boolean {
+  return seen.some((entry) => entry === noticeId || entry.endsWith(`::${noticeId}`))
+}
+
+function noticeSeenFile(wopalHome?: string): string {
+  return join(wopalHome ?? Global.Path.wopalHome, "state", SEEN_FILENAME)
+}
+
+/** Check whether the given release notice has already been shown/dismissed under `$WOPAL_HOME/state/`. */
+export function isDshNoticeDismissed(noticeId: string, options: { wopalHome?: string } = {}): boolean {
+  return isDshReleaseNoticeSeen(readSeenIds(noticeSeenFile(options.wopalHome)), noticeId)
+}
+
+/** Persist dismissal of a release notice under `$WOPAL_HOME/state/dsh-release-notice.json`. */
+export function dismissDshReleaseNotice(
+  noticeId?: string,
+  options: { wopalHome?: string; env?: Record<string, string | undefined> } = {},
+): { id: string; dismissed: true } {
+  const id = noticeId ?? resolveDshReleaseNotice({ env: options.env }).id
+  const seenFile = noticeSeenFile(options.wopalHome)
+  const seen = readSeenIds(seenFile)
+  if (!isDshReleaseNoticeSeen(seen, id)) {
+    writeSeenIds(seenFile, [...seen, id])
+  }
+  return { id, dismissed: true }
+}
+
 /**
- * Emit the DSH upgrade notice to stderr ONCE per product + DSH version + Home
- * generation. Silent when `ELLAMAKA_DSH_TOOLS=0`; never writes to stdout and never
- * touches `$WOPAL_HOME/dsh/`.
+ * Emit the DSH upgrade notice to stderr ONCE per DSH version + Home generation
+ * under `$WOPAL_HOME/state/dsh-release-notice.json`. Silent when
+ * `ELLAMAKA_DSH_TOOLS=0`; never writes to stdout and never touches
+ * `$WOPAL_HOME/dsh/`.
  */
 export function maybePrintDshCliReleaseNotice(
   options: {
@@ -174,9 +203,9 @@ export function maybePrintDshCliReleaseNotice(
 
   const wopalHome = options.wopalHome ?? Global.Path.wopalHome
   const notice = resolveDshReleaseNotice({ env })
-  const seenFile = join(wopalHome, "state", CLI_SEEN_FILENAME)
+  const seenFile = noticeSeenFile(wopalHome)
   const seen = readSeenIds(seenFile)
-  if (seen.includes(notice.id)) return false
+  if (isDshReleaseNoticeSeen(seen, notice.id)) return false
 
   const write = options.write ?? ((text: string) => process.stderr.write(text))
   write(formatDshCliNotice(notice))

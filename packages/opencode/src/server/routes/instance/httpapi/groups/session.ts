@@ -55,8 +55,8 @@ export const InitPayload = Schema.Struct({
   messageID: MessageID,
 })
 export const SummarizePayload = Schema.Struct({
-  providerID: ProviderID,
-  modelID: ModelID,
+  providerID: Schema.optional(ProviderID),
+  modelID: Schema.optional(ModelID),
   auto: Schema.optional(Schema.Boolean),
 })
 export const PromptPayload = Schema.Struct(Struct.omit(SessionPrompt.PromptInput.fields, ["sessionID"]))
@@ -284,7 +284,7 @@ export const SessionApi = HttpApi.make("session")
         HttpApiEndpoint.post("summarize", SessionPaths.summarize, {
           params: { sessionID: SessionID },
           query: WorkspaceRoutingQuery,
-          payload: SummarizePayload,
+          payload: [HttpApiSchema.NoContent, SummarizePayload],
           success: described(Schema.Boolean, "Summarized session"),
           error: [HttpApiError.BadRequest, ApiNotFoundError],
         }).annotateMerge(

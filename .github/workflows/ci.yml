@@ -37,8 +37,9 @@ jobs:
           restore-keys: |
             bun-${{ runner.os }}-
 
-      # Electron's postinstall downloads its binary from GitHub Releases. Nothing
-      # in this job runs Electron (desktop tests use electron-mock), so skip it.
+      # Electron 44 no longer runs a postinstall binary download (desktop dev
+      # invokes install-electron explicitly). Keep this env guard in case an
+      # older Electron version ever runs a postinstall hook in CI.
       - name: Install dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"

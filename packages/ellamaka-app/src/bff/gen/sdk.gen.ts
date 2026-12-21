@@ -13,6 +13,8 @@ import type {
   GatewayTestResponses,
   WorkbenchCreateSessionErrors,
   WorkbenchCreateSessionResponses,
+  WorkbenchDshNoticeDismissErrors,
+  WorkbenchDshNoticeDismissResponses,
   WorkbenchDshNoticeErrors,
   WorkbenchDshNoticeGuideFileErrors,
   WorkbenchDshNoticeGuideFileResponses,
@@ -84,7 +86,7 @@ export class Workbench extends HeyApiClient {
   /**
    * Read the DSH upgrade and migration notice for this release
    *
-   * Returns DSH upgrade notice metadata and the bundled Agent migration guide without writing files, relying on external repository URLs, or guessing prior Home versions.
+   * Returns DSH upgrade notice metadata and the bundled Agent migration guide until dismissed in $WOPAL_HOME/state/dsh-release-notice.json, without writing files, relying on external repository URLs, or guessing prior Home versions.
    */
   public dshNotice<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
     return (options?.client ?? this.client).get<WorkbenchDshNoticeResponses, WorkbenchDshNoticeErrors, ThrowOnError>({
@@ -104,6 +106,19 @@ export class Workbench extends HeyApiClient {
       WorkbenchDshNoticeGuideFileErrors,
       ThrowOnError
     >({ url: "/workbench/dsh-notice/guide-file", ...options })
+  }
+
+  /**
+   * Dismiss the current DSH upgrade notice for this WOPAL_HOME
+   *
+   * Records the current DSH version + Home generation notice ID in $WOPAL_HOME/state/dsh-release-notice.json so CLI and all Desktop channels using the same WOPAL_HOME do not re-show it.
+   */
+  public dshNoticeDismiss<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).post<
+      WorkbenchDshNoticeDismissResponses,
+      WorkbenchDshNoticeDismissErrors,
+      ThrowOnError
+    >({ url: "/workbench/dsh-notice/dismiss", ...options })
   }
 
   /**

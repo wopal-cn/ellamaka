@@ -24,6 +24,7 @@ export type DshDiagnosticKey =
   | "workbench.dsh.reason.homeUnknown"
   | "workbench.dsh.reason.autoMigrationFailed"
   | "workbench.dsh.reason.autoMigrationRecoveryUnconfirmed"
+  | "workbench.dsh.reason.pnpmMissing"
   | "workbench.dsh.toolsDisabled.generic"
   | "workbench.dsh.toolsDisabled.withReason"
 
@@ -60,6 +61,7 @@ export function formatDshReason(t: DshTranslate, reason?: string): string | unde
   if (reason === "DSH_HOME_AUTO_MIGRATION_FAILED") return t("workbench.dsh.reason.autoMigrationFailed")
   if (reason === "DSH_HOME_AUTO_MIGRATION_RECOVERY_UNCONFIRMED")
     return t("workbench.dsh.reason.autoMigrationRecoveryUnconfirmed")
+  if (reason === "DSH_PNPM_MISSING") return t("workbench.dsh.reason.pnpmMissing")
   return reason
 }
 

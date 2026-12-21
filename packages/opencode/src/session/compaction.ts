@@ -201,7 +201,7 @@ export interface Interface {
   readonly create: (input: {
     sessionID: SessionID
     agent: string
-    model: { providerID: ProviderID; modelID: ModelID }
+    model: { providerID: ProviderID; modelID: ModelID; variant?: string }
     auto: boolean
     overflow?: boolean
   }) => Effect.Effect<void>
@@ -388,6 +388,21 @@ export const layer = Layer.effect(
       const model = agent.model
         ? yield* provider.getModel(agent.model.providerID, agent.model.modelID).pipe(Effect.orDie)
         : yield* provider.getModel(userMessage.model.providerID, userMessage.model.modelID).pipe(Effect.orDie)
+      const sameCompactionModel =
+        model.providerID === userMessage.model.providerID && model.id === userMessage.model.modelID
+      const compactionVariant = sameCompactionModel
+        ? userMessage.model.variant
+        : agent.variant && model.variants?.[agent.variant]
+          ? agent.variant
+          : undefined
+      const compactionUser: MessageV2.User = {
+        ...userMessage,
+        model: {
+          providerID: model.providerID,
+          modelID: model.id,
+          ...(compactionVariant !== undefined ? { variant: compactionVariant } : {}),
+        },
+      }
       const cfg = yield* config.get()
       const history = compactionPart && messages.at(-1)?.info.id === input.parentID ? messages.slice(0, -1) : messages
       const prior = completedCompactions(history)
@@ -419,7 +434,7 @@ export const layer = Layer.effect(
         sessionID: input.sessionID,
         mode: "compaction",
         agent: "compaction",
-        variant: userMessage.model.variant,
+        variant: compactionVariant,
         summary: true,
         path: {
           cwd: ctx.directory,
@@ -445,7 +460,7 @@ export const layer = Layer.effect(
         model,
       })
       const result = yield* processor.process({
-        user: userMessage,
+        user: compactionUser,
         agent,
         sessionID: input.sessionID,
         tools: {},
@@ -494,6 +509,7 @@ export const layer = Layer.effect(
             format: original.format,
             tools: original.tools,
             system: original.system,
+            sandboxMode: original.sandboxMode,
           })
           for (const part of replay.parts) {
             if (part.type === "compaction") continue
@@ -539,6 +555,7 @@ export const layer = Layer.effect(
               time: { created: Date.now() },
               agent: userMessage.agent,
               model: userMessage.model,
+              sandboxMode: userMessage.sandboxMode,
             })
             const text =
               (input.overflow
@@ -591,7 +608,7 @@ export const layer = Layer.effect(
     const create = Effect.fn("SessionCompaction.create")(function* (input: {
       sessionID: SessionID
       agent: string
-      model: { providerID: ProviderID; modelID: ModelID }
+      model: { providerID: ProviderID; modelID: ModelID; variant?: string }
       auto: boolean
       overflow?: boolean
     }) {

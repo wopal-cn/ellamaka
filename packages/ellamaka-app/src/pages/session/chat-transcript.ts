@@ -331,6 +331,12 @@ export function projectTranscript(input: TranscriptProjectionInput): TranscriptP
   const turnByID = new Map<string, ChatTurn>()
   for (const message of visible) {
     if (isUserMessage(message)) {
+      const existing = turnByID.get(message.id)
+      if (existing) {
+        existing.user = message
+        delete existing.partial
+        continue
+      }
       const turn: ChatTurn = { id: message.id, user: message, assistant: assistantByParent.get(message.id) ?? [] }
       turns.push(turn)
       turnByID.set(message.id, turn)
@@ -402,3 +408,9 @@ export function projectTranscript(input: TranscriptProjectionInput): TranscriptP
   }
   return { turns, rows, partition, promptIndex }
 }
+
+export {
+  createIncrementalTranscriptProjection,
+  type IncrementalTranscriptInput,
+  type IncrementalTranscriptProjection,
+} from "./chat-transcript-incremental"

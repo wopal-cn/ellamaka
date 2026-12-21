@@ -1,7 +1,7 @@
 # Ellamaka SDK — Unified Public API and Client Transport
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-19
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -46,7 +46,7 @@ Ellamaka 品牌符号（`EllamakaClient`、`createEllamakaClient`、`createEllam
 
 ### Session Settings & Message Acceptance
 
-会话在创建与部分更新时原子地持久化所选模型、按模型区分的 reasoning effort 级别以及按会话生效的沙箱偏好（`packages/opencode/src/session/session.ts`、`projectors.ts`、`httpapi/handlers/session.ts`）。`session.promptAsync` 在用户消息持久化落盘后即返回 `204`，助手生成过程异步进行，因此断连后可用幂等查询核对结果。`provider.refreshWopal()`（`POST /provider/wopal/refresh`）暴露已保存 Gateway 目录的刷新状态与诊断信息，UI 层的连接探测仍留在 BFF/Workbench 层。
+会话在创建与部分更新时原子地持久化所选模型、按模型区分的 reasoning effort 级别以及按会话生效的沙箱偏好（`packages/opencode/src/session/session.ts`、`projectors.ts`、`httpapi/handlers/session.ts`）。`session.promptAsync` 在用户消息持久化落盘后即返回 `204`，助手生成过程异步进行，因此断连后可用幂等查询核对结果。`session.summarize`（`POST /session/{sessionID}/summarize`）中 `providerID` 与 `modelID` 为成对可选字段（`auto?: boolean` 保持原义）：两字段同时省略时由 Server 按目标会话继承模型、Agent 与档位，同时提供时保留显式模型优先级，仅提供其一或类型非法时返回 `400` 且无写入副作用；生成类型与 OpenAPI 契约通过 `./packages/sdk/js/script/build.ts` 同步。`provider.refreshWopal()`（`POST /provider/wopal/refresh`）暴露已保存 Gateway 目录的刷新状态与诊断信息，UI 层的连接探测仍留在 BFF/Workbench 层。
 
 ## Official App BFF Boundary
 

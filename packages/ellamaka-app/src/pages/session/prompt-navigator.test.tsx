@@ -445,6 +445,27 @@ describe("PromptNavigator", () => {
     host.remove()
   })
 
+  test("Escape during IME composition keeps the directory popover open", async () => {
+    const u1 = userMessage("u1", "hello")
+    const host = mount(() => <PromptNavigator {...baseProps({ userMessages: [u1] })} />)
+
+    const popover = host.querySelector("[data-component='chat-prompt-popover']") as HTMLElement
+    openDirectory(host)
+    await tick()
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }))
+    await tick()
+    expect(popover.getAttribute("data-open")).toBe("true")
+
+    const legacy = new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    Object.defineProperty(legacy, "keyCode", { value: 229 })
+    document.dispatchEvent(legacy)
+    await tick()
+    expect(popover.getAttribute("data-open")).toBe("true")
+
+    host.remove()
+  })
+
   test("does not open the directory popover when the rail is hovered", async () => {
     const u1 = userMessage("u1", "hello")
     const host = mount(() => (
@@ -656,7 +677,8 @@ describe("PromptNavigator", () => {
     expect(triggerStyle.cursor).toBe("pointer")
     expect(popoverStyle.position).toBe("absolute")
     expect(popoverStyle.right).toBe("32px")
-    expect(popoverStyle.top).toBe("12px")
+    expect(popoverStyle.top).toBe("50%")
+    expect(popoverStyle.transform).toBe("translateY(-50%)")
     expect(popoverStyle.maxHeight).toBe("calc(100% - 24px)")
     expect(popoverStyle.width).toBe("calc(100% - 44px)")
     expect(popoverStyle.maxWidth).toBe("360px")

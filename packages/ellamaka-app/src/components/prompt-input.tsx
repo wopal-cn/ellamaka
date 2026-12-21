@@ -1,6 +1,6 @@
 import { useFilteredList } from "@wopal/ui/hooks"
 import { useSpring } from "@wopal/ui/motion-spring"
-import { shouldSkipRestoreFocus } from "@/components/prompt-input/focus-guard"
+import { hasActiveOverlay, hasExpandedSelection, shouldSkipRestoreFocus } from "@/components/prompt-input/focus-guard"
 import {
   createEffect,
   on,
@@ -513,8 +513,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     applyHistoryComments(entry.comments)
     prompt.set(p, length)
     requestAnimationFrame(() => {
-      editorRef.focus()
-      setCursorPosition(editorRef, length)
+      if (
+        editorRef?.isConnected &&
+        !(props.canRestoreFocus && !props.canRestoreFocus()) &&
+        !shouldSkipRestoreFocus(editorRef)
+      ) {
+        editorRef.focus()
+        setCursorPosition(editorRef, length)
+      }
       setStore("applyingHistory", false)
       queueScroll()
     })
@@ -544,7 +550,12 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const setMode = (mode: "normal" | "shell") => {
     setStore("mode", mode)
     setStore("popover", null)
-    requestAnimationFrame(() => editorRef?.focus())
+    requestAnimationFrame(() => {
+      if (!editorRef?.isConnected) return
+      if (props.canRestoreFocus && !props.canRestoreFocus()) return
+      if (shouldSkipRestoreFocus(editorRef)) return
+      editorRef.focus()
+    })
   }
 
   const shellModeKey = "mod+shift+x"
@@ -597,6 +608,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const focusEditorEnd = () => {
     requestAnimationFrame(() => {
       if (!editorRef || !editorRef.isConnected) return
+      if (props.canRestoreFocus && !props.canRestoreFocus()) return
+      if (shouldSkipRestoreFocus(editorRef)) return
       editorRef.focus()
       const range = document.createRange()
       const selection = window.getSelection()
@@ -617,24 +630,22 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
   const restoreFocus = () => {
     if (props.canRestoreFocus && !props.canRestoreFocus()) return
-    // If the user has an active text selection outside the prompt editor
-    // (e.g. selecting assistant message content to copy), do not steal focus
-    // or clear the selection. setCursorPosition calls removeAllRanges() on
-    // the global selection, which would wipe the user's selection in the
-    // message area when a Select onChange (triggered by panel activation)
-    // fires restoreFocus.
-    if (editorRef) {
-      const selection = window.getSelection()
-      if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
-        if (!editorRef.contains(selection.getRangeAt(0).commonAncestorContainer)) return
-      }
-    }
+    // If the user has an active overlay or an active text selection outside
+    // the prompt editor (e.g. selecting assistant message content to copy), do
+    // not steal focus or clear the selection. setCursorPosition calls
+    // removeAllRanges() on the global selection, which would wipe the user's
+    // selection in the message area when a Select onChange (triggered by panel
+    // activation) fires restoreFocus.
+    if (hasActiveOverlay()) return
+    if (hasExpandedSelection(editorRef)) return
     requestAnimationFrame(() => {
+      if (!editorRef || !editorRef.isConnected) return
       if (props.canRestoreFocus && !props.canRestoreFocus()) return
+      if (hasExpandedSelection(editorRef)) return
       if (shouldSkipRestoreFocus(editorRef)) return
       const cursor = prompt.cursor() ?? promptLength(prompt.current())
-      editorRef?.focus()
-      if (editorRef) setCursorPosition(editorRef, cursor)
+      editorRef.focus()
+      setCursorPosition(editorRef, cursor)
       queueScroll()
     })
   }
@@ -1141,6 +1152,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         setStore("savedPrompt", null)
         prompt.set(edit.prompt, promptLength(edit.prompt))
         requestAnimationFrame(() => {
+          if (!editorRef || !editorRef.isConnected) return
+          if (props.canRestoreFocus && !props.canRestoreFocus()) return
+          if (shouldSkipRestoreFocus(editorRef)) return
           editorRef.focus()
           setCursorPosition(editorRef, promptLength(edit.prompt))
           queueScroll()
@@ -1229,6 +1243,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     onQueue: props.onQueue,
     onAbort: props.onAbort,
     onSubmit: props.onSubmit,
+    canRestoreFocus: () => props.canRestoreFocus?.() ?? true,
     adoptSession: props.adoptSession,
   })
 
@@ -1269,6 +1284,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
 
     if (event.key === "Escape") {
+      if (isImeComposing(event)) return
       if (store.popover) {
         closePopover()
         event.preventDefault()

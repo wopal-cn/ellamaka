@@ -4,7 +4,7 @@ import { IconButtonV2 } from "@wopal/ui/v2/components/icon-button-v2.jsx"
 import { Icon as IconV2 } from "@wopal/ui/v2/components/icon.jsx"
 import { Popover } from "@wopal/ui/popover"
 import { useQueryClient } from "@tanstack/solid-query"
-import { Suspense, createEffect, createMemo, createSignal, lazy, Show, type JSX } from "solid-js"
+import { Suspense, createEffect, createMemo, createSignal, lazy, onCleanup, Show, type JSX } from "solid-js"
 import { reconcile } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { useSDK } from "@/context/sdk"
@@ -104,14 +104,15 @@ function DirectoryStatusPopover() {
     issue: issue(),
     label: language.t("status.popover.trigger"),
     onOpenChange: setShown,
-    body: () => (
+  }))
+
+  return (
+    <StatusPopoverView state={state()}>
       <StatusPopoverBody shown={shown()}>
         <Body shown={shown} />
       </StatusPopoverBody>
-    ),
-  }))
-
-  return <StatusPopoverView state={state()} />
+    </StatusPopoverView>
+  )
 }
 
 function ServerStatusPopover(props: { statusBar?: boolean }) {
@@ -132,14 +133,19 @@ function ServerStatusPopover(props: { statusBar?: boolean }) {
     ...(issue() ? { issue: issue() } : {}),
     label: language.t("status.popover.trigger"),
     onOpenChange: setShown,
-    body: () => (
-      <StatusPopoverBody shown={shown()}>
-        <ServerBody />
-      </StatusPopoverBody>
-    ),
   }))
 
-  return props.statusBar ? <StatusBarStatusPopoverView state={state()} /> : <StatusPopoverView state={state()} />
+  const body = (
+    <StatusPopoverBody shown={shown()}>
+      <ServerBody />
+    </StatusPopoverBody>
+  )
+
+  return props.statusBar ? (
+    <StatusBarStatusPopoverView state={state()}>{body}</StatusBarStatusPopoverView>
+  ) : (
+    <StatusPopoverView state={state()}>{body}</StatusPopoverView>
+  )
 }
 
 export function StatusBarServerStatusPopover() {
@@ -154,7 +160,6 @@ type StatusPopoverState = {
   issue?: "critical" | "warning"
   label: string
   onOpenChange: (value: boolean) => void
-  body: () => JSX.Element
 }
 
 function StatusPopoverBody(props: { shown: boolean; children: JSX.Element }) {
@@ -169,7 +174,7 @@ function StatusPopoverBody(props: { shown: boolean; children: JSX.Element }) {
   )
 }
 
-function StatusPopoverView(props: { state: StatusPopoverState }) {
+function StatusPopoverView(props: { state: StatusPopoverState; children: JSX.Element }) {
   const statusDotClass = () => ({
     "absolute rounded-full": true,
     "bg-icon-success-base": props.state.ready && props.state.healthy,
@@ -211,7 +216,7 @@ function StatusPopoverView(props: { state: StatusPopoverState }) {
       }
       {...popoverProps}
     >
-      {props.state.body()}
+      {props.children}
     </Popover>
   )
 }
@@ -237,10 +242,14 @@ export function StatusBarStatusPopover(props: { spaceRoot?: string }) {
     const directory = sdk.directory
     if (!directory) return
     const [, setStore] = serverSync.child(directory, { bootstrap: false })
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
 
     void Promise.allSettled([
       sdk.client.config.get().then((result) => {
-        if (!result.data) return
+        if (cancelled || !result.data) return
         setStore("config", reconcile(result.data, { merge: false }))
       }),
       queryClient.fetchQuery(queryOptions.path(pathKey(directory))),
@@ -257,17 +266,18 @@ export function StatusBarStatusPopover(props: { spaceRoot?: string }) {
     issue: issue(),
     label: language.t("status.popover.trigger"),
     onOpenChange: setShown,
-    body: () => (
+  }))
+
+  return (
+    <StatusBarStatusPopoverView state={state()}>
       <StatusPopoverBody shown={shown()}>
         <Body shown={shown} spaceRoot={props.spaceRoot} />
       </StatusPopoverBody>
-    ),
-  }))
-
-  return <StatusBarStatusPopoverView state={state()} />
+    </StatusBarStatusPopoverView>
+  )
 }
 
-function StatusBarStatusPopoverView(props: { state: StatusPopoverState }) {
+function StatusBarStatusPopoverView(props: { state: StatusPopoverState; children: JSX.Element }) {
   const statusDotClass = () => ({
     "absolute rounded-full": true,
     "bg-icon-success-base": props.state.ready && props.state.healthy,
@@ -310,7 +320,7 @@ function StatusBarStatusPopoverView(props: { state: StatusPopoverState }) {
       }
       {...popoverProps}
     >
-      {props.state.body()}
+      {props.children}
     </Popover>
   )
 }

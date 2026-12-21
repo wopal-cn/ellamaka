@@ -80,12 +80,13 @@ function ServerForm(props: ServerFormProps) {
   const language = useLanguage()
   const keyDown = (event: KeyboardEvent) => {
     event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === "Escape") {
       event.preventDefault()
       props.onBack()
       return
     }
-    if (event.key !== "Enter" || event.isComposing) return
+    if (event.key !== "Enter") return
     event.preventDefault()
     props.onSubmit()
   }

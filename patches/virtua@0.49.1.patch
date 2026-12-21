@@ -14,10 +14,116 @@ index 144dd7f..819aab9 100644
       * Scroll to the item specified by index.
       * @param index index of item
 diff --git a/lib/solid/index.jsx b/lib/solid/index.jsx
-index 029201a..3949cd4 100644
+index 029201a..562689d 100644
 --- a/lib/solid/index.jsx
 +++ b/lib/solid/index.jsx
-@@ -1085,6 +1085,7 @@ const createResizer = (store, isHorizontal) => {
+@@ -269,6 +269,8 @@ const ACTION_MANUAL_SCROLL = 7;
+ /** @internal */
+ const ACTION_BEFORE_MANUAL_SMOOTH_SCROLL = 8;
+ /** @internal */
++const ACTION_SYNC_SCROLL = 9;
++/** @internal */
+ const UPDATE_VIRTUAL_STATE = 0b0001;
+ /** @internal */
+ const UPDATE_SIZE_EVENT = 0b0010;
+@@ -409,7 +411,7 @@ const createVirtualStore = (elementsCount, itemSize = 40, ssrCount = 0, cacheSna
+             let mutated = 0;
+             switch (type) {
+                 case ACTION_SCROLL: {
+-                    if (payload === scrollOffset && _scrollMode === SCROLL_BY_NATIVE) {
++                    if (payload === scrollOffset && _scrollMode === SCROLL_BY_NATIVE && !_flushedJump) {
+                         // Ignore scroll events from different direction
+                         break;
+                     }
+@@ -446,14 +448,27 @@ const createVirtualStore = (elementsCount, itemSize = 40, ssrCount = 0, cacheSna
+                     // Skip if offset is not changed
+                     // Scroll offset may exceed min or max especially in Safari's elastic scrolling.
+                     const relativeOffset = getRelativeScrollOffset();
+-                    if (relativeOffset >= -viewportSize &&
+-                        relativeOffset <= getTotalSize()) {
++                    if (flushedJump || (relativeOffset >= -viewportSize &&
++                        relativeOffset <= getTotalSize())) {
+                         mutated += UPDATE_VIRTUAL_STATE;
+                         // Update synchronously if scrolled a lot
+                         shouldSync = distance > viewportSize;
+                     }
+                     break;
+                 }
++                case ACTION_SYNC_SCROLL: {
++                    const flushedJump = _flushedJump;
++                    _flushedJump = 0;
++                    if (payload === scrollOffset && !flushedJump) {
++                        break;
++                    }
++                    if (isSSR) {
++                        isSSR = false;
++                    }
++                    scrollOffset = payload;
++                    mutated = UPDATE_VIRTUAL_STATE;
++                    break;
++                }
+                 case ACTION_SCROLL_END: {
+                     mutated = UPDATE_SCROLL_END_EVENT;
+                     if (_scrollDirection !== SCROLL_IDLE) {
+@@ -699,12 +714,14 @@ const createScrollObserver = (store, viewport, isHorizontal, getScrollOffset, up
+             const [jump, shift] = store._flushJump();
+             if (!jump)
+                 return;
++            const prevOffset = getScrollOffset();
+             updateScrollOffset(jump, shift, stillMomentumScrolling);
+             stillMomentumScrolling = false;
+-            if (shift && store.$getViewportSize() > store.$getTotalSize()) {
+-                // In this case applying jump may not cause scroll.
+-                // Current logic expects scroll event occurs after applying jump so we dispatch it manually.
+-                store.$update(ACTION_SCROLL, getScrollOffset());
++            const nextOffset = getScrollOffset();
++            if (nextOffset === prevOffset || (shift && store.$getViewportSize() > store.$getTotalSize())) {
++                // Applying jump was clamped or did not move scrollTop, so no native
++                // scroll event will arrive to clear `_flushedJump`.
++                store.$update(ACTION_SYNC_SCROLL, nextOffset);
+             }
+         },
+     };
+@@ -847,6 +864,10 @@ const createScroller = (store, isHorizontal) => {
+                     cancelScroll();
+                 }
+             });
++            const initialOffset = normalizeScrollOffset(viewport[scrollOffsetKey], isNegative);
++            if (initialOffset !== store.$getScrollOffset()) {
++                store.$update(ACTION_SYNC_SCROLL, initialOffset);
++            }
+             initialized[1](true);
+         },
+         $dispose() {
+@@ -894,6 +915,11 @@ const createScroller = (store, isHorizontal) => {
+         $fixScrollJump: () => {
+             scrollObserver && scrollObserver._fixScrollJump();
+         },
++        $syncScroll: () => {
++            if (!viewportElement)
++                return;
++            store.$update(ACTION_SYNC_SCROLL, normalizeScrollOffset(viewportElement[scrollOffsetKey], isNegative));
++        },
+     };
+ };
+ /**
+@@ -959,6 +985,10 @@ const createWindowScroller = (store, isHorizontal) => {
+                     });
+                 }
+             }, () => calcOffsetToViewport(container, document.body, window, isHorizontal));
++            const initialOffset = normalizeScrollOffset(window[scrollOffsetKey], isNegative);
++            if (initialOffset !== store.$getScrollOffset()) {
++                store.$update(ACTION_SYNC_SCROLL, initialOffset);
++            }
+             initialized[1](true);
+         },
+         $dispose() {
+@@ -1081,10 +1111,11 @@ const createResizeObserver = (cb) => {
+ /**
+  * @internal
+  */
+-const createResizer = (store, isHorizontal) => {
++const createResizer = (store, isHorizontal, onViewportObserve) => {
      let viewportElement;
      const sizeKey = isHorizontal ? "width" : "height";
      const mountedIndexes = new WeakMap();
@@ -25,7 +131,15 @@ index 029201a..3949cd4 100644
      const resizeObserver = createResizeObserver((entries) => {
          const resizes = [];
          for (const { target, contentRect } of entries) {
-@@ -1111,12 +1112,27 @@ const createResizer = (store, isHorizontal) => {
+@@ -1093,6 +1124,7 @@ const createResizer = (store, isHorizontal) => {
+                 continue;
+             if (target === viewportElement) {
+                 store.$update(ACTION_VIEWPORT_RESIZE, contentRect[sizeKey]);
++                onViewportObserve?.();
+             }
+             else {
+                 const index = mountedIndexes.get(target);
+@@ -1111,12 +1143,27 @@ const createResizer = (store, isHorizontal) => {
          },
          $observeItem: (el, i) => {
              mountedIndexes.set(el, i);
@@ -53,7 +167,17 @@ index 029201a..3949cd4 100644
          $dispose: resizeObserver._dispose,
      };
  };
-@@ -1354,6 +1370,8 @@ const Virtualizer = (props) => {
+@@ -1339,8 +1386,8 @@ const Virtualizer = (props) => {
+     const { itemSize, horizontal = false, cache } = props;
+     props = mergeProps({ as: "div" }, props);
+     const store = createVirtualStore(props.data.length, itemSize, undefined, cache, !itemSize);
+-    const resizer = createResizer(store, horizontal);
+     const scroller = createScroller(store, horizontal);
++    const resizer = createResizer(store, horizontal, scroller.$syncScroll);
+     const [stateVersion, setRerender] = createSignal(store.$getStateVersion());
+     store.$subscribe(UPDATE_VIRTUAL_STATE, () => {
+         setRerender(store.$getStateVersion());
+@@ -1354,6 +1401,8 @@ const Virtualizer = (props) => {
      const range = createMemo((prev) => {
          stateVersion();
          const next = store.$getRange(props.bufferSize);
@@ -62,7 +186,7 @@ index 029201a..3949cd4 100644
          if (prev && isSameRange(prev, next)) {
              return prev;
          }
-@@ -1380,6 +1398,7 @@ const Virtualizer = (props) => {
+@@ -1380,6 +1429,7 @@ const Virtualizer = (props) => {
                  findItemIndex: store.$findItemIndex,
                  getItemOffset: store.$getItemOffset,
                  getItemSize: store.$getItemSize,
@@ -70,7 +194,17 @@ index 029201a..3949cd4 100644
                  scrollToIndex: scroller.$scrollToIndex,
                  scrollTo: scroller.$scrollTo,
                  scrollBy: scroller.$scrollBy,
-@@ -1417,6 +1436,11 @@ const Virtualizer = (props) => {
+@@ -1387,8 +1437,8 @@ const Virtualizer = (props) => {
+         }
+         const container = containerRef;
+         const scrollable = props.scrollRef || container.parentElement;
+-        resizer.$observeRoot(scrollable);
+         scroller.$observe(container, scrollable);
++        resizer.$observeRoot(scrollable);
+         onCleanup(() => {
+             if (props.ref) {
+                 props.ref();
+@@ -1417,6 +1467,11 @@ const Virtualizer = (props) => {
          const indexes = [];
          if (props.keepMounted) {
              const mounted = new Set(props.keepMounted);
@@ -82,7 +216,7 @@ index 029201a..3949cd4 100644
              for (let [i, j] = range(); i <= j; i++) {
                  mounted.add(i);
              }
-@@ -1528,6 +1552,8 @@ const WindowVirtualizer = (props) => {
+@@ -1528,6 +1583,8 @@ const WindowVirtualizer = (props) => {
      const range = createMemo((prev) => {
          stateVersion();
          const next = store.$getRange(props.bufferSize);

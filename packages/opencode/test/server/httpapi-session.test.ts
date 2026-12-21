@@ -909,4 +909,51 @@ describe("session HttpApi", () => {
       }),
     { git: true, config: { formatter: false, lsp: false } },
   )
+
+  it.instance(
+    "validates summarize pair-optional payload before any side effects",
+    () =>
+      Effect.gen(function* () {
+        const test = yield* TestInstance
+        const headers = { "x-opencode-directory": test.directory, "content-type": "application/json" }
+        const session = yield* createSession({ title: "summarize validation" })
+        const first = yield* createTextMessage(session.id, "keep me")
+        const reverted = yield* request(pathFor(SessionPaths.revert, { sessionID: session.id }), {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ messageID: first.info.id }),
+        })
+        expect(reverted.status).toBe(200)
+
+        const missing = yield* request(pathFor(SessionPaths.summarize, { sessionID: SessionID.make("ses_missing") }), {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ auto: false }),
+        })
+        expect(missing.status).toBe(404)
+
+        for (const badBody of [
+          { providerID: "test" },
+          { modelID: "model-a" },
+          { providerID: null, modelID: "model-a" },
+          { providerID: "test", modelID: 123 },
+          { auto: "no" },
+        ]) {
+          const response = yield* request(pathFor(SessionPaths.summarize, { sessionID: session.id }), {
+            method: "POST",
+            headers,
+            body: JSON.stringify(badBody),
+          })
+          expect(response.status).toBe(400)
+        }
+
+        // Verify zero side effects: revert intact, no compaction marker written
+        const after = yield* Session.use.get(session.id)
+        expect(after.revert?.messageID).toBe(first.info.id)
+        const msgs = yield* Session.use.messages({ sessionID: session.id })
+        expect(msgs).toHaveLength(1)
+        expect(msgs[0]?.parts.some((part) => part.type === "compaction")).toBe(false)
+      }),
+    { git: true, config: { formatter: false, lsp: false } },
+  )
 })

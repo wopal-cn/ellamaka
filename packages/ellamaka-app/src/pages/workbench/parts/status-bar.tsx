@@ -1,5 +1,4 @@
 import { Show, createMemo, For, createEffect, createResource, createSignal, onCleanup } from "solid-js"
-import { createStore } from "solid-js/store"
 import { Button } from "@wopal/ui/button"
 import { Dialog } from "@wopal/ui/dialog"
 import { useDialog } from "@wopal/ui/context/dialog"
@@ -7,8 +6,7 @@ import { Markdown } from "@wopal/ui/markdown"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { useLanguage } from "@/context/language"
-import { Persist, persisted } from "@/utils/persist"
-import { resolveServerHealthKey, type DshRuntimeStatus } from "@/utils/server-health"
+import { resolveServerHealthKey } from "@/utils/server-health"
 import { useWorkbenchState, type DiagnosticCopyAction, type DiagnosticLinkAction } from "../view-store"
 import { useSessionStore } from "../session-store"
 import { StatusBarStatusPopover, StatusBarServerStatusPopover } from "@/components/status-popover"
@@ -131,14 +129,46 @@ export function buildDshReleaseNoticeDiagnostic(
   }
 }
 
-/** Only dismiss the DSH tools diagnostic when a retry leaves `dshTools` ready. */
-export function createDshToolsDiagnosticRetry(runtime: {
-  retry: () => Promise<boolean>
-  readonly dshTools?: DshRuntimeStatus
-}): () => Promise<boolean> {
+/**
+ * Coordinate DSH release notice dismissal with backend persistence.
+ * Only marks the notice dismissed after the backend confirms success; silent
+ * removal skips the POST, and failures invoke `onError` so the notice can be
+ * re-surfaced and retried instead of staying suppressed for the session.
+ */
+export function createDshNoticeDismissController(options: {
+  dismiss: () => Promise<unknown>
+  isDismissed: () => boolean
+  markDismissed: () => void
+  onError: () => void
+  isSuppressed: () => boolean
+}) {
+  let pending = false
   return async () => {
-    await runtime.retry()
-    return runtime.dshTools === "ready"
+    if (options.isSuppressed() || options.isDismissed() || pending) return false
+    pending = true
+    try {
+      const result = await options.dismiss()
+      const failed =
+        result != null &&
+        typeof result === "object" &&
+        (("error" in result && result.error != null) ||
+          ("response" in result &&
+            result.response != null &&
+            typeof result.response === "object" &&
+            "ok" in result.response &&
+            result.response.ok === false))
+      if (failed) {
+        options.onError()
+        return false
+      }
+      options.markDismissed()
+      return true
+    } catch {
+      options.onError()
+      return false
+    } finally {
+      pending = false
+    }
   }
 }
 
@@ -150,12 +180,20 @@ export function StatusBar() {
   const runtime = useWorkbenchRuntime()
   const language = useLanguage()
   const dialog = useDialog()
-  const [noticeSeen, setNoticeSeen, , noticeSeenReady] = persisted(
-    Persist.global("dsh-release-notice.v1"),
-    createStore<{ seen: Record<string, true> }>({ seen: {} }),
-  )
+  const [dismissedNoticeKeys, setDismissedNoticeKeys] = createSignal<Record<string, true>>({})
+  const [noticeRetrySeq, setNoticeRetrySeq] = createSignal(0)
+  let suppressNoticeDismiss = false
+  const removeReleaseNoticeSilently = () => {
+    suppressNoticeDismiss = true
+    try {
+      wb.removeDiagnostic(DSH_RELEASE_NOTICE_DIAGNOSTIC_ID)
+    } finally {
+      suppressNoticeDismiss = false
+    }
+  }
+  const serverHealthKey = createMemo(() => resolveServerHealthKey(server.key, server.current))
   const [releaseNotice] = createResource(
-    () => (runtime.status === "online" ? resolveServerHealthKey(server.key, server.current) : undefined),
+    () => (runtime.status === "online" ? serverHealthKey() : undefined),
     async () => {
       try {
         const response = await sdk.bff.workbench.dshNotice()
@@ -212,10 +250,10 @@ export function StatusBar() {
 
   createEffect(() => {
     if (runtime.dshTools === "degraded") {
+      // No Retry button: runtime.retry only polls /global/health and cannot re-run dsh-adapter init.
       wb.pushDiagnostic("warning", formatDshToolsDisabledMessage(language.t, runtime.dshToolsReason), {
         id: "dsh-tools-status",
         autoDismiss: false,
-        onRetry: createDshToolsDiagnosticRetry(runtime),
         source: "dsh-adapter",
       })
     } else {
@@ -224,19 +262,29 @@ export function StatusBar() {
   })
 
   createEffect(() => {
-    if (!noticeSeenReady()) return
+    void noticeRetrySeq()
     const notice = releaseNotice()
-    if (!notice) return
-    if (runtime.dshWeb === "disabled" && runtime.dshTools === "disabled") return
-    if (noticeSeen.seen[notice.id]) return
+    if (!notice || (runtime.dshWeb === "disabled" && runtime.dshTools === "disabled")) {
+      removeReleaseNoticeSilently()
+      return
+    }
+    const dismissKey = `${serverHealthKey()}::${notice.id}`
+    if (dismissedNoticeKeys()[dismissKey]) return
     const materializeGuideFile = async () => {
       await sdk.bff.workbench.dshNoticeGuideFile({ throwOnError: true })
     }
+    const dismissNotice = createDshNoticeDismissController({
+      dismiss: () => sdk.bff.workbench.dshNoticeDismiss({ throwOnError: true }),
+      isDismissed: () => dismissedNoticeKeys()[dismissKey] ?? false,
+      markDismissed: () => setDismissedNoticeKeys((prev) => ({ ...prev, [dismissKey]: true })),
+      onError: () => setNoticeRetrySeq((seq) => seq + 1),
+      isSuppressed: () => suppressNoticeDismiss,
+    })
     const entry = buildDshReleaseNoticeDiagnostic(
       notice,
       language.t,
       () => {
-        setNoticeSeen("seen", notice.id, true)
+        void dismissNotice()
       },
       () => {
         void dialog.show(() => (

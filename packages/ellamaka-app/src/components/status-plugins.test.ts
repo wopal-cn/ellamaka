@@ -129,6 +129,9 @@ describe("DSH status bar issue and message formatting", () => {
     expect(formatDshToolsDisabledMessage(t, "DSH_HOME_MIGRATING_WITHDRAWING")).toBe(
       "workbench.dsh.toolsDisabled.withReason:workbench.dsh.reason.migratingWithdrawing",
     )
+    expect(formatDshToolsDisabledMessage(t, "DSH_PNPM_MISSING")).toBe(
+      "workbench.dsh.toolsDisabled.withReason:workbench.dsh.reason.pnpmMissing",
+    )
     expect(formatDshToolsDisabledMessage(t, "custom error")).toBe("workbench.dsh.toolsDisabled.withReason:custom error")
   })
 })

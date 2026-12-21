@@ -76,7 +76,7 @@ export function Popover<T extends ValidComponent = "div">(props: PopoverProps<T>
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return
       close("escape")
       event.preventDefault()
       event.stopPropagation()

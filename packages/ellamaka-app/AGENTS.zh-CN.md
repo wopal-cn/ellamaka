@@ -65,6 +65,7 @@ maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更�
 - 资源生命周期服从真实用户意图：切换视图或普通断连不代表要删除后端资源。
 - SolidJS context/hook 必须在 Provider 所属的同步初始化阶段获取，不在异步回调中调用。
 - 只有当前可见输入可以恢复 Prompt 焦点；保留隐藏 Panel 草稿和用户选择。
+- 自定义 `Enter`/`Escape`/导航键监听（含 `packages/ui`）须避开 IME 组合态：检查 `isComposing || keyCode === 229`（自管输入及捕获弹窗补 `compositionstart`/`compositionend`/`blur`），组合态禁止 `preventDefault()`，仅 `return`（捕获阶段 `Escape` 可 `stopPropagation()`）。
 - 高频流/事件只更新其所属状态，不因重连刷新无关树或 Panel。
 - SSE 事件：`server.connected` 只恢复传输、**不触发全局刷新**；只有 `global.disposed` 触发全量对账。改 SSE 处理时要验证：重连后 UI 状态保留，且 `global.disposed` 仍能刷新。
 - Canvas 渲染必须使用整数 `devicePixelRatio`。若按 `width = cssSize * dpr` + `ctx.scale(dpr)` 计算，dpr 非整数时会产生网格条纹（Electron 缩放会加剧）。`Terminal` 组件已做取整——不得移除；任何新 canvas 路径（直接用 `<canvas>` 或新终端渲染库）也必须先取整再传给渲染器。

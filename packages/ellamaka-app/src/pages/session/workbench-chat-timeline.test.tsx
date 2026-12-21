@@ -1,5 +1,5 @@
 /** @jsx h */
-import { afterAll, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test"
 import { render } from "solid-js/web"
 import h from "solid-js/h"
 import { createStore } from "solid-js/store"
@@ -21,51 +21,56 @@ const realIconExports = { ...realIcon }
 const realMarkdownRendererExports = { ...realMarkdownRenderer }
 const realSyncExports = { ...realSync }
 
-mock.module("./workbench-markdown-renderer", () => ({
-  WorkbenchMarkdown: (props: { text: string; streaming?: boolean }) => {
-    const element = document.createElement("div")
-    element.dataset.slot = "chat-markdown"
-    createRenderEffect(() => {
-      element.textContent = props.text
-      element.dataset.streaming = String(Boolean(props.streaming))
-    })
-    return element
-  },
-}))
-
-mock.module("@wopal/ui/icon", () => ({
-  Icon: (props: { name: string }) => <span data-slot="chat-icon" data-icon={props.name} />,
-}))
-
-// UserMessageBlock reads useDialog at setup for image previews. The timeline
-// test provides no DialogProvider, so stub the dialog context.
-mock.module("@wopal/ui/context/dialog", () => ({
-  useDialog: () => ({ show: () => undefined }),
-}))
-
-// ReasoningBlock, ContextInjectionBlock and the compaction/retry outcomes read
-// the language context at setup; the timeline test mounts user rows directly.
-mock.module("@/context/language", () => ({
-  useLanguage: () => ({ t: (key: string) => key }),
-}))
-
-mock.module("@wopal/ui/collapsible", () => ({
-  Collapsible: Object.assign(
-    (props: { open?: boolean; onOpenChange?: (open: boolean) => void; children: JSX.Element }) => (
-      <div data-component="collapsible" data-open={props.open}>
-        {props.children}
-      </div>
-    ),
-    {
-      Trigger: (props: { children: JSX.Element; "data-slot"?: string; "aria-expanded"?: boolean }) => (
-        <button data-slot={props["data-slot"] ?? "collapsible-trigger"} aria-expanded={props["aria-expanded"]}>
-          {props.children}
-        </button>
-      ),
-      Content: (props: { children: JSX.Element }) => <div data-slot="collapsible-content">{props.children}</div>,
+beforeAll(() => {
+  mock.module("./workbench-markdown-renderer", () => ({
+    WorkbenchMarkdown: (props: { text: string; streaming?: boolean }) => {
+      const element = document.createElement("div")
+      element.dataset.slot = "chat-markdown"
+      createRenderEffect(() => {
+        element.textContent = props.text
+        element.dataset.streaming = String(Boolean(props.streaming))
+      })
+      return element
     },
-  ),
-}))
+  }))
+
+  mock.module("@wopal/ui/icon", () => ({
+    Icon: (props: { name: string }) => <span data-slot="chat-icon" data-icon={props.name} />,
+  }))
+
+  // UserMessageBlock reads useDialog at setup for image previews. The timeline
+  // test provides no DialogProvider, so stub the dialog context without dropping
+  // DialogProvider or leaking the mock when this file is filtered out.
+  mock.module("@wopal/ui/context/dialog", () => ({
+    ...realDialogExports,
+    useDialog: () => ({ show: () => undefined }),
+  }))
+
+  // ReasoningBlock, ContextInjectionBlock and the compaction/retry outcomes read
+  // the language context at setup; the timeline test mounts user rows directly.
+  mock.module("@/context/language", () => ({
+    ...realLanguageExports,
+    useLanguage: () => ({ t: (key: string) => key }),
+  }))
+
+  mock.module("@wopal/ui/collapsible", () => ({
+    Collapsible: Object.assign(
+      (props: { open?: boolean; onOpenChange?: (open: boolean) => void; children: JSX.Element }) => (
+        <div data-component="collapsible" data-open={props.open}>
+          {props.children}
+        </div>
+      ),
+      {
+        Trigger: (props: { children: JSX.Element; "data-slot"?: string; "aria-expanded"?: boolean }) => (
+          <button data-slot={props["data-slot"] ?? "collapsible-trigger"} aria-expanded={props["aria-expanded"]}>
+            {props.children}
+          </button>
+        ),
+        Content: (props: { children: JSX.Element }) => <div data-slot="collapsible-content">{props.children}</div>,
+      },
+    ),
+  }))
+})
 
 afterAll(() => {
   mock.module("@wopal/ui/context/dialog", () => realDialogExports)

@@ -166,6 +166,16 @@ html[data-color-scheme="light"] .ellamaka-logo-invert {
   min-width: 0;
 }
 
+/* ChatTimeline virtualizes off-screen rows via Virtua. Nested
+   `content-visibility: auto` without `contain-intrinsic-size` collapses
+   unpainted item heights during scroll/visibility transitions and can blank
+   rows in Chromium until a wheel repaint. */
+[data-component="chat-timeline"] [data-component="assistant-message"],
+[data-component="chat-timeline"] [data-component="tool-trigger"],
+[data-component="chat-timeline"] [data-component="file"] {
+  content-visibility: visible;
+}
+
 [data-component="workbench-chat"] {
   --workbench-chat-readable-width: 98ch;
   --workbench-chat-gutter: 20px;
@@ -2089,7 +2099,8 @@ html[data-color-scheme="dark"]
 [data-component="chat-prompt-popover"] {
   position: absolute;
   right: 32px;
-  top: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   max-height: calc(100% - 24px);
   width: calc(100% - 44px);
   max-width: 360px;

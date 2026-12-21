@@ -5,8 +5,10 @@ import { join } from "node:path"
 import {
   DSH_MIGRATION_GUIDE_COMMAND,
   DSH_MIGRATION_GUIDE_FILENAME,
+  dismissDshReleaseNotice,
   formatDshCliNotice,
   getDshMigrationGuide,
+  isDshNoticeDismissed,
   materializeDshMigrationGuideFile,
   maybePrintDshCliReleaseNotice,
   resolveDshReleaseNotice,
@@ -79,7 +81,9 @@ describe("DSH release notice", () => {
     expect(desktop.guideMarkdown).toBe(cli.guideMarkdown)
     expect(desktop.guidePath).toBe(cli.guidePath)
     expect(desktop.agentPrompt).toBe(cli.agentPrompt)
-    expect(desktop.id).not.toBe(cli.id)
+    // Shared across CLI and all Desktop channels for the same DSH version + Home generation.
+    expect(desktop.id).toBe(cli.id)
+    expect(desktop.id).toBe("dsh@0.3.0-rc.1::gen@6")
 
     const devCli = resolveDshReleaseNotice({ env: {}, cliVersion: "2.1.1-main.20261215", tmpDir: tmpRoot })
     expect(devCli.guideMarkdown).toBe(cli.guideMarkdown)
@@ -123,5 +127,50 @@ describe("DSH release notice", () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toBe(formatDshCliNotice(resolveDshReleaseNotice({ env: {} })))
     expect(existsSync(join(home, "dsh"))).toBe(false)
+    expect(isDshNoticeDismissed("dsh@0.3.0-rc.1::gen@6", { wopalHome: home })).toBe(true)
+  })
+
+  test("shares dismissal state across CLI and Desktop and honors legacy prefixed entries", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs")
+    const sharedHome = mkdtempSync(join(tmpdir(), "dsh-notice-shared-"))
+    dirs.push(sharedHome)
+
+    const notice = resolveDshReleaseNotice({
+      env: { OPENCODE_CLIENT: "ellamaka-desktop", ELLAMAKA_DESKTOP_VERSION: "2.1.0" },
+    })
+    expect(isDshNoticeDismissed(notice.id, { wopalHome: sharedHome })).toBe(false)
+    expect(dismissDshReleaseNotice(notice.id, { wopalHome: sharedHome })).toEqual({
+      id: notice.id,
+      dismissed: true,
+    })
+    expect(dismissDshReleaseNotice(notice.id, { wopalHome: sharedHome })).toEqual({
+      id: notice.id,
+      dismissed: true,
+    })
+    expect(isDshNoticeDismissed(notice.id, { wopalHome: sharedHome })).toBe(true)
+    expect(JSON.parse(readFileSync(join(sharedHome, "state", "dsh-release-notice.json"), "utf8"))).toEqual({
+      seen: [notice.id],
+    })
+
+    // CLI sees the Desktop dismissal immediately and stays silent.
+    const cliLines: string[] = []
+    expect(
+      maybePrintDshCliReleaseNotice({
+        wopalHome: sharedHome,
+        env: {},
+        write: (line) => cliLines.push(line),
+      }),
+    ).toBe(false)
+    expect(cliLines).toEqual([])
+
+    // Legacy product-prefixed entries also suppress the notice without needing migration.
+    const legacyHome = mkdtempSync(join(tmpdir(), "dsh-notice-legacy-"))
+    dirs.push(legacyHome)
+    mkdirSync(join(legacyHome, "state"), { recursive: true })
+    writeFileSync(
+      join(legacyHome, "state", "dsh-release-notice.json"),
+      JSON.stringify({ seen: ["ellamaka-cli::dsh@0.3.0-rc.1::gen@6"] }),
+    )
+    expect(isDshNoticeDismissed("dsh@0.3.0-rc.1::gen@6", { wopalHome: legacyHome })).toBe(true)
   })
 })

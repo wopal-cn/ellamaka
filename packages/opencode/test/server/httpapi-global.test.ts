@@ -143,6 +143,7 @@ describe("global HttpApi", () => {
     // Runtime-owned status and metadata must not come back as a second private projection.
     expect(Object.keys(WorkbenchPaths).sort()).toEqual([
       "dshNotice",
+      "dshNoticeDismiss",
       "dshNoticeGuideFile",
       "dshUrl",
       "locations",

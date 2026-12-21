@@ -118,7 +118,7 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 
 `--with-doc` 默认关闭。文档进程的端口固定从 4100 起、被占用时自动 bump，起停和状态都走同一套 ledger：`status` 会打印 `doc url`，`stop doc` / `restart doc` 单独管理。
 
-开发模式 channel 固定为 `local`（`ellamaka-local.db`）。
+开发模式 channel 固定为 `local`（`ellamaka-local.db`）。`dev.sh desktop` 启动前会自动检查 Electron 二进制；若缺失或版本不匹配（如新建 worktree 仅执行了 `bun install`，因 Electron 44 已取消 `postinstall`），会自动执行 `node_modules/electron/install.js`（优先复用本机缓存）。
 
 ### `desktop-debug.sh` — 已安装 Desktop 调试
 

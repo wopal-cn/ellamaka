@@ -43,21 +43,55 @@ export function selectWorkbenchDirectoryTarget(input: ActiveWorkbenchSnapshot): 
   return undefined
 }
 
+function sameDirectoryTarget(
+  a: WorkbenchDirectoryTarget | undefined,
+  b: WorkbenchDirectoryTarget | undefined,
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.key === b.key &&
+    a.directory === b.directory &&
+    a.panelID === b.panelID &&
+    a.scope.kind === b.scope.kind &&
+    scopeKey(a.scope) === scopeKey(b.scope)
+  )
+}
+
+function samePanelDirectoryTarget(
+  a: WorkbenchPanelDirectoryTarget | undefined,
+  b: WorkbenchPanelDirectoryTarget | undefined,
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.key === b.key && a.directory === b.directory
+}
+
 export function WorkbenchActiveDirectoryProvider(props: {
   children: (target: WorkbenchDirectoryTarget) => JSX.Element
   fallback?: JSX.Element
 }) {
   const wb = useWorkbenchState()
   const sessions = useSessionStore()
-  const target = createMemo(() => {
-    const active = selectActiveWorkbenchContext({
-      spaces: wb.spaces,
-      tabs: wb.tabs,
-      activeTabPath: wb.activeTabPath,
-    })
-    if (!active?.sessionID || sessions.getSession(active.sessionID)?.projectPath !== active.directory) return undefined
-    return selectWorkbenchDirectoryTarget({ spaces: wb.spaces, tabs: wb.tabs, activeTabPath: wb.activeTabPath })
-  })
+  const target = createMemo<WorkbenchDirectoryTarget | undefined>(
+    () => {
+      const active = selectActiveWorkbenchContext({
+        spaces: wb.spaces,
+        tabs: wb.tabs,
+        activeTabPath: wb.activeTabPath,
+      })
+      if (!active || active.panel.slotState !== "bound" || !active.sessionID) return undefined
+      if (sessions.getSession(active.sessionID)?.projectPath !== active.directory) return undefined
+      return {
+        key: `${scopeKey(active.scope)}\n${active.panel.id}\n${active.directory}`,
+        scope: active.scope,
+        panelID: active.panel.id,
+        directory: active.directory,
+      }
+    },
+    undefined,
+    { equals: sameDirectoryTarget },
+  )
 
   return (
     <Show when={target()} keyed fallback={props.fallback}>
@@ -87,11 +121,14 @@ export function WorkbenchPanelDirectoryProvider(props: {
   runtime?: boolean
   children: (target: WorkbenchPanelDirectoryTarget) => JSX.Element
 }) {
-  const target = createMemo(() =>
-    selectWorkbenchPanelDirectoryTarget({
-      id: props.panelID,
-      directory: props.directory,
-    }),
+  const target = createMemo<WorkbenchPanelDirectoryTarget | undefined>(
+    () =>
+      selectWorkbenchPanelDirectoryTarget({
+        id: props.panelID,
+        directory: props.directory,
+      }),
+    undefined,
+    { equals: samePanelDirectoryTarget },
   )
 
   return (

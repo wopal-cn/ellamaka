@@ -119,20 +119,12 @@ function filePathFromRawToolInput(raw: string): string | undefined {
   }
 }
 
-function useToolOpen(
-  part: ToolPart,
-  defaultOpen = () => isToolRunning(part) || part.state.status === "error",
-  snapshot = true,
-) {
+function useToolOpen(part: ToolPart, defaultOpen = () => isToolRunning(part) || part.state.status === "error") {
   const stored = chatExpansionState.get(part.sessionID, part.tool, part.callID)
-  // A settings toggle is a default for newly encountered tool calls, not a
-  // live command to resize every mounted history row. Snapshot and cache the
-  // resolved value so virtual-list remounts preserve the same geometry.
-  // Callers that pass snapshot=false cache only explicit user toggles, so
-  // auto-opened running blocks collapse again once they complete.
-  const initial = stored ?? defaultOpen()
-  if (snapshot && stored === undefined) chatExpansionState.set(part.sessionID, part.tool, part.callID, initial)
-  const [open, setOpen] = createSignal(initial)
+  // Snapshot the initial open value inside the signal so settings changes do
+  // not reflow already-mounted history, while keeping chatExpansionState solely
+  // for explicit user toggles so large tool runs never evict manual state.
+  const [open, setOpen] = createSignal(stored ?? defaultOpen())
   const toggle = (value: boolean) => {
     setOpen(value)
     chatExpansionState.set(part.sessionID, part.tool, part.callID, value)
@@ -201,7 +193,6 @@ export function ContextToolBlock(props: {
   const { open, setOpen } = useToolOpen(
     props.part,
     () => props.part.state.status === "error" || (props.defaultOpen ?? isToolRunning(props.part)),
-    false,
   )
 
   return (

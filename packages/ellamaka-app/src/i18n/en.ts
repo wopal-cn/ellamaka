@@ -930,6 +930,8 @@ export const dict = {
     "Automatic AI assistant upgrade did not complete; original data was preserved. See the migration guide to inspect and retry.",
   "workbench.dsh.reason.autoMigrationRecoveryUnconfirmed":
     "Automatic AI assistant upgrade was interrupted and rollback is unconfirmed. Run the recovery command from the migration guide before resuming.",
+  "workbench.dsh.reason.pnpmMissing":
+    "Bundled pnpm runtime files are missing. Restart the app or re-run the dev startup script (DSH_PNPM_MISSING)",
   "workbench.dsh.notice.text":
     "Built-in DSH has been updated to {{dshVersion}} with breaking changes. If you have custom configs, plugins, or existing sessions, you may need to adjust configs or migrate — open the guide or copy the prompt for an Agent to analyze and migrate.",
   "workbench.dsh.notice.openGuide": "Open guide",

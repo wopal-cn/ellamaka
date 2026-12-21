@@ -171,6 +171,7 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
 
   const handleKey = (e: KeyboardEvent) => {
     setStore("mouseActive", false)
+    if (e.isComposing || e.keyCode === 229) return
     if (e.key === "Escape") return
 
     const all = flat()
@@ -180,7 +181,7 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
 
     if (e.defaultPrevented) return
 
-    if (e.key === "Enter" && !e.isComposing) {
+    if (e.key === "Enter") {
       e.preventDefault()
       if (selected) handleSelect(selected, index)
     } else if (props.search) {

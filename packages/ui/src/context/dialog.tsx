@@ -63,13 +63,27 @@ function init() {
   createEffect(() => {
     if (!active()) return
 
+    let composing = false
+    const onCompositionStart = () => {
+      composing = true
+    }
+    const onCompositionEnd = () => {
+      composing = false
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
+      if (event.isComposing || composing || event.keyCode === 229) {
+        event.stopPropagation()
+        return
+      }
       close()
       event.preventDefault()
       event.stopPropagation()
     }
 
+    makeEventListener(window, "compositionstart", onCompositionStart, { capture: true })
+    makeEventListener(window, "compositionend", onCompositionEnd, { capture: true })
+    makeEventListener(window, "focusout", onCompositionEnd, { capture: true })
     makeEventListener(window, "keydown", onKeyDown, { capture: true })
   })
 

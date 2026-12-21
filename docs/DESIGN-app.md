@@ -1,7 +1,7 @@
 # Ellamaka — Official App
 
 > **Status**: Active
-> **Updated**: 2026-12-15
+> **Updated**: 2026-12-19
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -93,8 +93,11 @@ Onboarding 和 Workbench 共用 Server 认证，凭据与 Setup 恢复记录的�
 
 ## Chat Timeline, Tool Blocks, and Navigation
 
-Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-tool-blocks.tsx`、`chat-render.utils.ts`）将服务端持久消息与流式消息映射为以下内容：
+Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-transcript.ts`、`chat-transcript-incremental.ts`、`live-tail-migration.ts`、`chat-blocks.tsx`、`chat-tool-blocks.tsx`、`chat-render.utils.ts`）将服务端持久消息与流式消息映射为以下内容：
 
+- **三层增量投影**：`createIncrementalTranscriptProjection` 将结构分组（零 `getParts` 读取，含乱序 `[assistant, user]` 合并）、每轮/每助手/每 Part 的 `createRoot` 细粒度响应节点（推理可见性与 `metaPartID` 布尔守卫 + 数组引用失效处理完整快照替换）与浅比较输出 `virtualRows`/`directRows` 分离；流式文本/推理增量不读取或重建未变更历史轮次，会话切换或卸载时释放全部派生 root。
+- **受控实时尾部迁移与虚拟视口同步**：`createLiveTailMigration` 以单游标 `splitKey` 与单一 `partition` memo 维持 `virtual`（连续前缀）与 `direct`（连续后缀）的有序分区；同会话内 `splitKey` 因删除、撤销或重新分段而丢失时，仅保留原 `virtual` 中已存在的 key 在虚拟区，其余存活/改名/新增行继续受 `reconcile` 保护而不退回 `baseDirectRows`。仅在 `historyShift === false`、容器可见、无拖拽/选区/焦点/瞬态弹层且工具已完成时，将严格位于视口上方的连续前缀迁入 Virtua；进入 `idle` 或下一轮次不强行迁移受保护行，保护解除后自动回收，并在同步渲染前补偿锚点或底部位置。`LiveTranscriptTail` 通过 `<For each={keys()}>` 按稳定 row key 持有渲染 owner，移除前缀时未迁移的后缀行 DOM 与选区/焦点不重挂载。`patches/virtua@0.49.1.patch` 补充了 `ACTION_SYNC_SCROLL`、边界钳制下 `_flushedJump` 防死锁、初始 `scrollOffset` 读取与 `display: none` 恢复后的 viewport 重同步，并在 `[data-component="chat-timeline"]` 内对嵌套节点覆写 `content-visibility: visible`（配合移除 `transform: "translateZ(0)"`），防止视口无滚轮操作时持续空白。
+- **展开状态与导航**：`useToolOpen` 仅将用户显式切换写入有界 `chatExpansionState`（200 条容量），避免挂载默认值批量淘汰手动状态。`PromptNavigator` 的轨道刻度仅依赖用户消息及其自身 Parts，关闭目录时不对历史助手消息执行 `getParts` 读取；目录项与悬停预览按需懒计算。
 - 用户消息将文件、Agent、子任务附件与合成上下文注入分开；`ContextInjectionBlock` 在用户气泡外展示 `<system-reminder>`、`<rules-context>`、`<memory-context>` 等内容，`CompactionDivider` 表达压缩边界。
 - `NarrativeBlock` 通过 `WorkbenchMarkdown` 增量呈现 Markdown、Mermaid 和 KaTeX；活跃轮次显示尾部活动状态。 `ReasoningBlock` 可折叠推理内容（`visibleReasoningText`）。
 - `ContextToolBlock` 分别展示 `read`、`glob`、`grep`、`list` 与 DSH 只读 `str_replace_editor view`，不合并成无法追查的摘要。
@@ -102,6 +105,12 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-t
 - `SubagentActivityBlock` 展示 `task`/`wopal_task` 的 Agent 标识、任务描述与可折叠子会话 ID；展开触发 `onSyncChild`。`InteractionBlock`、`GenericToolBlock`、`TurnOutcome` 分别处理权限/提问摘要、未知工具的有界字段与轮次时长。
 - `todowrite`/`todoread` 由 `HIDDEN_TOOLS` 从时间线过滤，仅在输入区上方的 `SessionTodoDock` 呈现。
 - 左侧 `PromptRail` 的刻度供跳转和悬停预览，排除纯压缩/注入消息。独立 `PromptDirectoryTrigger` 打开 `PromptNavigationPopover` 搜索历史；存在 `historyMore` 时由 `loadAndReveal` 补载再定位。
+
+## Popover Lifecycle and Focus Guards
+
+- **目录 Provider 身份稳定性**：`WorkbenchActiveDirectoryProvider` 与 `WorkbenchPanelDirectoryProvider`（`workbench-directory-provider.tsx`）对目标 memo 应用语义等价比较（`scope`/`panelID`/`directory` key），同一目标的兄弟会话插入或无关投影更新不卸载/重挂载 `SDKProvider` 子树与子弹层；真实目录变化或会话失效仍按原契约重建/回退。
+- **状态弹层原位更新**：`status-popover.tsx` 将状态对象与稳定的内容 `children` 解耦，并为 `config.get()` 增加取消保护；`status-popover-body.tsx` 使用受控 `<Tabs value={tab()} onChange={setTab}>`，服务器与插件列表原地读取响应式状态，健康/MCP/LSP/插件更新不关闭弹层、不重置页签、不丢失有效焦点。
+- **统一焦点守卫**：`components/prompt-input/focus-guard.ts` 集中导出 `isElementVisibleForFocus`（含祖先 `display:none` 检查）、`hasActiveOverlay`、`hasExpandedSelection` 与 `shouldSkipRestoreFocus`（含编辑器外展开选区保护），覆盖 `@wopal/ui` 弹层表面与展开态弹层触发器，排除普通树/折叠节点与隐藏/关闭/inert 节点。`panel-prompt-focus.ts`、`panel.tsx`、`prompt-input.tsx` 与 `submit.ts`（通过 `canRestoreFocus` 检查当前归属）的激活重试、ready 回调、点击延迟聚焦（`schedulePanelClickFocus`）与输入恢复均复用该守卫，并在卸载、鼠标按下、作用域切换或守卫命中时取消/失效过期聚焦。
 
 ## Session Model and Reasoning Effort
 
@@ -121,9 +130,9 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-blocks.tsx`、`chat-t
 | Surface | Key Contract / Behavior |
 | --- | --- |
 | Titlebar（`top-bar.tsx`） | 显示 Space/General/DSH 标签、未读及活动标识、固定/关闭确认、文件抽屉；固定标签不可关闭 |
-| Official App BFF（`httpapi/groups/workbench.ts`） | 私有 `session-tree`、`creation-locations`、`session-provision`（`requestID` 幂等）、`dsh-url`、按产品/DSH 版本/Home 代际去重的只读 `dsh-notice` 投影及按需写出临时指南文件的 `POST /workbench/dsh-notice/guide-file`；错误为 `InvalidSpaceTarget`（400）、`WorkbenchSpaceNotFound`（404）、`WorkbenchRequestConflict` / `SessionDirectoryUnavailable`（409）、`WorkbenchSpaceQueryError`（503） |
+| Official App BFF（`httpapi/groups/workbench.ts`） | 私有 `session-tree`、`creation-locations`、`session-provision`（`requestID` 幂等）、`dsh-url`、按 DSH 版本 + Home 代际去重（共享 `$WOPAL_HOME/state/dsh-release-notice.json`，兼容旧产品前缀记录）的 `GET /workbench/dsh-notice`、`POST /workbench/dsh-notice/dismiss` 及按需写出临时指南文件的 `POST /workbench/dsh-notice/guide-file`；错误为 `InvalidSpaceTarget`（400）、`WorkbenchSpaceNotFound`（404）、`WorkbenchRequestConflict` / `SessionDirectoryUnavailable`（409）、`WorkbenchSpaceQueryError`（503） |
 | Sidebar（`sidebar.tsx`） | 可折叠、调整宽度 200–500px，折叠宽 44px；会话/文件导航、会话拖放、折叠时浮出抽屉 |
-| Statusbar（`status-bar.tsx`） | 左侧 Space/Panel/Session/path 路径；中间 `StatusBarDiagnosticsCenter` 汇总错误、警告、重试与首次启动的 DSH 发行升级说明（应用内弹窗展示随产品内嵌的迁移指南 Markdown；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写至 `Global.Path.tmp` 并复制指向该路径的简短提示词，经 `dsh-release-notice.v1` 按产品 + DSH 版本 + Home 代际去重，不依赖外部 GitHub 链接，不提供人工迁移编排按钮；`showDefaultHint` 固定为 false）；右侧 Server/状态弹层 |
+| Statusbar（`status-bar.tsx`） | 左侧 Space/Panel/Session/path 路径；中间 `StatusBarDiagnosticsCenter` 汇总错误、警告、重试与首次启动的 DSH 发行升级说明（应用内弹窗展示随产品内嵌的迁移指南 Markdown；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写至 `Global.Path.tmp` 并复制指向该路径的简短提示词；已读状态统一持久化在 `$WOPAL_HOME/state/dsh-release-notice.json`，按 DSH 版本 + Home 代际去重，由 CLI、各渠道打包版与开发环境共享，关闭时调用 `POST /workbench/dsh-notice/dismiss`，不依赖外部 GitHub 链接，不提供人工迁移编排按钮；`showDefaultHint` 固定为 false；`dsh-tools-status` 仅展示降级原因，不提供仅轮询健康检查的伪重试按钮）；右侧 Server/状态弹层 |
 | Runtime Monitor（`workbench-runtime.tsx`） | 综合 `/global/health`（`dsh.web`、`dsh.tools`、`dshReasonCode`、认证状态）与 SSE `sdk.eventStatus`，区分 `online`、`recovering`、`degraded`、`offline` 并更新诊断 |
 | Singleton Tab Guard（`singleton-guard.tsx`） | 支持 Web Locks 时尝试获取 `ellamaka-workbench-instance`（`ifAvailable: true`），重复标签被阻止；浏览器不支持时允许进入 |
 

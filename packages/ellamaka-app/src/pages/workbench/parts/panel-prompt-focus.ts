@@ -1,3 +1,5 @@
+import { hasActiveOverlay, hasExpandedSelection, shouldSkipRestoreFocus } from "@/components/prompt-input/focus-guard"
+
 const PROMPT_EDITOR_SELECTOR = '[data-component="session-prompt-dock"] [contenteditable="true"]'
 const PANEL_FOCUS_OWNER_SELECTOR =
   '[data-split-terminal], .xterm, [data-component="terminal"], [contenteditable="true"], input, textarea, select'
@@ -17,17 +19,19 @@ type PanelPromptFocusOptions = {
   clearTimer?: (id: number) => void
 }
 
+type PanelClickFocusOptions = {
+  canFocus: () => boolean
+  focus: () => void
+  setTimer?: (callback: () => void, delay: number) => number
+  clearTimer?: (id: number) => void
+}
+
 function findPanelPromptEditor(root: HTMLElement): HTMLElement | undefined {
   const editors = root.querySelectorAll<HTMLElement>(PROMPT_EDITOR_SELECTOR)
   for (const editor of editors) {
     if (editor.isConnected) return editor
   }
   return undefined
-}
-
-function hasExpandedSelection(): boolean {
-  const selection = window.getSelection()
-  return !!selection && selection.rangeCount > 0 && !selection.isCollapsed
 }
 
 function focusBelongsToAnyInputControl(): boolean {
@@ -82,7 +86,26 @@ export function focusPromptEditor(editor: HTMLElement): boolean {
 
 export function focusPanelPromptEditor(root: HTMLElement): boolean {
   const editor = findPanelPromptEditor(root)
-  return editor ? focusPromptEditor(editor) : false
+  if (!editor || shouldSkipRestoreFocus(editor)) return false
+  return focusPromptEditor(editor)
+}
+
+export function schedulePanelClickFocus(options: PanelClickFocusOptions): () => void {
+  const setTimer = options.setTimer ?? window.setTimeout.bind(window)
+  const clearTimer = options.clearTimer ?? window.clearTimeout.bind(window)
+  let cancelled = false
+  const timer = setTimer(() => {
+    if (cancelled) return
+    if (!options.canFocus()) return
+    if (hasActiveOverlay() || hasExpandedSelection()) return
+    if (shouldSkipRestoreFocus(null)) return
+    options.focus()
+  }, 0)
+  return () => {
+    if (cancelled) return
+    cancelled = true
+    clearTimer(timer)
+  }
 }
 
 export function startPanelPromptFocus(options: PanelPromptFocusOptions): () => void {
@@ -119,7 +142,7 @@ export function startPanelPromptFocus(options: PanelPromptFocusOptions): () => v
     frame = undefined
     timer = undefined
     if (stopped) return
-    if (!options.shouldFocus()) {
+    if (!options.shouldFocus() || hasActiveOverlay()) {
       stop()
       return
     }
@@ -150,11 +173,12 @@ export function startPanelPromptFocus(options: PanelPromptFocusOptions): () => v
 
       const root = options.root()
       if (root) {
-        if (focusBelongsToAnyInputControl()) {
+        const editor = findPanelPromptEditor(root)
+        if (focusBelongsToAnyInputControl() || shouldSkipRestoreFocus(editor)) {
           stop()
           return
         }
-        if (focusPanelPromptEditor(root)) {
+        if (editor && focusPromptEditor(editor)) {
           focusedEditor = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
           scheduleNext()
           return

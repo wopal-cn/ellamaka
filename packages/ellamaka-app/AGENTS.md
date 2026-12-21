@@ -65,6 +65,7 @@ The Playwright suite under `e2e/` is a separate layer: it typechecks through `e2
 - Resource lifecycle follows user intent: view switches and ordinary disconnects do not mean explicit backend destruction.
 - Acquire SolidJS context/hooks under their provider synchronously. Do not call hooks from asynchronous callbacks.
 - Only the active visible input may restore prompt focus; preserve hidden-panel drafts and user selection.
+- Guard custom `Enter`/`Escape`/navigation handlers (incl. `packages/ui`) against IME composition: check `isComposing || keyCode === 229` (plus `compositionstart`/`compositionend`/`blur` where owned), and never call `preventDefault()` while composing — only `return` (or `stopPropagation()` on capture-phase `Escape`).
 - Update only the owner of a high-frequency stream/event; avoid refreshing unrelated trees or panels on reconnect.
 - SSE events: `server.connected` only restores transport and does not trigger a global refresh; only `global.disposed` triggers full reconciliation. When changing SSE handling, verify UI state survives reconnect and `global.disposed` still refreshes.
 - Canvas rendering must use an integral `devicePixelRatio`. A canvas that computes `width = cssSize * dpr` + `ctx.scale(dpr)` produces grid stripes when the dpr is non-integral (Electron zoom compounds this). The `Terminal` component already rounds it — do not remove that; any new canvas path (direct `<canvas>` or a new terminal renderer) must round the dpr too.

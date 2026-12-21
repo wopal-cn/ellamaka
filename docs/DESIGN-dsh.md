@@ -44,7 +44,7 @@ DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` B
 
 离线人工迁移的状态切换通过单次短时排他 CLI `ellamaka dsh migration guide|inspect|begin-manual|complete-manual|recover-auto|begin-withdraw|finish-withdraw` 执行（`guide`/`inspect` 严格只读不取锁；状态切换复用 `home.lock` 原子写盘后立即释锁；人工步骤跨进程执行且不持续持锁）。自动迁移失败时按记录回滚或保留保护标记等待 `recover-auto` 确认，不提前提交目标代际；撤回时须先由产品确认自动改动已恢复，再经 `begin-withdraw` 登记 `withdrawing` 阻止误继续自动升代，人工恢复确认后再由 `finish-withdraw` 原子恢复原代际。准备工作、锁等待与迁移不阻断原生 Ellamaka 能力与 Server `listen`/`ready`。
 
-每次内置 DSH 升级时，在仓库 `docs/dsh-migrations/dsh-<from>-to-<to>.md` 维护唯一一份面向用户与 Agent 的共享迁移指南（CLI 与 Desktop 共用，如 `dsh-0.2.2-rc.3-to-0.3.0-rc.1.md`，正文不硬编码产品发行号、不引用仓库内部文件），并直接静态内嵌到 CLI 与 Desktop 制品中：CLI 通过只读 `ellamaka dsh migration guide` 与 stderr 首次启动单次提示提供离线查看；App BFF `GET /workbench/dsh-notice` 只读返回内嵌 `guideMarkdown`、`guidePath` 与简短 `agentPrompt`，由 Workbench 对同一产品、DSH 版本与 Home 代际提示直至用户关闭后持久化去重（应用内弹窗查看指南；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写到 `Global.Path.tmp` 并复制指向该路径的简短提示词，不依赖 GitHub 源码仓库链接，不根据 Home 猜测旧 DSH 版本，也不在 App UI 中提供人工迁移编排按钮）。
+每次内置 DSH 升级时，在仓库 `docs/dsh-migrations/dsh-<from>-to-<to>.md` 维护唯一一份面向用户与 Agent 的共享迁移指南（CLI 与 Desktop 共用，如 `dsh-0.2.2-rc.3-to-0.3.0-rc.1.md`，正文不硬编码产品发行号、不引用仓库内部文件），并直接静态内嵌到 CLI 与 Desktop 制品中：CLI 通过只读 `ellamaka dsh migration guide` 与 stderr 首次启动单次提示提供离线查看；App BFF `GET /workbench/dsh-notice` 返回内嵌 `guideMarkdown`、`guidePath` 与简短 `agentPrompt`，由 Workbench 按 DSH 版本与 Home 代际（与 CLI、各渠道打包版共享 `$WOPAL_HOME/state/dsh-release-notice.json`，兼容读取旧版带产品前缀的 `::<noticeId>` 记录）提示直至用户关闭时调用 `POST /workbench/dsh-notice/dismiss` 持久化去重（应用内弹窗查看指南；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写到 `Global.Path.tmp` 并复制指向该路径的简短提示词，不依赖 GitHub 源码仓库链接，不根据 Home 猜测旧 DSH 版本，也不在 App UI 中提供人工迁移编排按钮）。
 
 ## Profile Runtime and Host Compatibility
 

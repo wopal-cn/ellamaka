@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   focusPanelPromptEditor,
+  schedulePanelClickFocus,
   shouldPreservePanelPointerFocus,
   shouldSkipPanelPromptFocusForActivation,
   startPanelPromptFocus,
@@ -300,5 +301,113 @@ describe("panel prompt focus", () => {
     expect(selection.isCollapsed).toBe(true)
     expect(selection.getRangeAt(0).endContainer).toBe(editor)
     expect(selection.getRangeAt(0).endOffset).toBe(editor.childNodes.length)
+  })
+
+  test("stops without stealing focus when a real Popover is open and focused on an inner button (T05)", async () => {
+    const { I18nProvider } = await import("@wopal/ui/context")
+    const { Popover } = await import("@wopal/ui/popover")
+    const { createComponent, createSignal } = await import("solid-js")
+    const { render } = await import("solid-js/web")
+
+    const { root } = createPanel()
+    const host = document.createElement("div")
+    document.body.append(host)
+
+    const [open, setOpen] = createSignal(true)
+    const events: boolean[] = []
+    let innerBtn: HTMLButtonElement | undefined
+
+    const dispose = render(
+      () =>
+        createComponent(I18nProvider, {
+          value: { locale: () => "en", t: (key: string) => key },
+          children: createComponent(Popover, {
+            get open() {
+              return open()
+            },
+            onOpenChange: (next: boolean) => {
+              events.push(next)
+              setOpen(next)
+            },
+            trigger: "Open",
+            get children() {
+              const btn = document.createElement("button")
+              btn.type = "button"
+              btn.textContent = "Server Item"
+              innerBtn = btn
+              return btn
+            },
+          }),
+        }),
+      host,
+    )
+
+    try {
+      await Promise.resolve()
+      expect(innerBtn).toBeDefined()
+      innerBtn!.focus()
+      expect(document.activeElement).toBe(innerBtn!)
+
+      const scheduler = createScheduler()
+      startPanelPromptFocus({
+        root: () => root,
+        shouldFocus: () => true,
+        isPointerDown: () => false,
+        delays: [0, 50],
+        ...scheduler,
+      })
+
+      scheduler.frames.shift()?.(0)
+      expect(open()).toBe(true)
+      expect(events).toEqual([])
+      expect(document.activeElement).toBe(innerBtn!)
+      expect(scheduler.timers).toHaveLength(0)
+    } finally {
+      dispose()
+      host.remove()
+    }
+  })
+
+  test("schedulePanelClickFocus respects cancellation, active overlays, expanded selections, and restores after overlay closes (T05)", () => {
+    const { root, editor } = createPanel()
+    const scheduler = createScheduler()
+    let focusCalls = 0
+    const focus = () => {
+      focusCalls += 1
+      focusPanelPromptEditor(root)
+    }
+
+    // Cancelled before firing
+    const cancel = schedulePanelClickFocus({ canFocus: () => true, focus, ...scheduler })
+    cancel()
+    scheduler.timers.shift()?.callback()
+    expect(focusCalls).toBe(0)
+
+    // Blocked while overlay is open
+    const popover = document.createElement("div")
+    popover.dataset.component = "popover-content"
+    const innerBtn = document.createElement("button")
+    popover.append(innerBtn)
+    document.body.append(popover)
+    innerBtn.focus()
+
+    schedulePanelClickFocus({ canFocus: () => true, focus, ...scheduler })
+    scheduler.timers.shift()?.callback()
+    expect(focusCalls).toBe(0)
+    expect(document.activeElement).toBe(innerBtn)
+
+    // Legitimate restore after overlay closes
+    popover.remove()
+    schedulePanelClickFocus({ canFocus: () => true, focus, ...scheduler })
+    scheduler.timers.shift()?.callback()
+    expect(focusCalls).toBe(1)
+    expect(document.activeElement).toBe(editor)
+
+    // Blocked when canFocus becomes false before timer fires
+    let canFocus = true
+    schedulePanelClickFocus({ canFocus: () => canFocus, focus, ...scheduler })
+    canFocus = false
+    scheduler.timers.shift()?.callback()
+    expect(focusCalls).toBe(1)
   })
 })

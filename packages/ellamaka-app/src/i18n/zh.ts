@@ -890,6 +890,8 @@ export const dict = {
   "workbench.dsh.reason.autoMigrationFailed": "AI 助手自动升级未完成，已保护原数据，请查看升级指南排查后重试。",
   "workbench.dsh.reason.autoMigrationRecoveryUnconfirmed":
     "AI 助手自动升级中断且尚未确认恢复，请按升级指南运行恢复命令后再使用。",
+  "workbench.dsh.reason.pnpmMissing":
+    "未找到内置 pnpm 运行组件，请重启应用或重新运行开发环境启动脚本 (DSH_PNPM_MISSING)",
   "workbench.dsh.notice.text":
     "内置 DSH 已升级至 {{dshVersion}}（本次升级有破坏性变更）。如果你有自定义配置、插件或历史会话，可能需要调整配置或迁移，可查看升级说明，或复制提示词让 Agent 分析并按指南迁移。",
   "workbench.dsh.notice.openGuide": "查看升级说明",

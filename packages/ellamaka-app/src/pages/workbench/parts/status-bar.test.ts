@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { createEffect, createRoot, createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
-import { makePersisted } from "@solid-primitives/storage"
-import { Persist, PersistTesting, removePersisted } from "@/utils/persist"
-import type { DshRuntimeStatus } from "@/utils/server-health"
+import { createRoot } from "solid-js"
 import { initWorkbenchState } from "../view-store"
-import { buildDshReleaseNoticeDiagnostic, createDshToolsDiagnosticRetry } from "./status-bar"
+import { buildDshReleaseNoticeDiagnostic, createDshNoticeDismissController } from "./status-bar"
 import { executeDiagnosticRetry } from "./status-bar-diagnostics"
 import { getStatusBarSegments } from "./status-bar-segments"
 
@@ -72,8 +68,8 @@ describe("getStatusBarSegments", () => {
   })
 })
 
-describe("dsh tools diagnostic retry", () => {
-  test("keeps the degraded warning when server retry succeeds while dshTools remains degraded, and clears once ready", async () => {
+describe("diagnostics retry and DSH release notice", () => {
+  test("executeDiagnosticRetry removes a diagnostic only when onRetry resolves true", async () => {
     let dispose!: () => void
     const wb = createRoot((d) => {
       dispose = d
@@ -81,38 +77,25 @@ describe("dsh tools diagnostic retry", () => {
     })
 
     try {
-      const [dshTools, setDshTools] = createSignal<DshRuntimeStatus>("degraded")
-      let retryTarget: DshRuntimeStatus = "degraded"
-      const runtime = {
-        get dshTools() {
-          return dshTools()
-        },
-        retry: async () => {
-          setDshTools(retryTarget)
-          return true
-        },
-      }
-
-      const warningText = "沙箱插件 dsh-adapter 已禁用（DSH_HOME_BUSY），当前使用原生工具"
-      wb.pushDiagnostic("warning", warningText, {
-        id: "dsh-tools-status",
+      let shouldResolve = false
+      const warningText = "连接已断开"
+      wb.pushDiagnostic("error", warningText, {
+        id: "runtime-connection-status",
         autoDismiss: false,
-        onRetry: createDshToolsDiagnosticRetry(runtime),
-        source: "dsh-adapter",
+        onRetry: async () => shouldResolve,
+        source: "Connection",
       })
 
-      const item = () => wb.diagnostics.find((entry) => entry.id === "dsh-tools-status")
+      const item = () => wb.diagnostics.find((entry) => entry.id === "runtime-connection-status")
       expect(item()?.text).toBe(warningText)
 
-      // Server healthcheck returns true, but dshTools stays degraded -> alert must remain visible.
-      const resolvedWhileDegraded = await executeDiagnosticRetry(item()!, wb.removeDiagnostic)
-      expect(resolvedWhileDegraded).toBe(false)
+      const unresolved = await executeDiagnosticRetry(item()!, wb.removeDiagnostic)
+      expect(unresolved).toBe(false)
       expect(item()?.text).toBe(warningText)
 
-      // Once a subsequent retry recovers dshTools to ready -> alert clears immediately.
-      retryTarget = "ready"
-      const resolvedWhenReady = await executeDiagnosticRetry(item()!, wb.removeDiagnostic)
-      expect(resolvedWhenReady).toBe(true)
+      shouldResolve = true
+      const resolved = await executeDiagnosticRetry(item()!, wb.removeDiagnostic)
+      expect(resolved).toBe(true)
       expect(item()).toBeUndefined()
     } finally {
       dispose()
@@ -125,7 +108,7 @@ describe("dsh tools diagnostic retry", () => {
     let preparedGuideFile = false
     const entry = buildDshReleaseNoticeDiagnostic(
       {
-        id: "ellamaka-desktop::dsh@0.3.0-rc.1::gen@6",
+        id: "dsh@0.3.0-rc.1::gen@6",
         product: "ellamaka-desktop",
         releaseVersion: "2.0.9",
         dshVersion: "0.3.0-rc.1",
@@ -161,61 +144,58 @@ describe("dsh tools diagnostic retry", () => {
     expect(dismissed).toBe(true)
   })
 
-  test("persists dismissed release notice across simulated reload even alongside StatusBar diagnostic cleanup effects", () => {
-    const noticeId = "ellamaka-cli::dsh@0.3.0-rc.1::gen@6"
-    const storageTarget = Persist.global("dsh-release-notice.v1")
-    const storageKey = `${storageTarget.storage}:${storageTarget.key}`
-    const previous = localStorage.getItem(storageKey)
-    removePersisted(storageTarget)
+  test("createDshNoticeDismissController confirms persistence before marking dismissed, recovers on failure, and skips silent removal", async () => {
+    let calls = 0
+    let dismissed = false
+    let errors = 0
+    let suppressed = true
+    let mode: "reject" | "error-response" | "ok" = "reject"
 
-    const mountCycle = (action: "remove" | "clearAll" | "none") => {
-      let wb!: ReturnType<typeof initWorkbenchState>
-      const dispose = createRoot((dis) => {
-        wb = initWorkbenchState()
-        const [noticeSeen, setNoticeSeen] = makePersisted(createStore<{ seen: Record<string, true> }>({ seen: {} }), {
-          name: storageTarget.key,
-          storage: PersistTesting.localStorageWithPrefix(storageTarget.storage!),
-        })
-        // Mirror StatusBar's healthy cleanup effects that previously triggered recursive updates.
-        createEffect(() => {
-          wb.removeDiagnostic("runtime-connection-status")
-          wb.removeDiagnostic("dsh-tools-status")
-        })
-        createEffect(() => {
-          if (noticeSeen.seen[noticeId]) return
-          wb.pushDiagnostic("info", "DSH upgraded", {
-            id: "dsh-release-notice",
-            autoDismiss: false,
-            onDismiss: () => setNoticeSeen("seen", noticeId, true),
-          })
-        })
-        return dis
-      })
+    const controller = createDshNoticeDismissController({
+      dismiss: async () => {
+        calls += 1
+        if (mode === "reject") throw new Error("network offline")
+        if (mode === "error-response") return { error: { code: "EACCES" }, response: { ok: false } }
+        return { data: { id: "dsh@0.3.0-rc.1::gen@6", dismissed: true }, response: { ok: true } }
+      },
+      isDismissed: () => dismissed,
+      markDismissed: () => {
+        dismissed = true
+      },
+      onError: () => {
+        errors += 1
+      },
+      isSuppressed: () => suppressed,
+    })
 
-      try {
-        const shownBeforeDismiss = wb.diagnostics.some((item) => item.id === "dsh-release-notice")
-        if (action === "remove") wb.removeDiagnostic("dsh-release-notice")
-        if (action === "clearAll") wb.clearAllDiagnostics()
-        return { shownBeforeDismiss, remaining: wb.diagnostics.length }
-      } finally {
-        dispose()
-      }
-    }
+    // Silent programmatic removal must not call POST or mark dismissed.
+    expect(await controller()).toBe(false)
+    expect(calls).toBe(0)
+    expect(dismissed).toBe(false)
+    expect(errors).toBe(0)
 
-    try {
-      // Dismiss via clearAll -> must write localStorage and stay hidden after reload.
-      expect(mountCycle("clearAll")).toEqual({ shownBeforeDismiss: true, remaining: 0 })
-      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}")).toEqual({ seen: { [noticeId]: true } })
-      expect(mountCycle("none")).toEqual({ shownBeforeDismiss: false, remaining: 0 })
+    // Network rejection must not mark dismissed and must trigger recovery.
+    suppressed = false
+    expect(await controller()).toBe(false)
+    expect(calls).toBe(1)
+    expect(dismissed).toBe(false)
+    expect(errors).toBe(1)
 
-      // Reset and dismiss via single-item close -> must also write localStorage and stay hidden after reload.
-      removePersisted(storageTarget)
-      expect(mountCycle("remove")).toEqual({ shownBeforeDismiss: true, remaining: 0 })
-      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}")).toEqual({ seen: { [noticeId]: true } })
-      expect(mountCycle("none")).toEqual({ shownBeforeDismiss: false, remaining: 0 })
-    } finally {
-      removePersisted(storageTarget)
-      if (previous !== null) localStorage.setItem(storageKey, previous)
-    }
+    // Non-throwing HTTP error response must also recover instead of suppressing.
+    mode = "error-response"
+    expect(await controller()).toBe(false)
+    expect(calls).toBe(2)
+    expect(dismissed).toBe(false)
+    expect(errors).toBe(2)
+
+    // Retry succeeds and marks dismissed; subsequent calls become no-ops.
+    mode = "ok"
+    expect(await controller()).toBe(true)
+    expect(calls).toBe(3)
+    expect(dismissed).toBe(true)
+    expect(errors).toBe(2)
+
+    expect(await controller()).toBe(false)
+    expect(calls).toBe(3)
   })
 })

@@ -74,6 +74,7 @@ export function DialogRenameSession(props: { currentTitle: string; onRename: (ti
   const t = createTranslator(language)
   const dialog = useDialog()
   const [val, setVal] = createSignal(props.currentTitle)
+  const [composing, setComposing] = createSignal(false)
   let inputEl: HTMLInputElement | undefined
 
   const submit = () => {
@@ -100,7 +101,11 @@ export function DialogRenameSession(props: { currentTitle: string; onRename: (ti
             class="w-full px-3 py-1.5 text-12-regular text-text-strong bg-v2-background-bg-deep border border-v2-border-border-base rounded-md focus:outline-none focus:border-v2-border-border-brand-strong"
             value={val()}
             onInput={(e) => setVal(e.currentTarget.value)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onBlur={() => setComposing(false)}
             onKeyDown={(e) => {
+              if (e.isComposing || composing() || e.keyCode === 229) return
               if (e.key === "Enter") submit()
               if (e.key === "Escape") dialog.close()
             }}

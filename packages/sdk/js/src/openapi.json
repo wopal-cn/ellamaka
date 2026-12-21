@@ -20409,13 +20409,9 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["providerID", "modelID"],
                 "additionalProperties": false
               },
-              "example": {
-                "providerID": "example",
-                "modelID": "example"
-              }
+              "example": {}
             }
           }
         },
@@ -20431,7 +20427,7 @@
         "x-codeSamples": [
           {
             "lang": "shell",
-            "source": "curl --request POST --url 'http://127.0.0.1:4096/session/sesexample/summarize' --header 'Content-Type: application/json' --data '{\"providerID\":\"example\",\"modelID\":\"example\"}'"
+            "source": "curl --request POST --url 'http://127.0.0.1:4096/session/sesexample/summarize' --header 'Content-Type: application/json' --data '{}'"
           }
         ],
         "x-ellamaka-example-note": "Examples are illustrative; replace resource identifiers and supply credentials as needed."

@@ -66,6 +66,7 @@ function FileViewerInner(props: FileViewerInnerProps) {
   const registry = useWorkbenchPromptRegistry()
   const [noteRange, setNoteRange] = createSignal<SelectedLineRange | null>(null)
   const [noteText, setNoteText] = createSignal("")
+  const [noteComposing, setNoteComposing] = createSignal(false)
 
   let noteInput: HTMLTextAreaElement | null = null
 
@@ -311,7 +312,11 @@ function FileViewerInner(props: FileViewerInnerProps) {
               }}
               value={noteText()}
               onInput={(event) => setNoteText(event.currentTarget.value)}
+              onCompositionStart={() => setNoteComposing(true)}
+              onCompositionEnd={() => setNoteComposing(false)}
+              onBlur={() => setNoteComposing(false)}
               onKeyDown={(event) => {
+                if (event.isComposing || noteComposing() || event.keyCode === 229) return
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault()
                   confirmNote()

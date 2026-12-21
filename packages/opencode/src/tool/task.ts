@@ -204,11 +204,9 @@ export const TaskTool = Tool.define(
         state: "completed" | "error",
         text: string,
       ) {
-        const currentParent = yield* sessions.get(ctx.sessionID)
         yield* ops
           .prompt({
             sessionID: ctx.sessionID,
-            agent: currentParent.agent ?? ctx.agent,
             parts: [
               {
                 type: "text",

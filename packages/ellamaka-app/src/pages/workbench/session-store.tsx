@@ -141,8 +141,8 @@ export function createSessionProjection() {
 
 const SessionProjectionContext = createSimpleContext({
   name: "SessionProjection",
-  init: () => {
-    return createSessionProjection()
+  init: (props: { projection?: ReturnType<typeof createSessionProjection> }) => {
+    return props.projection ?? createSessionProjection()
   },
 })
 

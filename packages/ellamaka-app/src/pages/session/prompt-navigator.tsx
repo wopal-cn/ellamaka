@@ -17,6 +17,8 @@ export type PromptNavigatorProps = {
   getParts?: (messageID: string) => Part[]
   /** Optional assistant messages grouped by parent user message. */
   assistantByParent?: Record<string, AssistantMessage[]>
+  /** Optional lazy lookup for assistant messages by parent user message. */
+  getAssistantByParent?: (userMessageID: string) => AssistantMessage[]
 }
 
 /**
@@ -49,34 +51,28 @@ export function PromptNavigator(props: PromptNavigatorProps) {
   let directoryTriggerRef: HTMLButtonElement | undefined
 
   const getParts = (id: string) => props.getParts?.(id) ?? []
-  const assistantFor = (id: string) => props.assistantByParent?.[id] ?? []
+  const assistantFor = (id: string) => props.getAssistantByParent?.(id) ?? props.assistantByParent?.[id] ?? []
   const activeUserMessageID = () => {
     const active = props.activeUserMessageID
     return typeof active === "object" ? active.current() : active
   }
 
-  const entries = createMemo(() =>
-    props.userMessages
-      // Compaction markers and injection-only notifications are structural
-      // boundaries, not prompts; they never appear in the rail or directory.
-      .filter((message) => isPromptMessage(message, getParts))
-      .map((message) => {
-        const parts = getParts(message.id)
-        const assistant = assistantFor(message.id)
-        const assistantText = assistant
-          .flatMap((a) => getParts(a.id))
-          .filter((p) => p.type === "text" && !isInjectionPart(p))
-          .map((p) => (p.type === "text" ? p.text : ""))
-          .map(cleanSummary)
-          .filter((t) => t.trim().length > 0)
-          .at(-1)
-        return {
-          userMessageID: message.id,
-          userSummary: extractPromptSummary({ message, parts }),
-          assistantSummary: assistantText ?? extractPromptSummary({ message, parts: [], assistant }),
-        }
-      }),
-  )
+  // Rail ticks depend only on user messages and their own parts — never on
+  // assistant parts — so streaming deltas never scan historical assistant turns.
+  const promptMessages = createMemo(() => props.userMessages.filter((message) => isPromptMessage(message, getParts)))
+
+  const userSummaryFor = (message: UserMessage) => extractPromptSummary({ message, parts: getParts(message.id) })
+  const assistantSummaryFor = (message: UserMessage) => {
+    const assistant = assistantFor(message.id)
+    const assistantText = assistant
+      .flatMap((a) => getParts(a.id))
+      .filter((p) => p.type === "text" && !isInjectionPart(p))
+      .map((p) => (p.type === "text" ? p.text : ""))
+      .map(cleanSummary)
+      .filter((t) => t.trim().length > 0)
+      .at(-1)
+    return assistantText ?? extractPromptSummary({ message, parts: [], assistant })
+  }
 
   const toggleDirectory = () => {
     if (open()) {
@@ -106,10 +102,11 @@ export function PromptNavigator(props: PromptNavigatorProps) {
     setPreview({ id, top: tick.offsetTop })
   }
 
-  const previewEntry = createMemo(() => {
+  const previewSummary = createMemo(() => {
     const current = preview()
-    if (!current) return undefined
-    return entries().find((e) => e.userMessageID === current.id)
+    if (!current) return ""
+    const message = promptMessages().find((m) => m.id === current.id)
+    return message ? userSummaryFor(message) : ""
   })
 
   onMount(() => {
@@ -122,7 +119,7 @@ export function PromptNavigator(props: PromptNavigatorProps) {
     }
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (!open() || event.key !== "Escape") return
+      if (!open() || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return
       event.preventDefault()
       setOpen(false)
       directoryTriggerRef?.focus()
@@ -147,7 +144,7 @@ export function PromptNavigator(props: PromptNavigatorProps) {
     if (!open()) return
     const active = activeUserMessageID()
     // Also follow the active item when older pages are prepended.
-    entries()
+    promptMessages()
     if (!active) return
     const frame = requestAnimationFrame(() => {
       const list = listRef
@@ -167,17 +164,17 @@ export function PromptNavigator(props: PromptNavigatorProps) {
   return (
     <div data-component="chat-prompt-navigator">
       <div data-component="chat-prompt-rail" data-open={open()}>
-        <For each={entries()}>
-          {(entry) => (
+        <For each={promptMessages()}>
+          {(message) => (
             <button
               data-slot="chat-prompt-tick"
-              data-message-id={entry.userMessageID}
-              data-active={entry.userMessageID === activeUserMessageID()}
+              data-message-id={message.id}
+              data-active={message.id === activeUserMessageID()}
               on:click={(e) => {
                 e.stopPropagation()
-                jump(entry.userMessageID)
+                jump(message.id)
               }}
-              on:mouseenter={(e) => showPreview(entry.userMessageID, e.currentTarget)}
+              on:mouseenter={(e) => showPreview(message.id, e.currentTarget)}
               on:mouseleave={() => setPreview(undefined)}
             />
           )}
@@ -210,16 +207,16 @@ export function PromptNavigator(props: PromptNavigatorProps) {
           {props.historyLoading ? "正在加载更早消息…" : ""}
         </div>
         <div data-slot="chat-prompt-list" ref={listRef}>
-          <For each={entries()}>
-            {(entry) => (
+          <For each={open() ? promptMessages() : []}>
+            {(message) => (
               <button
                 data-slot="chat-prompt-item"
-                data-message-id={entry.userMessageID}
-                data-active={entry.userMessageID === activeUserMessageID()}
-                on:click={() => jump(entry.userMessageID)}
+                data-message-id={message.id}
+                data-active={message.id === activeUserMessageID()}
+                on:click={() => jump(message.id)}
               >
-                <div data-slot="chat-prompt-user">{entry.userSummary}</div>
-                <div data-slot="chat-prompt-assistant">{entry.assistantSummary || "（无回复）"}</div>
+                <div data-slot="chat-prompt-user">{userSummaryFor(message)}</div>
+                <div data-slot="chat-prompt-assistant">{assistantSummaryFor(message) || "（无回复）"}</div>
               </button>
             )}
           </For>
@@ -230,7 +227,7 @@ export function PromptNavigator(props: PromptNavigatorProps) {
         data-open={preview() !== undefined}
         style={{ "--preview-top": `${preview()?.top ?? 0}px` }}
       >
-        <div data-slot="chat-prompt-preview-text">{previewEntry()?.userSummary ?? ""}</div>
+        <div data-slot="chat-prompt-preview-text">{previewSummary()}</div>
       </div>
     </div>
   )

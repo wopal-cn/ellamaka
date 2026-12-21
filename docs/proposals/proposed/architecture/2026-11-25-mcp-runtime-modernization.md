@@ -20,7 +20,7 @@ Status: proposed
 ## Design Basis
 
 - [Ellamaka DESIGN](../../../DESIGN.md) 与 [工具容器设计](../../../DESIGN-dsh.md#tool-container)：原生 Runtime 拥有 Session、Tool、权限及 MCP 控制面；DSH 工具容器是 session-free 投影，不接管原生 MCP。
-- [Config Consumption](../../../DESIGN-config-engine.md)、[产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md#space-mcp-configuration)：沿用现有配置来源、空间作用域和 MCP 配置消费边界；新增 MCP 选项需遵循现有合并规则。
+- [Config Consumption](../../../DESIGN-config-engine.md)、[产品配置设计](../../../../../../docs/products/wopal-space/DESIGN-config-settings.md)：沿用现有配置来源、空间作用域和 MCP 配置消费边界；新增 MCP 选项需遵循现有合并规则。
 - [SDK 契约](../../../DESIGN-ellamaka-sdk.md)：保留现有 HTTP/SDK 调用语义；公开 schema 变化按其生成和版本规则交付。
 - [Prompt Cache Stability](./2026-11-25-prompt-cache-stability.md) 是并行提案，负责前缀稳定与工具增量投影；本提案负责 MCP 工具发现、激活及快照，不另建会话缓存策略。
 

@@ -22,7 +22,6 @@ import { useSettings } from "@/context/settings"
 import { showToast } from "@wopal/ui/toast"
 import { formatServerError } from "@/utils/server-errors"
 import { extractPromptFromParts } from "@/utils/prompt"
-import { findLast } from "@wopal/ellamaka-core/util/array"
 import { isCompactionMarker } from "@/pages/session/chat-transcript"
 import {
   WorkbenchChatTimeline,
@@ -368,7 +367,17 @@ function PanelChatInner(props: {
     { equals: same },
   )
 
-  const lastUserMessage = createMemo(() => findLast(visibleUserMessages(), (m) => m.role === "user"))
+  const lastUserMessage = createMemo(() => {
+    const candidates = visibleUserMessages()
+    for (let index = candidates.length - 1; index >= 0; index--) {
+      const msg = candidates[index]
+      if (!msg) continue
+      const parts = sync.data.part[msg.id]
+      if (parts?.length && parts.every((part) => part.type === "text" && part.synthetic === true)) continue
+      return msg
+    }
+    return undefined
+  })
 
   createEffect(
     on(

@@ -6,7 +6,12 @@ import { type ProvisionError, SessionProvisioner } from "@/workbench/session-pro
 import { SessionProjection, WorkbenchSpaceNotFound, WorkbenchSpaceQueryFailed } from "@/workbench/session-projection"
 import { SessionDirectoryHealth } from "@/workbench/session-directory-health"
 import { WorkbenchDshUrl } from "@/workbench/dsh-url"
-import { materializeDshMigrationGuideFile, resolveDshReleaseNotice } from "@/workbench/dsh-release-notice"
+import {
+  dismissDshReleaseNotice,
+  isDshNoticeDismissed,
+  materializeDshMigrationGuideFile,
+  resolveDshReleaseNotice,
+} from "@/workbench/dsh-release-notice"
 import { ensureDshMounted } from "@/workbench/dsh-mount-registry"
 import {
   InvalidSpaceTargetError,
@@ -34,15 +39,20 @@ export const workbenchHandlers = HttpApiBuilder.group(AppBffRootApi, "workbench"
       return { url: dshUrl.get(request.headers.host) }
     })
     const dshNoticeHandler = Effect.fn("WorkbenchHttpApi.dshNotice")(function* () {
-      return { notice: resolveDshReleaseNotice() }
+      const notice = resolveDshReleaseNotice()
+      return { notice: isDshNoticeDismissed(notice.id) ? undefined : notice }
     })
     const dshNoticeGuideFileHandler = Effect.fn("WorkbenchHttpApi.dshNoticeGuideFile")(function* () {
       return { path: materializeDshMigrationGuideFile() }
+    })
+    const dshNoticeDismissHandler = Effect.fn("WorkbenchHttpApi.dshNoticeDismiss")(function* () {
+      return dismissDshReleaseNotice()
     })
     return handlers
       .handle("dshUrl", dshUrlHandler)
       .handle("dshNotice", dshNoticeHandler)
       .handle("dshNoticeGuideFile", dshNoticeGuideFileHandler)
+      .handle("dshNoticeDismiss", dshNoticeDismissHandler)
   }),
 )
 

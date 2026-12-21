@@ -57,12 +57,10 @@ import { ProviderV2 } from "@wopal/ellamaka-core/provider-id"
 import { AgentAttachment, FileAttachment, ReferenceAttachment, Source } from "@wopal/ellamaka-core/session-prompt"
 import { Reference } from "@/reference/reference"
 import * as DateTime from "effect/DateTime"
-import { eq } from "@/storage/db"
-import * as Database from "@/storage/db"
-import { SessionTable } from "./session.sql"
 import { referencePromptMetadata, referenceTextPart } from "./prompt/reference"
 import { SessionReminders } from "./reminders"
 import { SessionTools } from "./tools"
+import { SessionExecutionParams } from "./execution-params"
 import { InternalHook } from "@/hook/internal-hook"
 import { LLMEvent } from "@wopal/ellamaka-llm"
 
@@ -129,6 +127,7 @@ export interface Interface {
   readonly loop: (input: LoopInput, ready?: Latch.Latch) => Effect.Effect<MessageV2.WithParts>
   readonly shell: (input: ShellInput) => Effect.Effect<MessageV2.WithParts, Session.BusyError>
   readonly command: (input: CommandInput) => Effect.Effect<MessageV2.WithParts, Image.Error>
+  readonly summarize: (input: SummarizeInput) => Effect.Effect<void>
   readonly resolvePromptParts: (template: string) => Effect.Effect<PromptInput["parts"]>
 }
 
@@ -166,6 +165,18 @@ export const layer = Layer.effect(
     const references = yield* Reference.Service
     const events = yield* EventV2Bridge.Service
     const flags = yield* RuntimeFlags.Service
+    const acceptLock = SessionExecutionParams.makeAcceptLock()
+
+    const readSessionSnapshot = Effect.fnUntraced(function* (sessionID: SessionID) {
+      const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
+      const currentStatus = yield* status.get(sessionID)
+      const latestOrdinary = SessionExecutionParams.findLatestOrdinaryUser(sessionID, session.revert)
+      return {
+        session,
+        isActive: SessionExecutionParams.isSessionActive(currentStatus),
+        latestOrdinary,
+      }
+    })
     const ops = Effect.fn("SessionPrompt.ops")(function* () {
       return {
         cancel: (sessionID: SessionID) => cancel(sessionID),
@@ -361,7 +372,12 @@ export const layer = Layer.effect(
         sessionID,
         mode: task.agent,
         agent: task.agent,
-        variant: lastUser.model.variant,
+        variant: SessionExecutionParams.sameModel(
+          { providerID: taskModel.providerID, modelID: taskModel.id },
+          lastUser.model,
+        )
+          ? lastUser.model.variant
+          : undefined,
         path: { cwd: ctx.directory, root: ctx.worktree },
         cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
@@ -538,80 +554,90 @@ export const layer = Layer.effect(
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const markReady = ready ? ready.open.pipe(Effect.asVoid) : Effect.void
-          const { msg, part, cwd } = yield* Effect.gen(function* () {
-            const ctx = yield* InstanceState.context
-            const session = yield* sessions.get(input.sessionID).pipe(Effect.orDie)
-            if (session.revert) {
-              yield* revert.cleanup(session)
-            }
-            const agent = yield* agents.get(input.agent)
-            if (!agent) {
-              const available = (yield* agents.list()).filter((a) => !a.hidden).map((a) => a.name)
-              const hint = available.length ? ` Available agents: ${available.join(", ")}` : ""
-              const error = new NamedError.Unknown({ message: `Agent not found: "${input.agent}".${hint}` })
-              yield* bus.publish(Session.Event.Error, { sessionID: input.sessionID, error: error.toObject() })
-              throw error
-            }
-            const model = input.model ?? agent.model ?? (yield* currentModel(input.sessionID))
-            const userMsg: MessageV2.User = {
-              id: input.messageID ?? MessageID.ascending(),
-              sessionID: input.sessionID,
-              time: { created: Date.now() },
-              role: "user",
-              agent: input.agent,
-              model: { providerID: model.providerID, modelID: model.modelID },
-            }
-            yield* sessions.updateMessage(userMsg)
-            const userPart: MessageV2.Part = {
-              type: "text",
-              id: PartID.ascending(),
-              messageID: userMsg.id,
-              sessionID: input.sessionID,
-              text: "The following tool was executed by the user",
-              synthetic: true,
-            }
-            yield* sessions.updatePart(userPart)
+          const { msg, part, cwd } = yield* acceptLock
+            .withLock(
+              input.sessionID,
+              Effect.gen(function* () {
+                const ctx = yield* InstanceState.context
+                const snapshot = yield* readSessionSnapshot(input.sessionID)
+                const resolved = yield* SessionExecutionParams.resolveExecutionParams({
+                  ...snapshot,
+                  explicitAgent: input.agent,
+                  explicitModel: input.model,
+                  agents,
+                  provider,
+                  bus,
+                })
+                if (snapshot.session.revert) {
+                  yield* revert.cleanup(snapshot.session)
+                }
+                const model = resolved.model
+                const userMsg: MessageV2.User = {
+                  id: input.messageID ?? MessageID.ascending(),
+                  sessionID: input.sessionID,
+                  time: { created: Date.now() },
+                  role: "user",
+                  agent: resolved.agent.name,
+                  model: {
+                    providerID: model.providerID,
+                    modelID: model.modelID,
+                    ...(model.variant !== undefined ? { variant: model.variant } : {}),
+                  },
+                }
+                yield* sessions.updateMessage(userMsg)
+                const userPart: MessageV2.Part = {
+                  type: "text",
+                  id: PartID.ascending(),
+                  messageID: userMsg.id,
+                  sessionID: input.sessionID,
+                  text: "The following tool was executed by the user",
+                  synthetic: true,
+                }
+                yield* sessions.updatePart(userPart)
 
-            const msg: MessageV2.Assistant = {
-              id: MessageID.ascending(),
-              sessionID: input.sessionID,
-              parentID: userMsg.id,
-              mode: input.agent,
-              agent: input.agent,
-              cost: 0,
-              path: { cwd: ctx.directory, root: ctx.worktree },
-              time: { created: Date.now() },
-              role: "assistant",
-              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-              modelID: model.modelID,
-              providerID: model.providerID,
-            }
-            yield* sessions.updateMessage(msg)
-            const started = Date.now()
-            const part: MessageV2.ToolPart = {
-              type: "tool",
-              id: PartID.ascending(),
-              messageID: msg.id,
-              sessionID: input.sessionID,
-              tool: ShellID.ToolID,
-              callID: ulid(),
-              state: {
-                status: "running",
-                time: { start: started },
-                input: { command: input.command },
-              },
-            }
-            yield* sessions.updatePart(part)
-            if (flags.experimentalEventSystem) {
-              yield* events.publish(SessionEvent.Shell.Started, {
-                sessionID: input.sessionID,
-                timestamp: DateTime.makeUnsafe(started),
-                callID: part.callID,
-                command: input.command,
-              })
-            }
-            return { msg, part, cwd: ctx.directory }
-          }).pipe(Effect.ensuring(markReady))
+                const msg: MessageV2.Assistant = {
+                  id: MessageID.ascending(),
+                  sessionID: input.sessionID,
+                  parentID: userMsg.id,
+                  mode: resolved.agent.name,
+                  agent: resolved.agent.name,
+                  ...(model.variant !== undefined ? { variant: model.variant } : {}),
+                  cost: 0,
+                  path: { cwd: ctx.directory, root: ctx.worktree },
+                  time: { created: Date.now() },
+                  role: "assistant",
+                  tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+                  modelID: model.modelID,
+                  providerID: model.providerID,
+                }
+                yield* sessions.updateMessage(msg)
+                const started = Date.now()
+                const part: MessageV2.ToolPart = {
+                  type: "tool",
+                  id: PartID.ascending(),
+                  messageID: msg.id,
+                  sessionID: input.sessionID,
+                  tool: ShellID.ToolID,
+                  callID: ulid(),
+                  state: {
+                    status: "running",
+                    time: { start: started },
+                    input: { command: input.command },
+                  },
+                }
+                yield* sessions.updatePart(part)
+                if (flags.experimentalEventSystem) {
+                  yield* events.publish(SessionEvent.Shell.Started, {
+                    sessionID: input.sessionID,
+                    timestamp: DateTime.makeUnsafe(started),
+                    callID: part.callID,
+                    command: input.command,
+                  })
+                }
+                return { msg, part, cwd: ctx.directory }
+              }),
+            )
+            .pipe(Effect.ensuring(markReady))
 
           const cfg = yield* config.get()
           const sh = Shell.preferred(cfg.shell)
@@ -713,54 +739,14 @@ export const layer = Layer.effect(
       return yield* Effect.die(err)
     })
 
-    const currentModel = Effect.fnUntraced(function* (sessionID: SessionID) {
-      const current = Database.use((db) =>
-        db.select({ model: SessionTable.model }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
-      )
-      if (current?.model) {
-        return {
-          providerID: ProviderID.make(current.model.providerID),
-          modelID: ModelID.make(current.model.id),
-          ...(current.model.variant && current.model.variant !== "default" ? { variant: current.model.variant } : {}),
-        }
-      }
-      const match = yield* sessions
-        .findMessage(sessionID, (m) => m.info.role === "user" && !!m.info.model)
-        .pipe(Effect.orDie)
-      if (Option.isSome(match) && match.value.info.role === "user") return match.value.info.model
-      return yield* provider.defaultModel().pipe(Effect.orDie)
-    })
-
-    const createUserMessage = Effect.fn("SessionPrompt.createUserMessage")(function* (input: PromptInput) {
-      const agentName = input.agent
-      const ag = agentName ? yield* agents.get(agentName) : yield* agents.defaultInfo()
-      if (!ag) {
-        const available = (yield* agents.list()).filter((a) => !a.hidden).map((a) => a.name)
-        const hint = available.length ? ` Available agents: ${available.join(", ")}` : ""
-        const error = new NamedError.Unknown({ message: `Agent not found: "${agentName}".${hint}` })
-        yield* bus.publish(Session.Event.Error, { sessionID: input.sessionID, error: error.toObject() })
-        throw error
-      }
-
-      const current = Database.use((db) =>
-        db
-          .select({ agent: SessionTable.agent, model: SessionTable.model })
-          .from(SessionTable)
-          .where(eq(SessionTable.id, input.sessionID))
-          .get(),
-      )
-      const model = input.model ?? ag.model ?? (yield* currentModel(input.sessionID))
-      const same = ag.model && model.providerID === ag.model.providerID && model.modelID === ag.model.modelID
-      const full =
-        !input.variant && ag.variant && same
-          ? yield* provider.getModel(model.providerID, model.modelID).pipe(
-              Effect.catchIf(
-                (error): error is Provider.ModelNotFoundError => Provider.ModelNotFoundError.isInstance(error),
-                () => Effect.succeed(undefined),
-              ),
-            )
-          : undefined
-      const variant = input.variant ?? (ag.variant && full?.variants?.[ag.variant] ? ag.variant : undefined)
+    const createUserMessage = Effect.fn("SessionPrompt.createUserMessage")(function* (
+      input: PromptInput,
+      resolved: SessionExecutionParams.ResolvedExecutionParams,
+      currentSession: Pick<Session.Info, "agent" | "model">,
+      onBeforePersist?: Effect.Effect<void>,
+    ) {
+      const ag = resolved.agent
+      const model = resolved.model
 
       const info: MessageV2.User = {
         id: input.messageID ?? MessageID.ascending(),
@@ -772,34 +758,11 @@ export const layer = Layer.effect(
         model: {
           providerID: model.providerID,
           modelID: model.modelID,
-          variant,
+          variant: model.variant,
         },
         system: input.system,
         format: input.format,
         sandboxMode: input.sandboxMode,
-      }
-
-      if (current?.agent !== info.agent) {
-        yield* events.publish(SessionEvent.AgentSwitched, {
-          sessionID: input.sessionID,
-          timestamp: DateTime.makeUnsafe(info.time.created),
-          agent: info.agent,
-        })
-      }
-      if (
-        current?.model?.providerID !== info.model.providerID ||
-        current.model.id !== info.model.modelID ||
-        (current.model.variant ?? "default") !== (info.model.variant ?? "default")
-      ) {
-        yield* events.publish(SessionEvent.ModelSwitched, {
-          sessionID: input.sessionID,
-          timestamp: DateTime.makeUnsafe(info.time.created),
-          model: {
-            id: ModelV2.ID.make(info.model.modelID),
-            providerID: ProviderV2.ID.make(info.model.providerID),
-            variant: ModelV2.VariantID.make(info.model.variant ?? "default"),
-          },
-        })
       }
 
       type Draft<T> = T extends MessageV2.Part ? Omit<T, "id"> & { id?: string } : never
@@ -975,7 +938,7 @@ export const layer = Layer.effect(
                   .execute(args, {
                     sessionID: input.sessionID,
                     abort: controller.signal,
-                    agent: input.agent!,
+                    agent: ag.name,
                     messageID: info.id,
                     extra: { bypassCwdCheck: true, ...extra },
                     messages: [],
@@ -1243,6 +1206,7 @@ export const layer = Layer.effect(
         })
       })
 
+      if (onBeforePersist) yield* onBeforePersist
       yield* sessions.updateMessage(info)
       // A client-supplied main text ID acts as the final persisted part. This
       // lets a reconnecting client distinguish a complete message from one
@@ -1341,27 +1305,83 @@ export const layer = Layer.effect(
       }
 
       if (finalPart) yield* sessions.updatePart(finalPart)
+      if (currentSession.agent !== info.agent) {
+        yield* events.publish(SessionEvent.AgentSwitched, {
+          sessionID: input.sessionID,
+          timestamp: DateTime.makeUnsafe(info.time.created),
+          agent: info.agent,
+        })
+      }
+      if (
+        currentSession.model?.providerID !== info.model.providerID ||
+        currentSession.model.id !== info.model.modelID ||
+        (currentSession.model.variant ?? "default") !== (info.model.variant ?? "default")
+      ) {
+        yield* events.publish(SessionEvent.ModelSwitched, {
+          sessionID: input.sessionID,
+          timestamp: DateTime.makeUnsafe(info.time.created),
+          model: {
+            id: ModelV2.ID.make(info.model.modelID),
+            providerID: ProviderV2.ID.make(info.model.providerID),
+            variant: ModelV2.VariantID.make(info.model.variant ?? "default"),
+          },
+        })
+      }
       return { info, parts }
     }, Effect.scoped)
+
+    const acceptPrompt = Effect.fn("SessionPrompt.acceptPrompt")(function* (
+      input: PromptInput,
+      options?: {
+        validateModel?: boolean
+        verifyResolved?: (resolved: SessionExecutionParams.ResolvedExecutionParams) => Effect.Effect<void>
+      },
+    ) {
+      return yield* acceptLock.withLock(
+        input.sessionID,
+        Effect.gen(function* () {
+          const snapshot = yield* readSessionSnapshot(input.sessionID)
+          const resolved = yield* SessionExecutionParams.resolveExecutionParams({
+            ...snapshot,
+            explicitAgent: input.agent,
+            explicitModel: input.model,
+            explicitVariant: input.variant,
+            agents,
+            provider,
+            bus,
+          })
+          if (options?.validateModel) {
+            yield* getModel(resolved.model.providerID, resolved.model.modelID, input.sessionID)
+          }
+          if (options?.verifyResolved) {
+            yield* options.verifyResolved(resolved)
+          }
+          const message = yield* createUserMessage(
+            { ...input, sandboxMode: input.sandboxMode ?? snapshot.session.settings?.sandboxMode },
+            resolved,
+            { agent: snapshot.session.agent, model: snapshot.session.model },
+            revert.cleanup(snapshot.session),
+          )
+          yield* sessions.touch(input.sessionID)
+
+          const permissions: Permission.Rule[] = []
+          for (const [t, enabled] of Object.entries(input.tools ?? {})) {
+            permissions.push({ permission: t, action: enabled ? "allow" : "deny", pattern: "*" })
+          }
+          if (permissions.length > 0) {
+            snapshot.session.permission = permissions
+            yield* sessions.setPermission({ sessionID: snapshot.session.id, permission: permissions })
+          }
+          return message
+        }),
+      )
+    })
 
     const prompt: Interface["prompt"] = Effect.fn(
       "SessionPrompt.prompt",
     )(function* (input: PromptInput, onAccepted?: Effect.Effect<void>) {
-      const session = yield* sessions.get(input.sessionID).pipe(Effect.orDie)
-      yield* revert.cleanup(session)
-      const message = yield* createUserMessage({ ...input, sandboxMode: input.sandboxMode ?? session.settings?.sandboxMode })
+      const message = yield* acceptPrompt(input)
       if (onAccepted) yield* onAccepted
-      yield* sessions.touch(input.sessionID)
-
-      const permissions: Permission.Rule[] = []
-      for (const [t, enabled] of Object.entries(input.tools ?? {})) {
-        permissions.push({ permission: t, action: enabled ? "allow" : "deny", pattern: "*" })
-      }
-      if (permissions.length > 0) {
-        session.permission = permissions
-        yield* sessions.setPermission({ sessionID: session.id, permission: permissions })
-      }
-
       if (input.noReply === true) return message
       return yield* loop({ sessionID: input.sessionID })
     })
@@ -1783,48 +1803,95 @@ export const layer = Layer.effect(
       }
       template = template.trim()
 
-      const taskModel = yield* Effect.gen(function* () {
-        if (cmd.model) return Provider.parseModel(cmd.model)
-        if (cmd.agent) {
-          const cmdAgent = yield* agents.get(cmd.agent)
-          if (cmdAgent?.model) return cmdAgent.model
-        }
-        if (input.model) return Provider.parseModel(input.model)
-        return yield* currentModel(input.sessionID)
-      })
-
-      yield* getModel(taskModel.providerID, taskModel.modelID, input.sessionID)
-
-      const agent = agentName ? yield* agents.get(agentName) : yield* agents.defaultInfo()
-      if (!agent) {
+      const cmdAgent = cmd.agent ? yield* agents.get(cmd.agent) : undefined
+      if (cmd.agent && !cmdAgent) {
         const available = (yield* agents.list()).filter((a) => !a.hidden).map((a) => a.name)
         const hint = available.length ? ` Available agents: ${available.join(", ")}` : ""
-        const error = new NamedError.Unknown({ message: `Agent not found: "${agentName}".${hint}` })
+        const error = new NamedError.Unknown({ message: `Agent not found: "${cmd.agent}".${hint}` })
         yield* bus.publish(Session.Event.Error, { sessionID: input.sessionID, error: error.toObject() })
         throw error
       }
+      const explicitAgentName = cmd.agent ?? input.agent
+      const effectiveAgent = cmdAgent
+        ? cmdAgent
+        : explicitAgentName
+          ? yield* SessionExecutionParams.resolveAgent({
+              ...(yield* readSessionSnapshot(input.sessionID)),
+              explicitAgent: explicitAgentName,
+              agents,
+              bus,
+            })
+          : yield* SessionExecutionParams.resolveAgent({
+              ...(yield* readSessionSnapshot(input.sessionID)),
+              agents,
+              bus,
+            })
 
       const templateParts = yield* resolvePromptParts(template)
-      const isSubtask = (agent.mode === "subagent" && cmd.subtask !== false) || cmd.subtask === true
-      const parts = isSubtask
-        ? [
-            {
-              type: "subtask" as const,
-              agent: agent.name,
-              description: cmd.description ?? "",
-              command: input.command,
-              model: { providerID: taskModel.providerID, modelID: taskModel.modelID },
-              prompt: templateParts.find((y) => y.type === "text")?.text ?? "",
-            },
-          ]
-        : [...templateParts, ...(input.parts ?? [])]
+      const commandIsSubtask = (agent: Agent.Info) =>
+        (agent.mode === "subagent" && cmd.subtask !== false) || cmd.subtask === true
+      const failAgentChanged = Effect.gen(function* () {
+        const error = new NamedError.Unknown({
+          message: "Session agent changed while preparing command; please retry",
+        })
+        yield* bus.publish(Session.Event.Error, { sessionID: input.sessionID, error: error.toObject() })
+        return yield* Effect.die(error)
+      })
+      const isSubtask = commandIsSubtask(effectiveAgent)
+      const explicitInputModel = input.model ? Provider.parseModel(input.model) : undefined
+      const explicitSubtaskModel = cmd.model
+        ? Provider.parseModel(cmd.model)
+        : (cmdAgent?.model ?? explicitInputModel)
 
-      const userAgent = isSubtask ? (input.agent ?? (yield* agents.defaultInfo()).name) : agent.name
-      const userModel = isSubtask
-        ? input.model
-          ? Provider.parseModel(input.model)
-          : yield* currentModel(input.sessionID)
-        : taskModel
+      if (!isSubtask) {
+        const parts = [...templateParts, ...(input.parts ?? [])]
+        yield* plugin.trigger(
+          "command.execute.before",
+          { command: input.command, sessionID: input.sessionID, arguments: input.arguments },
+          { parts },
+        )
+        yield* acceptPrompt(
+          {
+            sessionID: input.sessionID,
+            messageID: input.messageID,
+            agent: explicitAgentName,
+            model: explicitSubtaskModel,
+            variant: input.variant,
+            parts,
+          },
+          {
+            validateModel: true,
+            verifyResolved:
+              !cmd.agent && !input.agent
+                ? (resolved) => (commandIsSubtask(resolved.agent) ? failAgentChanged : Effect.void)
+                : undefined,
+          },
+        )
+        const result = yield* loop({ sessionID: input.sessionID })
+        yield* bus.publish(Command.Event.Executed, {
+          name: input.command,
+          sessionID: input.sessionID,
+          arguments: input.arguments,
+          messageID: result.info.id,
+        })
+        return result
+      }
+
+      if (explicitSubtaskModel) {
+        yield* getModel(explicitSubtaskModel.providerID, explicitSubtaskModel.modelID, input.sessionID)
+      }
+      const parts: PromptInput["parts"] = [
+        {
+          type: "subtask" as const,
+          agent: effectiveAgent.name,
+          description: cmd.description ?? "",
+          command: input.command,
+          ...(explicitSubtaskModel
+            ? { model: { providerID: explicitSubtaskModel.providerID, modelID: explicitSubtaskModel.modelID } }
+            : {}),
+          prompt: templateParts.find((y) => y.type === "text")?.text ?? "",
+        },
+      ]
 
       yield* plugin.trigger(
         "command.execute.before",
@@ -1832,14 +1899,51 @@ export const layer = Layer.effect(
         { parts },
       )
 
-      const result = yield* prompt({
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-        model: userModel,
-        agent: userAgent,
-        parts,
-        variant: input.variant,
-      })
+      yield* acceptLock.withLock(
+        input.sessionID,
+        Effect.gen(function* () {
+          const snapshot = yield* readSessionSnapshot(input.sessionID)
+          const parentResolved = yield* SessionExecutionParams.resolveExecutionParams({
+            ...snapshot,
+            explicitAgent: input.agent,
+            explicitModel: explicitInputModel,
+            explicitVariant: input.variant,
+            agents,
+            provider,
+            bus,
+          })
+          if (!cmd.agent && !input.agent && !commandIsSubtask(parentResolved.agent)) {
+            yield* failAgentChanged
+          }
+          const subtaskModel = explicitSubtaskModel ?? {
+            providerID: parentResolved.model.providerID,
+            modelID: parentResolved.model.modelID,
+          }
+          yield* getModel(subtaskModel.providerID, subtaskModel.modelID, input.sessionID)
+          const resolvedParts = parts.map((part) => {
+            if (part.type !== "subtask") return part
+            const nextAgent = !cmd.agent && !input.agent ? parentResolved.agent.name : part.agent
+            const nextModel = part.model ?? { providerID: subtaskModel.providerID, modelID: subtaskModel.modelID }
+            return { ...part, agent: nextAgent, model: nextModel }
+          })
+          yield* createUserMessage(
+            {
+              sessionID: input.sessionID,
+              messageID: input.messageID,
+              agent: input.agent,
+              model: explicitInputModel,
+              variant: input.variant,
+              parts: resolvedParts,
+              sandboxMode: snapshot.session.settings?.sandboxMode,
+            },
+            parentResolved,
+            { agent: snapshot.session.agent, model: snapshot.session.model },
+            revert.cleanup(snapshot.session),
+          )
+          yield* sessions.touch(input.sessionID)
+        }),
+      )
+      const result = yield* loop({ sessionID: input.sessionID })
       yield* bus.publish(Command.Event.Executed, {
         name: input.command,
         sessionID: input.sessionID,
@@ -1849,12 +1953,37 @@ export const layer = Layer.effect(
       return result
     })
 
+    const summarize: Interface["summarize"] = Effect.fn("SessionPrompt.summarize")(function* (input: SummarizeInput) {
+      yield* acceptLock.withLock(
+        input.sessionID,
+        Effect.gen(function* () {
+          const snapshot = yield* readSessionSnapshot(input.sessionID)
+          const resolved = yield* SessionExecutionParams.resolveExecutionParams({
+            ...snapshot,
+            explicitModel: input.model,
+            agents,
+            provider,
+            bus,
+          })
+          yield* revert.cleanup(snapshot.session)
+          yield* compaction.create({
+            sessionID: input.sessionID,
+            agent: resolved.agent.name,
+            model: resolved.model,
+            auto: input.auto ?? false,
+          })
+        }),
+      )
+      yield* loop({ sessionID: input.sessionID })
+    })
+
     return Service.of({
       cancel,
       prompt,
       loop,
       shell,
       command,
+      summarize,
       resolvePromptParts,
     })
   }),
@@ -1929,6 +2058,12 @@ export type PromptInput = Schema.Schema.Type<typeof PromptInput>
 export class LoopInput extends Schema.Class<LoopInput>("SessionPrompt.LoopInput")({
   sessionID: SessionID,
 }) {}
+
+export type SummarizeInput = {
+  sessionID: SessionID
+  model?: SessionExecutionParams.ModelRef
+  auto?: boolean
+}
 
 export const ShellInput = Schema.Struct({
   sessionID: SessionID,

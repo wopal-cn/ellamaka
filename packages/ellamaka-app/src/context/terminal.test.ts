@@ -1,39 +1,12 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test"
-import * as realRouter from "@solidjs/router"
-import * as realUiContext from "@wopal/ui/context"
+import { describe, expect, test } from "bun:test"
+import {
+  getLegacyTerminalStorageKeys,
+  getTerminalServerScope,
+  getWorkspaceTerminalCacheKey,
+  migrateTerminalState,
+} from "./terminal"
 
-const realRouterExports = { ...realRouter }
-const realUiContextExports = { ...realUiContext }
-
-type ServerKey = Parameters<typeof import("./terminal").getTerminalServerScope>[1]
-
-let getWorkspaceTerminalCacheKey: (dir: string, scope?: string) => string
-let getTerminalServerScope: typeof import("./terminal").getTerminalServerScope
-let getLegacyTerminalStorageKeys: (dir: string, legacySessionID?: string) => string[]
-let migrateTerminalState: (value: unknown) => unknown
-
-beforeAll(async () => {
-  mock.module("@solidjs/router", () => ({
-    useNavigate: () => () => undefined,
-    useParams: () => ({}),
-  }))
-  mock.module("@wopal/ui/context", () => ({
-    createSimpleContext: () => ({
-      use: () => undefined,
-      provider: () => undefined,
-    }),
-  }))
-  const mod = await import("./terminal")
-  getWorkspaceTerminalCacheKey = mod.getWorkspaceTerminalCacheKey
-  getTerminalServerScope = mod.getTerminalServerScope
-  getLegacyTerminalStorageKeys = mod.getLegacyTerminalStorageKeys
-  migrateTerminalState = mod.migrateTerminalState
-})
-
-afterAll(() => {
-  mock.module("@solidjs/router", () => realRouterExports)
-  mock.module("@wopal/ui/context", () => realUiContextExports)
-})
+type ServerKey = Parameters<typeof getTerminalServerScope>[1]
 
 describe("getWorkspaceTerminalCacheKey", () => {
   test("uses workspace-only directory cache key", () => {

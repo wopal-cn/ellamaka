@@ -1,5 +1,5 @@
 /** @jsx h */
-import { afterAll, describe, expect, mock, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test"
 import { render } from "solid-js/web"
 import h from "solid-js/h"
 import { createComponent, createSignal } from "solid-js"
@@ -30,13 +30,17 @@ mock.module("@wopal/ui/icon", () => ({
 
 const showDialog = mock((_content: () => JSX.Element) => undefined)
 
-mock.module("@wopal/ui/context/dialog", () => ({
-  useDialog: () => ({ show: showDialog }),
-}))
+beforeAll(() => {
+  mock.module("@wopal/ui/context/dialog", () => ({
+    ...realDialogExports,
+    useDialog: () => ({ show: showDialog }),
+  }))
 
-mock.module("@/context/language", () => ({
-  useLanguage: () => ({ t: (key: string) => key }),
-}))
+  mock.module("@/context/language", () => ({
+    ...realLanguageExports,
+    useLanguage: () => ({ t: (key: string) => key }),
+  }))
+})
 
 type FileDiffStubProps = {
   mode?: string

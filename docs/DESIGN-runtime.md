@@ -1,7 +1,7 @@
 # Ellamaka — Native Runtime
 
 > **Status**: Active
-> **Updated**: 2026-12-15
+> **Updated**: 2026-12-19
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -22,6 +22,14 @@
 
 - **Global Gateway 连接消费**：全局 `wopal.gateway` 保存规范地址与认证配置，API Key 存于 Auth 存储（过滤环境注入，按规范地址校验绑定）。Native（`wopal-gateway.ts` / `ellamaka-llm`）与 DSH（`dsh-llm-wopal-gateway`）共用 `@wopal/wopal-gateway-client` 消费 `/v1/models` 顶层字段（允许 `owned_by` 可选，必需 `id`/`object`/七档 `effort`、`capabilities` 严格三态）：Native 未知容量置 `0`、支持 `capabilities.top_p`/`temperature`、DSH 未知容量保留 `undefined`、未知输入模态按 `["text"]` 保守禁传图片；`POST /provider/wopal/refresh` 手动刷新快照且在刷新失败保留可用旧快照；`variant: "default"` 不发送 `reasoning.effort`；两者均传有效会话 ID 为 `prompt_cache_key` 并保留小写工具名 fallback。共享客户端还可读取 `/v1/models/raw`，保留物理模型 ID 和可选 `protocol`。目录条目 `object` 必须为 `model`，`id` 非空且唯一；固定有序档位为 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。无效目录返回 `invalid_catalog`，不替换有效快照；Native Responses 请求输出上限取 `request.maxOutputTokens ?? model.max_output_tokens`，模型不存在返回 `model_route_unavailable`（404），显式档位不受支持返回 `unsupported_reasoning_effort`（400）。参数与目录校验见 [catalog.ts](../packages/wopal-gateway-client/src/catalog.ts) 和 [gateway.ts](../packages/ellamaka-llm/src/gateway.ts)。详见 [Gateway Catalog Adaptation](./proposals/implemented/architecture/2026-12-09-gateway-catalog-adaptation.md) 与 [DESIGN-dsh.md](./DESIGN-dsh.md#wopal-gateway-provider)。
 - **Server CORS 放行**：[cors.ts](../packages/opencode/src/server/cors.ts) 放行本地回环、打包 Desktop `em://renderer` 及历史 `oc://renderer`（兼容旧版 Desktop 连接新版服务）与显式传入的 `cors` 列表。
+
+## Execution Parameter Inheritance and Compaction Contracts
+
+原生消息接受层由 [execution-params.ts](../packages/opencode/src/session/execution-params.ts)（`SessionExecutionParams`）统一解析普通执行的 Agent、模型与推理档位，并由 [prompt.ts](../packages/opencode/src/session/prompt.ts) 中的按会话引用计数 `acceptLock` 串行化消息接受（含 `revert.cleanup` 与 `AgentSwitched`/`ModelSwitched` 事件）；`Session.setSettings` 不加该锁，接受时直接读取已提交且相容的会话设置快照：
+
+- **缺省继承与显式优先**：`resolveExecutionParams` 按当前会话活动/重试快照或空闲保存选择解析目标 Agent、模型与 `variant`；显式传入参数优先，同模型缺省 `variant` 时保留已保存档位（含显式 `default`/`none`），跨模型切换时仅采用新模型的有效配置而不串档位。`AgentSwitched` / `ModelSwitched` 事件在持久化成功后发布，`onBeforePersist` 在写入新用户消息前执行 `revert.cleanup`；`findLatestOrdinaryUser` 排除仅用于手动摘要的 `auto: false` 压缩 marker，并遵守 `revert.partID` 边界。
+- **命令、子任务、Shell 与后台结果**：`command` 区分普通命令与 subtask 参数，外部准备与 `command.execute.before` 在锁外执行；当 `cmd.agent` 与 `input.agent` 均省略时，锁内接受快照再次校验 `primary`/`subagent` 模式是否变化，若已切换则在写入消息前发布 `Session.Event.Error` 并安全失败（不重跑 hook）；未显式指定 `agent` 时 `SubtaskPart.agent` 对齐 `parentResolved.agent.name`；`handleSubtask` 保留同模型档位守卫；`shellImpl` 复用统一解析。原生 [task.ts](../packages/opencode/src/tool/task.ts) 的 `injectBackgroundResult` 省略 `agent`/`model`/`variant`，直接由 Server 按目标会话继承；`noReply: true` 通知不触发新生成。
+- **压缩与 `summarize` 契约**：`POST /session/{sessionID}/summarize`（[session.ts](../packages/opencode/src/server/routes/instance/httpapi/groups/session.ts)、[handlers/session.ts](../packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts)）保持路由与返回值，`providerID` 与 `modelID` 改为成对可选；均省略时按目标会话继承，仅传其一或类型非法在写入 marker/清理回滚前返回 `400`。[compaction.ts](../packages/opencode/src/session/compaction.ts) 在请求副本中保留同模型档位或切换至压缩 Agent 有效档位，并在 `replayMsg`/`continueMsg` 中保留 `sandboxMode` 与原快照。
 
 ## PTY Lifecycle
 

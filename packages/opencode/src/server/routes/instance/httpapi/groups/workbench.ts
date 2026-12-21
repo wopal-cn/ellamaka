@@ -134,6 +134,11 @@ const WorkbenchDshNoticeGuideFileResponse = Schema.Struct({
   path: Schema.String,
 })
 
+const WorkbenchDshNoticeDismissResponse = Schema.Struct({
+  id: Schema.String,
+  dismissed: Schema.Boolean,
+})
+
 export const WorkbenchPaths = {
   sessions: "/workbench/sessions",
   sessionTree: "/workbench/session-tree",
@@ -141,6 +146,7 @@ export const WorkbenchPaths = {
   dshUrl: "/workbench/dsh-url",
   dshNotice: "/workbench/dsh-notice",
   dshNoticeGuideFile: "/workbench/dsh-notice/guide-file",
+  dshNoticeDismiss: "/workbench/dsh-notice/dismiss",
 } as const
 
 const WorkbenchErrors = [
@@ -175,7 +181,7 @@ export const WorkbenchApi = HttpApi.make("app-bff-root").add(
           identifier: "workbench.dshNotice",
           summary: "Read the DSH upgrade and migration notice for this release",
           description:
-            "Returns DSH upgrade notice metadata and the bundled Agent migration guide without writing files, relying on external repository URLs, or guessing prior Home versions.",
+            "Returns DSH upgrade notice metadata and the bundled Agent migration guide until dismissed in $WOPAL_HOME/state/dsh-release-notice.json, without writing files, relying on external repository URLs, or guessing prior Home versions.",
         }),
       ),
     )
@@ -188,6 +194,18 @@ export const WorkbenchApi = HttpApi.make("app-bff-root").add(
           summary: "Materialize the bundled DSH migration guide into the temp directory on demand",
           description:
             "Called only when the user copies the migration prompt for an Agent so the Agent can read the bundled Markdown from the Ellamaka temp directory without touching DSH Home.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("dshNoticeDismiss", WorkbenchPaths.dshNoticeDismiss, {
+        success: described(WorkbenchDshNoticeDismissResponse, "Persisted DSH release notice dismissal result"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "workbench.dshNoticeDismiss",
+          summary: "Dismiss the current DSH upgrade notice for this WOPAL_HOME",
+          description:
+            "Records the current DSH version + Home generation notice ID in $WOPAL_HOME/state/dsh-release-notice.json so CLI and all Desktop channels using the same WOPAL_HOME do not re-show it.",
         }),
       ),
     )

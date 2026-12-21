@@ -1,9 +1,8 @@
 import { createSimpleContext } from "@wopal/ui/context"
 import { showToast } from "@wopal/ui/toast"
 import { createSessionSettingsWriter, sessionModelKey } from "@wopal/ellamaka-core/session-settings"
-import type { SessionSettings, SessionSettingsPatch } from "@wopal/ellamaka-sdk/v2"
+import type { SessionSettings, SessionSettingsPatch, UserMessage } from "@wopal/ellamaka-sdk/v2"
 import { base64Encode } from "@wopal/ellamaka-core/util/encode"
-import { findLast } from "@wopal/ellamaka-core/util/array"
 import { useParams } from "@solidjs/router"
 import { batch, createEffect, createMemo, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -245,12 +244,21 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       if (!session) return
 
       const revert = sync.session.get(session)?.revert?.messageID
-      const message = findLast(
-        sync.data.message[session] ?? [],
-        (item) => item.role === "user" && (!revert || item.id < revert),
-      )
-      if (message?.role !== "user") return
-      return message.model
+      let latest: (UserMessage & { role: "user" }) | undefined
+      for (const item of sync.data.message[session] ?? []) {
+        if (item.role !== "user") continue
+        if (revert && item.id >= revert) continue
+        const parts = sync.data.part[item.id]
+        if (parts?.length && parts.every((part) => part.type === "compaction" && !part.auto)) continue
+        if (
+          !latest ||
+          item.time.created > latest.time.created ||
+          (item.time.created === latest.time.created && item.id > latest.id)
+        ) {
+          latest = item
+        }
+      }
+      return latest?.model
     }
 
     const agent = {

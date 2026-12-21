@@ -154,6 +154,39 @@ export type WorkbenchDshNoticeGuideFileResponses = {
 export type WorkbenchDshNoticeGuideFileResponse =
   WorkbenchDshNoticeGuideFileResponses[keyof WorkbenchDshNoticeGuideFileResponses]
 
+export type WorkbenchDshNoticeDismissData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/workbench/dsh-notice/dismiss"
+}
+
+export type WorkbenchDshNoticeDismissErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: unknown
+}
+
+export type WorkbenchDshNoticeDismissError = WorkbenchDshNoticeDismissErrors[keyof WorkbenchDshNoticeDismissErrors]
+
+export type WorkbenchDshNoticeDismissResponses = {
+  /**
+   * Persisted DSH release notice dismissal result
+   */
+  200: {
+    id: string
+    dismissed: boolean
+  }
+}
+
+export type WorkbenchDshNoticeDismissResponse =
+  WorkbenchDshNoticeDismissResponses[keyof WorkbenchDshNoticeDismissResponses]
+
 export type GatewayClearData = {
   body?: never
   path?: never

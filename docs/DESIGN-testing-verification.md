@@ -1,7 +1,7 @@
 # DESIGN — Testing and Verification
 
 > **Status**: Active
-> **Updated**: 2026-12-18
+> **Updated**: 2026-12-19
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -21,7 +21,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | 普通 TypeScript 功能或修复 | 运行所属包的 typecheck、适用 lint/format 门禁及最低成本的行为测试；多包调用边界需要验证真实协作。 |
 | 单元、集成或浏览器主链路 | `bun run packages/opencode/script/run-tests-root.ts --layer <unit|integration|e2e> --package <包名>`；受支持的包和分层由 [根测试入口](../packages/opencode/script/run-tests-root.ts) 决定。不支持的显式组合报错；all 仅运行支持该层的包。其它包使用自身 package.json 中的测试入口。 |
 | 测试、fixture、preload 或测试配置 | 先运行 `bun run check:test-isolation`，再运行包内和根入口适用测试，核对新增测试确实进入该层。 |
-| 官方 App 私有 BFF 或浏览器交互 | App 的 `check:bff`、`check:workbench-boundaries` 及包内测试；浏览器主链路运行 `bun run --cwd packages/ellamaka-app test:e2e`，仅在需要 UI 真实交互证据时扩大覆盖。 |
+| 官方 App 私有 BFF 或浏览器交互 | App 的 `check:bff`、`check:workbench-boundaries` 及包内测试；浏览器主链路运行 `bun run --cwd packages/ellamaka-app test:e2e`（含 `e2e/regression/workbench-chat-reliability.spec.ts` 验证状态弹层稳定性与实时尾部迁移锚点），仅在需要 UI 真实交互证据时扩大覆盖。 |
 | 共享验证基础、分层运行器、依赖或影响无法局限 | `bun run ci:local` 复刻夜间 CI；检查相关门禁自身的测试和实际用例覆盖。 |
 | DSH、Desktop 原生宿主或发布路径 | DSH 升级运行 `generate-dsh-runtime-manifest.ts --check`、`check-dsh-home-generation.ts` 与 Cordis `test:contracts` / `test:tools` / `test:ci`；Desktop 与 CLI 打包、托管 Node / 内置 pnpm 闭包安装、跨进程冲突及迁移恢复在目标 OS 隔离 Home 上验证，mock 或静态检查不能代替。 |
 
@@ -166,7 +166,7 @@ integration 分层由 opencode/script/run-tests.ts、ellamaka-cordis/package.jso
 | Lint 规则 | .oxlintrc.json | 仓库根配置 |
 | 格式配置 | 根 package.json prettier 与 .prettierignore | semi:false、printWidth:120，排除继承包及 Markdown |
 | CSS 规则 | packages/ellamaka-app/.stylelintrc.json | 前端 error 级 CSS 检查 |
-| 隔离分层与白名单 | packages/opencode/script/test-isolation/rules.ts | policy.test.ts 对照 run-tests.ts |
+| 隔离分层与白名单 | packages/opencode/script/test-isolation/rules.ts | policy.test.ts 对照 run-tests.ts 及 cordis test:integration（含 sqlite-migration-integration.test.ts） |
 | 隔离测试 Home | 外部临时根下的 pkg-pid-随机目录 | packages/ellamaka-core/test/lib/home-preload.ts |
 | 环境变量 fixture | 各包 test/fixture/process-env.ts | opencode、ellamaka-core、ellamaka-cordis、ellamaka-release、ellamaka-desktop、sdk/js、wopal-gateway-client 的独占 scopedEnv |
 

@@ -8,9 +8,9 @@ import { showToast } from "@wopal/ui/toast"
 import { useLocation, useNavigate } from "@solidjs/router"
 import {
   type Accessor,
-  createEffect,
   createMemo,
   createResource,
+  createSignal,
   For,
   type JSXElement,
   onCleanup,
@@ -96,20 +96,14 @@ const useMcpToggleMutation = () => {
 }
 
 type ServerStatusState = {
-  servers: () => ServerStatusItem[]
+  servers: () => ServerConnection.Any[]
+  healthOf: (key: ServerConnection.Key) => ServerHealth | undefined
+  isActive: (key: ServerConnection.Key) => boolean
+  onSelect: (key: ServerConnection.Key) => void
   ariaLabel: string
   serversLabel: string
   manageLabel: string
   onManage: () => void
-}
-
-type ServerStatusItem = {
-  key: ServerConnection.Key
-  conn: ServerConnection.Any
-  health?: ServerHealth
-  blocked: boolean
-  active: boolean
-  onSelect: () => void
 }
 
 export function StatusPopoverServerBody() {
@@ -128,28 +122,18 @@ export function StatusPopoverServerBody() {
   })
 
   const sortedServers = createMemo(() => listServersByHealth(servers.list(), server.key, servers.health))
-  const serverItems = createMemo(() =>
-    sortedServers().map((conn) => {
-      const key = ServerConnection.key(conn)
-      return {
-        key,
-        conn,
-        health: servers.health[key],
-        blocked: servers.health[key]?.healthy === false,
-        active: !!server.current && key === ServerConnection.key(server.current),
-        onSelect: () => {
-          const redirect = serverSwitchRedirect(location.pathname)
-          if (redirect) navigate(redirect)
-          queueMicrotask(() => server.setActive(key))
-        },
-      }
-    }),
-  )
 
   return (
     <ServerStatusPopoverView
       state={{
-        servers: serverItems,
+        servers: sortedServers,
+        healthOf: (key) => servers.health[key],
+        isActive: (key) => !!server.current && key === ServerConnection.key(server.current),
+        onSelect: (key) => {
+          const redirect = serverSwitchRedirect(location.pathname)
+          if (redirect) navigate(redirect)
+          queueMicrotask(() => server.setActive(key))
+        },
         ariaLabel: language.t("status.popover.ariaLabel"),
         serversLabel: language.t("status.popover.tab.servers"),
         manageLabel: language.t("status.popover.action.manageServers"),
@@ -195,32 +179,36 @@ function ServerStatusList(props: { state: ServerStatusState }) {
     <div class="flex flex-col px-2 pb-2">
       <div class="flex flex-col p-3 bg-background-base rounded-sm min-h-14">
         <For each={props.state.servers()}>
-          {(item) => {
+          {(conn) => {
+            const key = ServerConnection.key(conn)
+            const health = () => props.state.healthOf(key)
+            const blocked = () => health()?.healthy === false
+            const active = () => props.state.isActive(key)
             return (
               <button
                 type="button"
                 class="flex items-center gap-2 w-full h-8 pl-3 pr-1.5 py-1.5 rounded-md transition-colors text-left"
                 classList={{
-                  "hover:bg-surface-raised-base-hover": !item.blocked,
-                  "cursor-not-allowed": item.blocked,
+                  "hover:bg-surface-raised-base-hover": !blocked(),
+                  "cursor-not-allowed": blocked(),
                 }}
-                aria-disabled={item.blocked}
+                aria-disabled={blocked()}
                 onClick={() => {
-                  if (item.blocked) return
-                  item.onSelect()
+                  if (blocked()) return
+                  props.state.onSelect(key)
                 }}
               >
-                <ServerHealthIndicator health={item.health} />
+                <ServerHealthIndicator health={health()} />
                 <ServerRow
-                  conn={item.conn}
-                  dimmed={item.blocked}
-                  status={item.health}
+                  conn={conn}
+                  dimmed={blocked()}
+                  status={health()}
                   class="flex items-center gap-2 w-full min-w-0"
                   nameClass="text-14-regular text-text-base truncate"
                   versionClass="text-12-regular text-text-weak truncate"
                 >
                   <div class="flex-1" />
-                  <Show when={item.active}>
+                  <Show when={active()}>
                     <Icon name="check" size="small" class="text-icon-weak shrink-0" />
                   </Show>
                 </ServerRow>
@@ -256,9 +244,7 @@ export function StatusPopoverBody(props: { shown: Accessor<boolean>; spaceRoot?:
     })
   }
 
-  createEffect(() => {
-    if (!props.shown()) return
-  })
+  const [tab, setTab] = createSignal("servers")
 
   let dialogRun = 0
   let dialogDead = false
@@ -285,8 +271,8 @@ export function StatusPopoverBody(props: { shown: Accessor<boolean>; spaceRoot?:
           return undefined
         }),
   )
-  const plugins = createMemo(() =>
-    statusPlugins(
+  const pluginsByKey = createMemo(() => {
+    const entries = statusPlugins(
       sync.data.config.plugin,
       sandboxControlConfig(
         effectiveConfig()?.directory === pathKey(sdk.directory) && effectiveConfig()?.server === server.key
@@ -295,15 +281,23 @@ export function StatusPopoverBody(props: { shown: Accessor<boolean>; spaceRoot?:
       ).sandbox,
       server.key ? servers.health[healthKey()]?.dsh?.tools : undefined,
       server.key ? servers.health[healthKey()]?.dshReasonCode : undefined,
-    ).map((plugin) => ({
-      specifier: plugin.name,
-      ...describeStatusPlugin(plugin, {
-        spaceRoot: props.spaceRoot ?? sync.data.path.worktree,
-        userHome: sync.data.path.home,
-      }),
-    })),
-  )
-  const pluginCount = createMemo(() => plugins().length)
+    )
+    const map = new Map<string, ReturnType<typeof describeStatusPlugin> & { specifier: string }>()
+    for (const plugin of entries) {
+      map.set(plugin.name, {
+        specifier: plugin.name,
+        ...describeStatusPlugin(plugin, {
+          spaceRoot: props.spaceRoot ?? sync.data.path.worktree,
+          userHome: sync.data.path.home,
+        }),
+      })
+    }
+    return map
+  })
+  const pluginKeys = createMemo(() => Array.from(pluginsByKey().keys()), undefined, {
+    equals: (a, b) => a.length === b.length && a.every((key, i) => key === b[i]),
+  })
+  const pluginCount = createMemo(() => pluginKeys().length)
   const pluginEmpty = createMemo(() => pluginEmptyMessage(language.t("dialog.plugins.empty"), "opencode.json"))
 
   return (
@@ -312,8 +306,9 @@ export function StatusPopoverBody(props: { shown: Accessor<boolean>; spaceRoot?:
         aria-label={language.t("status.popover.ariaLabel")}
         class="tabs bg-background-strong rounded-xl overflow-hidden"
         data-component="tabs"
-        data-active="servers"
-        defaultValue="servers"
+        data-active={tab()}
+        value={tab()}
+        onChange={setTab}
         variant="alt"
       >
         <Tabs.List data-slot="tablist" class="bg-transparent border-b-0 px-4 pt-2 pb-0 gap-4 h-10">
@@ -488,50 +483,64 @@ export function StatusPopoverBody(props: { shown: Accessor<boolean>; spaceRoot?:
           <div class="flex flex-col px-2 pb-2">
             <div class="flex flex-col p-3 bg-background-base rounded-sm min-h-14">
               <Show
-                when={plugins().length > 0}
+                when={pluginKeys().length > 0}
                 fallback={<div class="text-14-regular text-text-base text-center my-auto">{pluginEmpty()}</div>}
               >
-                <For each={plugins()}>
-                  {(plugin) => {
-                    const degradedReason = () =>
-                      plugin.degraded && plugin.reason ? formatDshReason(language.t, plugin.reason) : undefined
+                <For each={pluginKeys()}>
+                  {(key) => {
+                    const plugin = () => pluginsByKey().get(key)
+                    const degradedReason = () => {
+                      const current = plugin()
+                      return current?.degraded && current.reason
+                        ? formatDshReason(language.t, current.reason)
+                        : undefined
+                    }
                     return (
-                      <div
-                        class="flex flex-col w-full px-2 py-1.5"
-                        data-status-plugin={plugin.name}
-                        data-source={plugin.source}
-                        title={degradedReason() ?? plugin.specifier}
-                      >
-                        <div class="flex min-w-0 items-center gap-2 w-full">
+                      <Show when={plugin()}>
+                        {(current) => (
                           <div
-                            classList={{
-                              "size-1.5 rounded-full shrink-0": true,
-                              "bg-icon-success-base": plugin.enabled !== false,
-                              "bg-icon-warning-base": plugin.enabled === false && plugin.degraded === true,
-                              "bg-border-weak-base": plugin.enabled === false && plugin.degraded !== true,
-                            }}
-                          />
-                          <span class="min-w-0 flex-1 truncate text-14-regular text-text-base">{plugin.name}</span>
-                          <Show when={plugin.enabled === false}>
-                            <span class="shrink-0 text-12-regular text-text-weak" data-slot="status-plugin-disabled">
-                              {language.t("status.popover.plugin.disabled")}
-                            </span>
-                          </Show>
-                          <span class="shrink-0 rounded-sm border border-border-weak-base bg-surface-raised-base px-1.5 py-0.5 text-12-regular text-text-weak">
-                            {language.t(`status.popover.plugin.${plugin.source}`)}
-                          </span>
-                        </div>
-                        <Show when={degradedReason()}>
-                          {(reasonText) => (
-                            <div
-                              class="pl-3.5 pt-0.5 text-12-regular text-text-weak truncate"
-                              data-slot="status-plugin-reason"
-                            >
-                              {reasonText()}
+                            class="flex flex-col w-full px-2 py-1.5"
+                            data-status-plugin={current().name}
+                            data-source={current().source}
+                            title={degradedReason() ?? current().specifier}
+                          >
+                            <div class="flex min-w-0 items-center gap-2 w-full">
+                              <div
+                                classList={{
+                                  "size-1.5 rounded-full shrink-0": true,
+                                  "bg-icon-success-base": current().enabled !== false,
+                                  "bg-icon-warning-base": current().enabled === false && current().degraded === true,
+                                  "bg-border-weak-base": current().enabled === false && current().degraded !== true,
+                                }}
+                              />
+                              <span class="min-w-0 flex-1 truncate text-14-regular text-text-base">
+                                {current().name}
+                              </span>
+                              <Show when={current().enabled === false}>
+                                <span
+                                  class="shrink-0 text-12-regular text-text-weak"
+                                  data-slot="status-plugin-disabled"
+                                >
+                                  {language.t("status.popover.plugin.disabled")}
+                                </span>
+                              </Show>
+                              <span class="shrink-0 rounded-sm border border-border-weak-base bg-surface-raised-base px-1.5 py-0.5 text-12-regular text-text-weak">
+                                {language.t(`status.popover.plugin.${current().source}`)}
+                              </span>
                             </div>
-                          )}
-                        </Show>
-                      </div>
+                            <Show when={degradedReason()}>
+                              {(reasonText) => (
+                                <div
+                                  class="pl-3.5 pt-0.5 text-12-regular text-text-weak truncate"
+                                  data-slot="status-plugin-reason"
+                                >
+                                  {reasonText()}
+                                </div>
+                              )}
+                            </Show>
+                          </div>
+                        )}
+                      </Show>
                     )
                   }}
                 </For>

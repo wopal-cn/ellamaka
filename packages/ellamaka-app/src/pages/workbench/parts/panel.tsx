@@ -22,10 +22,12 @@ import { PanelHeader, PanelMenu } from "./panel-header"
 import {
   focusPanelPromptEditor,
   focusPromptEditor,
+  schedulePanelClickFocus,
   shouldPreservePanelPointerFocus,
   shouldSkipPanelPromptFocusForActivation,
   startPanelPromptFocus,
 } from "./panel-prompt-focus"
+import { hasActiveOverlay, hasExpandedSelection, shouldSkipRestoreFocus } from "@/components/prompt-input/focus-guard"
 import type { WorkbenchPanel, PanelMode } from "../view-store"
 
 export function isInteractiveInputElement(target: EventTarget | null): boolean {
@@ -125,13 +127,29 @@ export function Panel(props: {
   let panelContainerRef: HTMLDivElement | undefined
   let isPanelPointerDown = false
   let lastPreservedPointerAt = 0
+  let promptReadyFrame: number | undefined
+  let cancelClickFocus: (() => void) | undefined
+
+  const cancelPendingFocus = () => {
+    if (promptReadyFrame !== undefined) {
+      window.cancelAnimationFrame(promptReadyFrame)
+      promptReadyFrame = undefined
+    }
+    if (cancelClickFocus) {
+      cancelClickFocus()
+      cancelClickFocus = undefined
+    }
+  }
 
   const endPanelPointer = () => {
     isPanelPointerDown = false
     window.removeEventListener("mouseup", endPanelPointer)
     window.removeEventListener("blur", endPanelPointer)
   }
-  onCleanup(endPanelPointer)
+  onCleanup(() => {
+    endPanelPointer()
+    cancelPendingFocus()
+  })
 
   const focusEditor = (): boolean => {
     if (props.panel.viewMode !== "chat" || props.panel.slotState === "empty") return false
@@ -147,14 +165,16 @@ export function Panel(props: {
 
   const handlePromptReady = (editor: HTMLDivElement) => {
     if (Date.now() - lastPreservedPointerAt < 1_000) return
-    requestAnimationFrame(() => {
+    if (promptReadyFrame !== undefined) {
+      window.cancelAnimationFrame(promptReadyFrame)
+      promptReadyFrame = undefined
+    }
+    promptReadyFrame = window.requestAnimationFrame(() => {
+      promptReadyFrame = undefined
       if (!editor.isConnected) return
-      if (!props.isActive || wb.activeTabPath !== props.spacePath) return
-      if (props.panel.viewMode !== "chat" || props.panel.slotState === "empty") return
+      if (!canRestorePromptFocus()) return
       if (isPanelPointerDown || Date.now() - lastPreservedPointerAt < 1_000) return
-
-      const selection = window.getSelection()
-      if (selection && selection.rangeCount > 0 && !selection.isCollapsed) return
+      if (hasActiveOverlay() || hasExpandedSelection(editor) || shouldSkipRestoreFocus(editor)) return
 
       const active = document.activeElement
       if (active instanceof Element && shouldPreservePanelPointerFocus(active)) return
@@ -173,7 +193,13 @@ export function Panel(props: {
           props.panel.slotState,
         ] as const,
       ([panelActive, tabActive, viewMode], previous) => {
-        if (!panelActive || !tabActive || viewMode !== "chat") return
+        if (previous && previous[3] !== props.panel.boundSessionId) {
+          cancelPendingFocus()
+        }
+        if (!panelActive || !tabActive || viewMode !== "chat") {
+          cancelPendingFocus()
+          return
+        }
         if (
           shouldSkipPanelPromptFocusForActivation({
             previousPanelActive: previous?.[0],
@@ -384,6 +410,7 @@ export function Panel(props: {
       class="flex min-h-0 min-w-0 flex-col overflow-hidden border-b border-v2-border-border-base opacity-100 transition-[flex] duration-200"
       style={{ flex: props.panel.width }}
       onMouseDown={(e: MouseEvent) => {
+        cancelPendingFocus()
         if (!props.isActive && shouldPreservePanelPointerFocus(e.target)) {
           lastPreservedPointerAt = Date.now()
         }
@@ -399,16 +426,18 @@ export function Panel(props: {
           props.onActivate()
         }
         if (props.panel.viewMode === "chat" && props.panel.slotState !== "empty") {
-          const selection = window.getSelection()
-          if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
+          if (hasExpandedSelection() || hasActiveOverlay()) {
             return
           }
           if (!isInteractiveInputElement(e.target) && !shouldPreservePanelPointerFocus(e.target)) {
-            window.setTimeout(() => {
-              const nextSelection = window.getSelection()
-              if (nextSelection && nextSelection.rangeCount > 0 && !nextSelection.isCollapsed) return
-              focusEditor()
-            }, 0)
+            if (cancelClickFocus) cancelClickFocus()
+            cancelClickFocus = schedulePanelClickFocus({
+              canFocus: () => canRestorePromptFocus() && !isPanelPointerDown,
+              focus: () => {
+                cancelClickFocus = undefined
+                focusEditor()
+              },
+            })
           }
         }
       }}
@@ -431,7 +460,7 @@ export function Panel(props: {
       {/* Main View Area */}
       <div
         class="flex flex-1 flex-col min-h-0 min-w-0 overflow-hidden bg-v2-background-bg-deep"
-        style={{ isolation: "isolate", transform: "translateZ(0)" }}
+        style={{ isolation: "isolate" }}
         ref={panelContainerRef}
       >
         <Show when={isDirUnhealthy()}>

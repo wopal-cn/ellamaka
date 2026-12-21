@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { checksum } from "@wopal/ellamaka-core/util/encode"
 import type { SessionSettings, SessionSettingsPatch } from "@wopal/ellamaka-sdk/v2"
 import { mockOpenCodeServer } from "../utils/mock-server"
 
@@ -274,6 +275,15 @@ async function mockSandbox(page: Page) {
 
 const sandbox = (panel: Locator) => panel.locator("[data-sandbox-preset]")
 
+// Matches Persist.workspace(dir, "sandbox-choice") storage key in src/utils/persist.ts
+// without importing app src/ modules excluded by e2e/tsconfig.json.
+function workspaceSandboxStorageKey(dir: string) {
+  const key = dir.replace(/\/+$/, "") || "/"
+  const head = (key.slice(0, 12) || "workspace").replace(/[^a-zA-Z0-9._-]/g, "-")
+  const sum = checksum(key) ?? "0"
+  return `opencode.workspace.${head}.${sum}.dat:workspace:sandbox-choice`
+}
+
 async function chooseReadOnly(page: Page, panel: Locator) {
   const editor = panel.locator('[contenteditable="true"]')
   await editor.click()
@@ -300,6 +310,23 @@ test("migrates the legacy sandbox choice once", async ({ page }) => {
   })
   await expect.poll(() => settings.get(sessions[0].id)?.sandboxMode).toBe("read-only")
   await expect.poll(() => patches).toBe(1)
+  // persist.ts moves `sandbox-choice.v1` into the workspace-scoped key on first read;
+  // local.tsx clears the session entry from that scoped store inside writer.write(...).then().
+  const scopedKey = workspaceSandboxStorageKey(directory)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ id, key }) => {
+          if (localStorage.getItem("sandbox-choice.v1") !== null) return false
+          const raw = localStorage.getItem(key)
+          if (raw === null) return false
+          const parsed = JSON.parse(raw) as { session?: Record<string, unknown> }
+          return !parsed.session?.[id]
+        },
+        { id: sessions[0].id, key: scopedKey },
+      ),
+    )
+    .toBe(true)
   await page.reload()
   await expect(sandbox(page.locator('[data-panel-id="panel-0"]'))).toHaveAttribute("data-sandbox-preset", "read-only")
   await expect.poll(() => patches).toBe(1)
@@ -741,7 +768,7 @@ test("opens the prompt directory at the current turn and toggles it closed", asy
   const scroller = panel.locator('[data-component="chat-scroller"]')
   const latest = directory.locator(`[data-message-id="${prompts.at(-1)!.info.id}"]`)
   await expect(trigger).toBeVisible()
-  await expect(directory.locator('[data-slot="chat-prompt-item"]')).toHaveCount(prompts.length)
+  await expect(panel.locator('[data-slot="chat-prompt-tick"]')).toHaveCount(prompts.length)
   await expect.poll(() => scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   await scroller.evaluate((el) => {
     el.scrollTop = el.scrollHeight
@@ -749,6 +776,7 @@ test("opens the prompt directory at the current turn and toggles it closed", asy
   await trigger.click()
   await expect(trigger).toHaveAttribute("aria-expanded", "true")
   await expect(directory).toBeVisible()
+  await expect(directory.locator('[data-slot="chat-prompt-item"]')).toHaveCount(prompts.length)
   await expect(latest).toHaveAttribute("data-active", "true")
   await expect(directory.locator('[data-slot="chat-prompt-item"]').first()).toHaveAttribute("data-active", "false")
   await expect(latest).toBeInViewport()

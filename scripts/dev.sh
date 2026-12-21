@@ -1298,6 +1298,78 @@ EOF
   esac
 }
 
+ensure_desktop_pnpm_resources() {
+  local desktop_dir="$1"
+  echo "==> Copying bundled pnpm..."
+  (cd "$desktop_dir" && bun ./scripts/copy-pnpm.ts)
+}
+
+electron_binary_ready() {
+  local electron_dir="$1" exec_rel pkg_ver dist_ver
+  [ -f "$electron_dir/path.txt" ] || return 1
+  [ -f "$electron_dir/dist/version" ] || return 1
+  [ -f "$electron_dir/package.json" ] || return 1
+  exec_rel="$(tr -d '\r\n' < "$electron_dir/path.txt")"
+  [ -n "$exec_rel" ] || return 1
+  [ -x "$electron_dir/dist/$exec_rel" ] || return 1
+  pkg_ver="$(node -p "require(process.argv[1]).version.replace(/^v/, '')" "$electron_dir/package.json" 2>/dev/null)" || return 1
+  dist_ver="$(tr -d '\r\n' < "$electron_dir/dist/version" | sed 's/^v//')"
+  [ -n "$dist_ver" ] || return 1
+  [ "$dist_ver" = "$pkg_ver" ] || return 1
+  return 0
+}
+
+ensure_electron_binary() {
+  local desktop_dir="$1" root_dir="$2" space_dir="$3" electron_dir="" candidate
+  if [ -n "${ELECTRON_EXEC_PATH:-}" ]; then
+    if [ -x "$ELECTRON_EXEC_PATH" ]; then return 0; fi
+    echo "error: ELECTRON_EXEC_PATH is not executable: $ELECTRON_EXEC_PATH" >&2
+    return 1
+  fi
+  for candidate in "$desktop_dir/node_modules/electron" "$root_dir/node_modules/electron" "$space_dir/node_modules/electron"; do
+    if [ -f "$candidate/package.json" ]; then
+      electron_dir="$candidate"
+      break
+    fi
+  done
+  if [ -z "$electron_dir" ] || [ ! -f "$electron_dir/install.js" ]; then
+    echo "error: electron package not found; run 'bun install --frozen-lockfile' first" >&2
+    return 1
+  fi
+  if electron_binary_ready "$electron_dir"; then return 0; fi
+  echo "==> Installing Electron binary (uses local cache when available)..."
+  if ! node "$electron_dir/install.js"; then
+    echo "error: failed to install Electron binary via $electron_dir/install.js" >&2
+    return 1
+  fi
+  if ! electron_binary_ready "$electron_dir"; then
+    echo "error: Electron binary is still incomplete after running $electron_dir/install.js" >&2
+    return 1
+  fi
+}
+
+desktop_log_state() {
+  local log_path="$1"
+  [ -f "$log_path" ] || { echo "pending"; return 0; }
+  if grep -qE "error during start dev server and electron app" "$log_path" 2>/dev/null; then
+    echo "failed"
+  elif grep -v "awaiting server ready" "$log_path" 2>/dev/null | grep -qE "(^|[^[:alnum:]])server ready($|[^[:alnum:]])"; then
+    echo "ready"
+  else
+    echo "pending"
+  fi
+}
+
+detect_desktop_sidecar_port() {
+  local desktop_pid="$1" reserved_ports="$2" child_pids="" port=""
+  child_pids="$(pgrep -P "$desktop_pid" 2>/dev/null | tr '\n' ',' | sed 's/,$//' || true)"
+  [ -n "$child_pids" ] || return 0
+  port="$(lsof -nP -a -p "$child_pids" -iTCP -sTCP:LISTEN 2>/dev/null | awk '/127\.0\.0\.1:|\[::1\]:/ {print $9}' | grep -vE ":($reserved_ports)$" | head -1 | sed 's/.*://' || true)"
+  if [[ "$port" =~ ^[1-9][0-9]*$ ]]; then
+    echo "$port"
+  fi
+}
+
 cmd_desktop() {
   local CHANNEL="local" debug=false debug_modules="all" rebuild=false cdp_debug=false cdp_port=""
   while [[ $# -gt 0 ]]; do
@@ -1385,6 +1457,9 @@ cmd_desktop() {
     electron_vite_bin="$space/node_modules/.bin/electron-vite"
   fi
 
+  ensure_desktop_pnpm_resources "$DESKTOP_DIR" || return 1
+  ensure_electron_binary "$DESKTOP_DIR" "$root" "$space" || return 1
+
   echo "==> Starting Electron (background)..."
   if [ -n "$electron_vite_bin" ]; then
     start_process desktop - "$DESKTOP_LOG" "$DESKTOP_DIR" env "${desktop_env[@]}" "$electron_vite_bin" dev || return 1
@@ -1392,11 +1467,22 @@ cmd_desktop() {
     start_process desktop - "$DESKTOP_LOG" "$DESKTOP_DIR" env "${desktop_env[@]}" bun run dev || return 1
   fi
   read_record desktop
-  local desktop_pid="$RECORD_PID" elapsed=0 sidecar_url sidecar_port
+  local desktop_pid="$RECORD_PID" elapsed=0 sidecar_url sidecar_port="-" log_state
+  local reserved_ports="5173"
+  $cdp_debug && reserved_ports="5173|$cdp_port"
   printf "  waiting for Electron to start"
   while [ "$elapsed" -lt 300 ]; do
     service_running desktop || { echo ""; echo "Electron exited unexpectedly; see $DESKTOP_LOG"; remove_service_records desktop; return 1; }
-    if grep -qE "server ready|dev server running|starting electron app" "$DESKTOP_LOG" 2>/dev/null; then break; fi
+    log_state="$(desktop_log_state "$DESKTOP_LOG")"
+    if [ "$log_state" = "failed" ]; then
+      echo ""
+      echo "Electron failed to start; see $DESKTOP_LOG"
+      stop_keep_logs desktop
+      return 1
+    fi
+    if [ "$log_state" = "ready" ]; then break; fi
+    sidecar_port="$(detect_desktop_sidecar_port "$desktop_pid" "$reserved_ports")"
+    if [ -n "$sidecar_port" ]; then break; fi
     printf "."
     sleep 1
     elapsed=$((elapsed + 1))
@@ -1412,10 +1498,9 @@ cmd_desktop() {
   # vite renderer URL (localhost or 127.0.0.1, IPv4 or ::1). Probing the real
   # listener of the desktop process is the only trustworthy source; falling
   # back to 5173 wrote wrong ports into the ledger.
-  sidecar_port="-"
-  local reserved_ports="5173"
-  $cdp_debug && reserved_ports="5173|$cdp_port"
-  sidecar_port="$(lsof -nP -p "$(pgrep -P "$desktop_pid" 2>/dev/null | tr '\n' ',' | sed 's/,$//')" -iTCP -sTCP:LISTEN 2>/dev/null | grep -E '127\.0\.0\.1:|\[::1\]:' | grep -vE ":($reserved_ports)$" | awk '{print $9}' | head -1 | sed 's/.*://')"
+  if [[ ! "$sidecar_port" =~ ^[1-9][0-9]*$ ]]; then
+    sidecar_port="$(detect_desktop_sidecar_port "$desktop_pid" "$reserved_ports")"
+  fi
   if [[ ! "$sidecar_port" =~ ^[1-9][0-9]*$ ]]; then
     sidecar_port="-"
   fi

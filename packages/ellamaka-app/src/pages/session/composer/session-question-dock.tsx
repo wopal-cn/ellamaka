@@ -1,4 +1,4 @@
-import { For, Show, createMemo, onCleanup, onMount, type Component } from "solid-js"
+import { For, Show, createMemo, createSignal, onCleanup, onMount, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useMutation } from "@tanstack/solid-query"
 import { Button } from "@wopal/ui/button"
@@ -66,6 +66,7 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
   const total = createMemo(() => questions().length)
 
   const cached = cache.get(props.request.id)
+  const [customComposing, setCustomComposing] = createSignal(false)
   const [store, setStore] = createStore({
     tab: cached?.tab ?? 0,
     answers: cached?.answers ?? ([] as QuestionAnswer[]),
@@ -302,7 +303,7 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
   }
 
   const nav = (event: KeyboardEvent) => {
-    if (event.defaultPrevented) return
+    if (event.defaultPrevented || event.isComposing || customComposing() || event.keyCode === 229) return
 
     if (event.key === "Escape") {
       event.preventDefault()
@@ -544,7 +545,11 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
                 value={input()}
                 rows={1}
                 disabled={sending()}
+                onCompositionStart={() => setCustomComposing(true)}
+                onCompositionEnd={() => setCustomComposing(false)}
+                onBlur={() => setCustomComposing(false)}
                 onKeyDown={(e) => {
+                  if (e.isComposing || customComposing() || e.keyCode === 229) return
                   if (e.key === "Escape") {
                     e.preventDefault()
                     setStore("editing", false)

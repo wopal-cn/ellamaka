@@ -10996,8 +10996,8 @@ export type SessionShareResponse = SessionShareResponses[keyof SessionShareRespo
 
 export type SessionSummarizeData = {
   body?: {
-    providerID: string
-    modelID: string
+    providerID?: string
+    modelID?: string
     auto?: boolean
   }
   path: {

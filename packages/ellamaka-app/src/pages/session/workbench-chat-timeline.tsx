@@ -14,7 +14,7 @@ import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
 import { Icon } from "@wopal/ui/icon"
 import { Spinner } from "@wopal/ui/spinner"
 import { useSync } from "@/context/sync"
-import { createRowStabilizer, nearestUserTurnID, projectTranscript, type TranscriptRow } from "./chat-transcript"
+import { createIncrementalTranscriptProjection, nearestUserTurnID, type TranscriptRow } from "./chat-transcript"
 import { resolveTurnAnchor } from "./turn-anchor"
 import {
   ChatTurnFrame,
@@ -42,6 +42,7 @@ import {
 } from "./chat-tool-blocks"
 import { classifyPart, instructionSourcePaths, isInjectionPart } from "./chat-render.utils"
 import { PromptNavigator } from "./prompt-navigator"
+import { createLiveTailMigration } from "./live-tail-migration"
 
 /**
  * Scroll port shared with PanelChat. It carries the auto-scroll user intent and
@@ -583,9 +584,19 @@ function VirtualHistory(props: {
  * turn directly, outside the Virtualizer, so streaming deltas never cause
  * measurement jumps.
  */
+function sameKeyList(a: string[], b: string[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
 function LiveTranscriptTail(props: {
   rows: Accessor<TranscriptRow[]>
   getParts: (id: string) => Part[]
+  setRootRef?: (el: HTMLDivElement | undefined) => void
   activeUserMessageID?: string | { current: () => string | undefined }
   shellToolPartsExpanded: boolean
   editToolPartsExpanded: boolean
@@ -598,11 +609,26 @@ function LiveTranscriptTail(props: {
   modelName?: (providerID: string, modelID: string) => string | undefined
   showReasoningSummaries: boolean
 }) {
+  const rowByKey = createMemo(() => {
+    const map = new Map<string, TranscriptRow>()
+    for (const row of props.rows()) map.set(row.key, row)
+    return map
+  })
+  const keys = createMemo(() => props.rows().map((row) => row.key), [] as string[], { equals: sameKeyList })
+
   return (
-    <div data-component="chat-live-tail">
-      <Index each={props.rows()}>
-        {(row) => (
-          <Show when={row().key} keyed>
+    <div data-component="chat-live-tail" ref={props.setRootRef}>
+      <For each={keys()}>
+        {(key) => {
+          const initial = rowByKey().get(key)
+          if (!initial) return null
+          let last: TranscriptRow = initial
+          const row: Accessor<TranscriptRow> = () => {
+            const next = rowByKey().get(key)
+            if (next) last = next
+            return last
+          }
+          return (
             <TranscriptRowView
               row={row}
               getParts={props.getParts}
@@ -618,9 +644,9 @@ function LiveTranscriptTail(props: {
               modelName={props.modelName}
               showReasoningSummaries={props.showReasoningSummaries}
             />
-          </Show>
-        )}
-      </Index>
+          )
+        }}
+      </For>
     </div>
   )
 }
@@ -645,35 +671,15 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
     onCleanup(() => window.clearInterval(clock))
   })
 
-  const assistantByParent = createMemo(() => {
-    const result = new Map<string, AssistantMessage[]>()
-    for (const message of messages()) {
-      if (message.role !== "assistant") continue
-      const list = result.get(message.parentID)
-      if (list) {
-        list.push(message)
-        continue
-      }
-      result.set(message.parentID, [message])
-    }
-    return Object.fromEntries(result)
+  const projection = createIncrementalTranscriptProjection({
+    sessionID: () => props.sessionID,
+    messages,
+    getParts,
+    status,
+    revert: () => props.revert,
+    showReasoningSummaries: () => props.showReasoningSummaries,
   })
 
-  const stabilize = createRowStabilizer()
-  const projection = createMemo(() =>
-    projectTranscript({
-      messages: messages(),
-      getParts,
-      status: status(),
-      live: props.scroll.bottom,
-      revert: props.revert,
-      showReasoningSummaries: props.showReasoningSummaries,
-      stabilize,
-    }),
-  )
-
-  const virtualRows = createMemo(() => projection().partition.virtual)
-  const directRows = createMemo(() => projection().partition.direct)
   const liveActivity = createMemo(() => deriveLiveActivity(status(), messages(), getParts))
   const busyTurnStartedAt = createMemo(() => {
     const current = messages()
@@ -689,6 +695,7 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
   )
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
+  const [directRoot, setDirectRoot] = createSignal<HTMLDivElement>()
   const [scrollTop, setScrollTop] = createSignal(0)
   const [jumpTargetTurnID, setJumpTargetTurnID] = createSignal<string | undefined>()
   let jumpHistorySuppressUntil = 0
@@ -696,6 +703,29 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
   let pointerScrollPending = false
   let pointerScrollMoved = false
   let latestScrollFrame: number | undefined
+
+  const migration = createLiveTailMigration({
+    sessionID: () => props.sessionID,
+    allRows: projection.rows,
+    baseVirtualRows: projection.virtualRows,
+    baseDirectRows: projection.directRows,
+    status,
+    historyShift: () => props.historyShift,
+    getParts,
+    scroller,
+    directRoot,
+    virtualizer: () => virtualizer,
+    isPointerDown: () => pointerScrollPending,
+    isAtBottom: () => props.scroll.bottom,
+    isPaused: () => jumpTargetTurnID() !== undefined,
+    onCompensatedScroll: () => {
+      const el = scroller()
+      if (el) props.onScheduleScrollState?.(el)
+    },
+  })
+
+  const virtualRows = migration.virtualRows
+  const directRows = migration.directRows
 
   const cancelLatestScroll = () => {
     if (latestScrollFrame === undefined) return
@@ -751,20 +781,18 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
     const pendingJump = jumpTargetTurnID()
     if (pendingJump) return pendingJump
     const direct = directRows()
-    // Streaming rows live outside the Virtualizer. At the bottom, their
-    // newest user row is the authoritative anchor and avoids forcing a layout
-    // measurement on every token delta.
-    if (props.scroll.bottom) {
-      for (let i = direct.length - 1; i >= 0; i--) {
-        if (direct[i]?.type === "user") return direct[i].turnID
-      }
+    // Streaming rows live outside the Virtualizer. At the bottom, the newest
+    // direct row owns the active turn even if the running turn's user row has
+    // already migrated into virtual history.
+    if (props.scroll.bottom && direct.length > 0) {
+      return direct[direct.length - 1]?.turnID
     }
 
-    const allRows = projection().rows
-    // When the user has scrolled up, a running direct row can still be visible
-    // even though the virtual history's index points at the preceding turn.
-    // Consult the mounted anchor only in that mixed direct/virtual state.
-    if (direct.some((row) => row.type === "user")) {
+    const allRows = projection.rows()
+    // When the user has scrolled up, any direct row can still be visible even
+    // though the virtual history's index points at an earlier turn — including
+    // when the running turn's user row has already migrated into virtual.
+    if (direct.length > 0) {
       const domRowKey = viewportRowKey()
       if (domRowKey) {
         const nearestUser = nearestUserTurnID(allRows, domRowKey)
@@ -876,6 +904,7 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
     if (jumpTargetTurnID()) setJumpTargetTurnID(undefined)
     props.onScheduleScrollState?.(el)
     props.onHistoryScroll?.()
+    migration.reconcile()
     if (pointerScrollPending && pointerScrollMoved) {
       pointerScrollPending = false
       pointerScrollMoved = false
@@ -1001,7 +1030,7 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
         loadOlder={props.loadOlder}
         onJump={jumpToPrompt}
         getParts={getParts}
-        assistantByParent={assistantByParent()}
+        getAssistantByParent={projection.assistantByParent}
         activeUserMessageID={{ current: activeUserMessageID }}
       />
       <Show when={props.scroll.overflow && props.scroll.jump}>
@@ -1057,6 +1086,7 @@ export function WorkbenchChatTimeline(props: WorkbenchChatTimelineProps) {
             <LiveTranscriptTail
               rows={directRows}
               getParts={getParts}
+              setRootRef={setDirectRoot}
               activeUserMessageID={{ current: activeUserMessageID }}
               shellToolPartsExpanded={props.shellToolPartsExpanded}
               editToolPartsExpanded={props.editToolPartsExpanded}
