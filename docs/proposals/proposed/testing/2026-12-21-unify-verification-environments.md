@@ -1,9 +1,12 @@
 # Ellamaka 统一验证与隔离开发环境
 
-Status: proposed
+Status: approved
 
 - **Class**: testing
 - **Created**: 2026-12-21
+- **Approved**: 2026-12-22 — Sam
+- **Authorized scope**: 实施本提案的 Ellamaka 统一自动化验证、命名隔离开发环境、本体候选验证、Runtime/Desktop 适配及项目专用开发调试技能与对应验收；不修改 Gateway、Bot、Wopal CLI 或生产本体，不新增 CLI 包装或自动业务场景推断，不授权生产环境变更、发布或集成。
+- **Delivery**: direct
 - **Review**: PASS — 2026-12-21
 - **Verification**: PENDING
 
@@ -255,73 +258,3 @@ Desktop 每次启动确保 Sidecar 产物来自当前目标 worktree 的源码�
 
 - [Gateway 验证设计](../../../../../../projects/wopal-gateway/docs/DESIGN-testing-verification.md)：参考统一入口和自动化与命名开发环境的分工，不复制路径到业务场景映射表。
 - [Wopal Bot 工程守则](../../../../../../projects/wopal-bot/AGENTS.md)：命名隔离环境和跨 worktree 使用方式。
-
-## Review
-
-- **Verdict**: PASS
-- **Reviewed**: 2026-12-21（Round 2 Re-review）
-- **Mode**: Business Proposal
-- **Scope**: 修订后的提案全文（工作树未提交版本）及新增引用符号与契约的现行代码核查（`SETUP_HOME_LOCKED`、`normalizeGatewayURL`、Gateway v2 `config.json` `listen`/`apiKey`、Desktop `logging.ts`/`electron.vite.config.ts`、`ci-local.sh`）
-
-### Re-review Summary (Round 2 — PASS)
-
-初审提出的 3 项 Blocker 与 3 项 Warning 均已按最小必要原则补齐并完成代码事实复核，未引入新的设计冲突或过度抽象，验收场景 V01/V03/V05/V06/V08/V09 已同步覆盖全部新增契约：
-
-1. **Home 锁定与 `WOPAL_DEV=1`（原 Blocker 1 — 已解决）**：明确注入 `WOPAL_DEV=1` + `ELLAMAKA_DEV_HOME_LOCKED=1`，保留 `persistWopalHomeEnv` 防写保护的同时令 `isWopalHomeLockedAtStartup` 在未完成 Setup 时亦锁定 Home，改选返回既有 `SETUP_HOME_LOCKED`（核实 `packages/wopalspace/src/setup/types.ts:42`）；旧入口与正式版保持不变。
-2. **Desktop 日志归档与清理边界（原 Blocker 2 — 已解决）**：明确仅在未打包 + `ELLAMAKA_DESKTOP_DEV=1` + 命名环境固定 Home 契约下复用 `WOPAL_DEBUG_LOG_DIR`，将 Electron 主/渲染器按运行日志归入 `logs/desktop/electron/`（避免既有 7 天轮转误删 Sidecar 日志），Sidecar 日志归入 `logs/desktop/`，DSH 共享日志留在 `wopal-home/logs/` 不随按服务 `--clean-logs` 删除；旧入口与正式版不受影响。
-3. **Web 后端自动重载与登记边界（原 Blocker 3 — 已解决）**：明确采用进程级轻量 watcher 串行重启 backend（先停旧 backend、等退出与端口释放及本实例 DSH 租约释放，再以同端口重启），保持前端 HMR 与代理地址不变，`runtime/web.json` 记录 `watcher`/`backend`/`frontend` 三角色及 `operation` 状态机，并与 `stop`/`restart` 互斥协调。
-4. **Gateway `dev` 持久化配置与 `baseURL`（原 Warning 1 — 已解决）**：明确只读 `.wopal-space/envs/wopal-gateway/dev/wopal-home/gateway/config.json` 的 `listen.host`/`listen.port` 与 camelCase `apiKey` 非空判定（核实 `projects/wopal-gateway/internal/config/gateway_config_v2.go:197-198`），不复制明文密钥，`baseURL` 按现有 `normalizeGatewayURL`（核实 `packages/wopal-gateway-client/src/transport.ts:24`）规范化为回环 `/v1` 地址并处理通配地址转换。
-5. **`ci:local` 移除隐式沙箱逃逸（原 Warning 2 — 已解决）**：明确移除 `launchctl submit` 逃逸分支，`verify.sh full` 与 `bun run ci:local` 在受限沙箱下统一返回 `BLOCKED` 与非零退出，由 Agent 按规则显式申请权限。
-6. **Desktop 渲染器动态端口防漂移（原 Warning 3 — 已解决）**：明确仅命名开发态向 `electron-vite` 注入 `ELLAMAKA_DEV_RENDERER_PORT` 并启用 `host=127.0.0.1` + `strictPort=true`，同步注入 `ELLAMAKA_PORT` 与 `ELLAMAKA_DSH_PROXY_TARGET`，端口被占时快速失败不静默漂移。
-
-### Prior Round Record (Round 1 — REVISE, 2026-12-21, Resolved)
-
-以下为初审记录归档，对应项均已在 Round 2 确认关闭。
-
-### Blockers
-
-1. **命名环境 Home 锁定契约与现有 `WOPAL_DEV=1` 语义冲突**
-   - **位置**：`Proposal -> 环境初始化`（第 81 行）；关联代码 `packages/ellamaka-core/src/wopal-home-env.ts:21-28,85`、`packages/opencode/src/wopal/setup-host.ts:116-135`、`packages/ellamaka-desktop/src/main/shell-env.ts:386`、`packages/ellamaka-desktop/src/main/sidecar.ts:209`。
-   - **事实依据**：现有 `WOPAL_DEV=1` 同时控制两件事：(a) `isWopalHomeLockedAtStartup` 在 `WOPAL_DEV === "1"` 且 Setup 未完成时返回 `false`（允许旧开发入口改选 Home）；(b) `persistWopalHomeEnv` 仅在 `WOPAL_DEV === "1"` 时跳过写入用户 shell profile。提案要求命名环境在未完成 Setup 时也锁定 Home 且永不写入真实 shell profile，但未定义具体环境变量或绑定契约。
-   - **实际影响**：若命名环境继续设 `WOPAL_DEV=1`，未完成 Setup 时 Home 会解锁；若不设 `WOPAL_DEV=1`，虽可锁定 Home，但 `SetupHomeBinding.mode` 变为 `normal` 且失去 `persistWopalHomeEnv` 的防写兜底保护。
-   - **最小修正建议**：明确命名环境保留 `WOPAL_DEV=1`（守住 `persistWopalHomeEnv` 防写保护），并新增单一显式锁定标记（如 `WOPAL_HOME_LOCKED=1` 或 `ELLAMAKA_DEV_HOME_LOCKED=1`），使 `isWopalHomeLockedAtStartup` 在 `WOPAL_HOME` 非空且该标记为 `"1"` 时无条件返回 `true`，旧入口与正式版保持不变。
-   - **验收方法**：V05 覆盖 `WOPAL_HOME` + 未完成 Setup + 锁定标记下 `isWopalHomeLockedAtStartup === true`、`homeSelect` 拒绝切换、`persistWopalHomeEnv` 不改写真实 shell profile 哨兵，且回归旧入口（仅 `WOPAL_DEV=1`）行为不变。
-
-2. **Desktop 主进程与渲染器日志硬编码于 `<userData>/logs/`，缺少归入 `logs/desktop/` 的覆盖契约**
-   - **位置**：`Proposal -> 日志管理`（第 182 行）、`Desktop 开发态隔离`（第 190 行）；关联代码 `packages/ellamaka-desktop/src/main/logging.ts:137-141`、`packages/ellamaka-core/src/util/log.ts:292`、`packages/ellamaka-desktop/src/main/onboarding-gate.ts:22-28`。
-   - **事实依据**：`logging.ts:138` 硬编码 `join(app.getPath("userData"), "logs")`，使主进程和渲染器日志落盘于 `<env>/desktop/logs/<stamp>/`；`WOPAL_DEBUG_LOG_DIR` 仅被 `ellamaka-core`（Sidecar/Server）消费；Desktop 传入 Sidecar 的 DSH 日志路径目前固定为 `wopal-home/logs/`。提案未定义主进程/渲染器日志目录的开发态覆盖契约及打包态隔离规则。
-   - **实际影响**：主进程与渲染器日志无法按提案归入 `logs/desktop/`，导致 `dev.sh logs` 遗漏日志且 `stop desktop --clean-logs` 无法清理，或迫使实施者自行发明未评审的环境变量。
-   - **最小修正建议**：明确仅在未打包开发态（`!app.isPackaged && ELLAMAKA_DESKTOP_DEV === "1"`）下 `logging.ts` 消费显式开发日志目录变量（复用 `WOPAL_DEBUG_LOG_DIR` 或独立 `ELLAMAKA_DEV_LOG_DIR`）将主进程和渲染器日志写入 `logs/desktop/`，正式打包态忽略；并明确 DSH 共享日志归属（留在 `wopal-home/logs/` 不随 `stop desktop --clean-logs` 删除，或单独归档）。
-   - **验收方法**：V08/V09 验证开发态 Sidecar、主进程、渲染器日志均写入 `<env>/logs/desktop/` 且 `desktop/logs/` 无新增日志，打包态忽略该变量，`stop desktop --clean-logs` 仅清理 `logs/desktop/`。
-
-3. **Web 后端源码变更自动重载缺少实现机制与进程/端口/DSH 生命周期契约**
-   - **位置**：`Proposal -> 开发命令`（第 123 行）、`环境内服务管理`（第 151 行）、`运行登记与并发边界`（第 155–165 行）；关联代码 `scripts/dev.sh:466`、`packages/opencode/src/cli/cmd/serve.ts`。
-   - **事实依据**：现行 `scripts/dev.sh:466` 直接运行 `bun ... serve`，项目内尚无任何后端自动重载实现。提案要求后端源码变更自动重载并保持环境身份、固定监听端口及 `runtime/web.json` 进程身份可核验，但未说明重载机制与进程所有权边界。
-   - **实际影响**：重载涉及 watcher 与子进程角色划分、`runtime/web.json` PID/PGID 登记与停止核验、以及旧实例释放端口和 DSH Home 租约（`acquireDshHomeRuntimeAccess`）的时序；不明确契约将导致实施阶段出现端口争用、DSH 租约冲突或 `stop web` 无法可靠核验进程。
-   - **最小修正建议**：在提案中明确单一后端重载机制（例如由薄 watcher/supervisor 持有独立进程组并登记自身身份，变更时先优雅停止旧 backend 释放端口与 DSH 租约再在同端口重启，或先验证 `bun --watch` 在同端口及 DSH 租约下的兼容性），并写明 `runtime/web.json` 登记的进程角色与监视边界。
-   - **验收方法**：V06 验证修改源码触发后端重载后原端口复用、环境身份与 `status` 一致、`stop web` 退出无残留；V09 验证实机重载下 DSH 挂载无租约冲突。
-
-### Warnings
-
-1. **Gateway `dev` 持久化地址与鉴权模式的数据源及 `baseURL` 格式未明确**
-   - **位置**：`Proposal -> Gateway 接入`（第 85–87 行）；关联代码 `projects/wopal-gateway/internal/tooling/gatewaydev/environment.go:42-55,557-565,1559`、`packages/ellamaka-core/src/gateway-settings.ts:5-8`。
-   - **事实依据**：Gateway `dev` 的 `state.json` 仅在运行后写入且不含 `auth`/`api_key` 字段；持久化监听地址（`listen.host`/`listen.port`）及是否启用 `api_key` 实际由 `.wopal-space/envs/wopal-gateway/dev/wopal-home/gateway/config.json` 持有。同时需明确写入 `wopal.gateway.baseURL` 是否包含 `/v1` 后缀。
-   - **最小修正建议**：明确只读读取 `wopal-gateway/dev/wopal-home/gateway/config.json` 的监听字段和 `api_key` 非空布尔判定（绝不读取或复制明文密钥），并明确 `baseURL` 标准化格式以匹配现有 `GatewayClient` / `settings-gateway` 契约。
-   - **验收方法**：V03 覆盖 Gateway 仅初始化未启动、已停止、无密钥与有密钥四类夹具，核对生成的 `{ baseURL, auth }` 且无明文密钥落盘。
-
-2. **`ci:local` 现存 macOS `launchctl submit` 沙箱逃逸与反隐式提权原则存在张力**
-   - **位置**：`Proposal -> 统一自动化验证入口`（第 46–48 行）、`环境初始化`（第 81 行）；关联代码 `packages/opencode/script/ci-local.sh:45-93`。
-   - **事实依据**：现行 `ci-local.sh:45-93` 在 macOS 受限沙箱下通过 `launchctl submit` 隐式脱离沙箱执行 DSH 测试，与提案第 81 行“不由脚本隐式脱离安全沙箱”相冲突。
-   - **最小修正建议**：在 `统一自动化验证入口` 明确说明移除 `launchctl submit` 隐式沙箱逃逸，受限沙箱下统一报告 `BLOCKED` 由 Agent 显式申请提权。
-   - **验收方法**：V01 验证受限环境下 `verify.sh full` 与 `bun run ci:local` 不调用 `launchctl submit` 且明确返回 `BLOCKED`。
-
-3. **Desktop 渲染器动态端口（`electron-vite`）建议补齐防静默漂移契约**
-   - **位置**：`Proposal -> Desktop 开发态隔离`（第 186 行）；关联代码 `packages/ellamaka-desktop/electron.vite.config.ts:20,127-147`、`scripts/dev.sh:1400,1425`。
-   - **事实依据**：`electron.vite.config.ts` 当前未配置 `renderer.server.port` 与 `strictPort: true`，直接并发启动存在 Vite 静默递增端口导致登记端口与实际端口不一致的风险。
-   - **最小修正建议**：明确通过开发态环境变量或参数注入已分配渲染器端口并启用 `strictPort: true`，同步注入对应 `ELLAMAKA_PORT` / `ELLAMAKA_DSH_PROXY_TARGET`，无注入时旧入口保持默认行为。
-   - **验收方法**：V08/V09 验证双 Desktop 并行端口隔离及端口被占时快速失败不静默漂移。
-
-### Unverified
-
-- 当前评审沙箱非登录 shell 缺少 `node` PATH，未实测 `electron-vite dev --help` CLI 参数形态（已通过 `electron.vite.config.ts` 与 `package.json` 核查配置边界）。
-- `bun --watch` 与 DSH 租约/端口重绑定的实际运行时行为、双 Desktop 实机单实例锁隔离及免费 `spark-auto` 路由实测，属于实施阶段 V06/V09/V10 验收事项。
