@@ -36,7 +36,7 @@
     },
     "packages/dsh-llm-wopal-gateway": {
       "name": "@wopal/dsh-llm-wopal-gateway",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@wopal/wopal-gateway-client": "workspace:*",
       },
@@ -67,7 +67,7 @@
     },
     "packages/effect-drizzle-sqlite": {
       "name": "@wopal/effect-drizzle-sqlite",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "drizzle-orm": "catalog:",
         "effect": "catalog:",
@@ -81,7 +81,7 @@
     },
     "packages/ellamaka-app": {
       "name": "@wopal/ellamaka-app",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@kobalte/core": "catalog:",
         "@sentry/solid": "catalog:",
@@ -148,7 +148,7 @@
     },
     "packages/ellamaka-brand": {
       "name": "@wopal/ellamaka-brand",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "devDependencies": {
         "@opentui/solid": "catalog:",
         "bun-types": "latest",
@@ -160,7 +160,7 @@
     },
     "packages/ellamaka-cordis": {
       "name": "@wopal/ellamaka-cordis",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@deepseek-ai/dsh": "0.3.0-rc.1",
         "@wopal/dsh-llm-wopal-gateway": "workspace:*",
@@ -191,7 +191,7 @@
     },
     "packages/ellamaka-core": {
       "name": "@wopal/ellamaka-core",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@ai-sdk/provider": "3.0.8",
         "@ai-sdk/provider-utils": "4.0.23",
@@ -225,7 +225,7 @@
     },
     "packages/ellamaka-desktop": {
       "name": "@wopal/ellamaka-desktop",
-      "version": "2.1.0",
+      "version": "2.1.1-beta.1",
       "dependencies": {
         "@lydell/node-pty": "catalog:",
         "@zip.js/zip.js": "2.7.62",
@@ -286,7 +286,7 @@
     },
     "packages/ellamaka-llm": {
       "name": "@wopal/ellamaka-llm",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@wopal/wopal-gateway-client": "workspace:*",
         "effect": "catalog:",
@@ -299,7 +299,7 @@
     },
     "packages/ellamaka-release": {
       "name": "@wopal/ellamaka-release",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@wopal/ellamaka-core": "workspace:*",
         "semver": "^7.6.3",
@@ -313,7 +313,7 @@
     },
     "packages/http-recorder": {
       "name": "@wopal/http-recorder",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@effect/platform-node": "catalog:",
         "effect": "catalog:",
@@ -326,7 +326,7 @@
     },
     "packages/opencode": {
       "name": "@wopal/ellamaka",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@actions/core": "1.11.1",
         "@actions/github": "6.0.1",
@@ -512,7 +512,7 @@
     },
     "packages/ui": {
       "name": "@wopal/ui",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@kobalte/core": "catalog:",
         "@pierre/diffs": "catalog:",
@@ -562,7 +562,7 @@
     },
     "packages/wopal-gateway-client": {
       "name": "@wopal/wopal-gateway-client",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "openai": "6.34.0",
         "zod": "catalog:",
@@ -575,7 +575,7 @@
     },
     "packages/wopalspace": {
       "name": "@wopal/wopalspace",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "effect": "catalog:",
         "jsonc-parser": "3.3.1",

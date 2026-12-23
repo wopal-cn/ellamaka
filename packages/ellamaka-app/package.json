@@ -1,6 +1,6 @@
 {
   "name": "@wopal/ellamaka-app",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "ellamaka web UI for WopalSpace",
   "type": "module",
   "exports": {
