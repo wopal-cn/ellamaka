@@ -393,6 +393,19 @@ const PRESERVED_ENV_KEYS = new Set([
   "DYLD_LIBRARY_PATH",
 ])
 
+const PRESERVED_CONFIG_SUFFIXES = new Set(["registry", "cafile", "strict_ssl", "proxy", "https_proxy", "noproxy"])
+
+function preservedConfigSuffix(key: string): { prefix: "npm" | "pnpm"; suffix: string } | undefined {
+  const lower = key.toLowerCase()
+  const prefix = lower.startsWith("pnpm_config_") ? "pnpm" : lower.startsWith("npm_config_") ? "npm" : undefined
+  if (!prefix) return undefined
+  const suffix = key.slice(`${prefix}_config_`.length)
+  if (PRESERVED_CONFIG_SUFFIXES.has(suffix.toLowerCase()) || suffix.startsWith("@") || suffix.startsWith("//")) {
+    return { prefix, suffix }
+  }
+  return undefined
+}
+
 /**
  * Construct a controlled `ProfilePnpmInvocation` for both runtime closure
  * installs and DSH official plugin management (`ProfileContext.packageManager`).
@@ -422,18 +435,21 @@ export function buildManagedPnpmInvocation(options: {
 
   for (const [key, value] of Object.entries(sourceEnv)) {
     if (value === undefined) continue
-    if (
-      PRESERVED_ENV_KEYS.has(key) ||
-      key === "npm_config_registry" ||
-      key === "npm_config_cafile" ||
-      key === "npm_config_strict_ssl" ||
-      key === "npm_config_proxy" ||
-      key === "npm_config_https_proxy" ||
-      key === "npm_config_noproxy" ||
-      key.startsWith("npm_config_@") ||
-      key.startsWith("npm_config_//")
-    ) {
+    if (PRESERVED_ENV_KEYS.has(key)) {
       env[key] = value
+      continue
+    }
+    const cfg = preservedConfigSuffix(key)
+    if (!cfg) continue
+    env[key] = value
+    // pnpm 11 reads `pnpm_config_*` / `PNPM_CONFIG_*`, ignoring `npm_config_*`.
+    // Mirror allowlisted `npm_config_*` entries unless the caller already set `pnpm_config_*`.
+    if (cfg.prefix === "npm") {
+      const pnpmKey = `pnpm_config_${cfg.suffix}`
+      const pnpmUpperKey = `PNPM_CONFIG_${cfg.suffix.toUpperCase()}`
+      if (sourceEnv[pnpmKey] === undefined && sourceEnv[pnpmUpperKey] === undefined) {
+        env[pnpmKey] = value
+      }
     }
   }
 
@@ -445,6 +461,8 @@ export function buildManagedPnpmInvocation(options: {
   }
 
   // Isolate global user pnpm/npm config while keeping shared store & supply-chain checks.
+  // pnpm 11 only honors `pnpm_config_*` (not `npm_config_*`); keep npm user/global config
+  // vars as well so npm-based lifecycle helpers cannot read arbitrary host config.
   env["HOME"] = paths.userHome
   env["USERPROFILE"] = paths.userHome
   env["XDG_CONFIG_HOME"] = paths.xdgConfigHome
@@ -452,10 +470,12 @@ export function buildManagedPnpmInvocation(options: {
   env["XDG_STATE_HOME"] = paths.xdgStateHome
   env["npm_config_userconfig"] = paths.npmUserConfig
   env["npm_config_globalconfig"] = paths.npmGlobalConfig
-  env["npm_config_store_dir"] = paths.storeDir
-  env["npm_config_update_notifier"] = "false"
-  env["npm_config_manage_package_manager_versions"] = "false"
-  env["npm_config_enable_global_virtual_store"] = "false"
+  env["pnpm_config_userconfig"] = paths.npmUserConfig
+  env["pnpm_config_globalconfig"] = paths.npmGlobalConfig
+  env["pnpm_config_store_dir"] = paths.storeDir
+  env["pnpm_config_update_notifier"] = "false"
+  env["pnpm_config_manage_package_manager_versions"] = "false"
+  env["pnpm_config_enable_global_virtual_store"] = "false"
   env["pnpm_config_verify_deps_before_run"] = "false"
 
   return {

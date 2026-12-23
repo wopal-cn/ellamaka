@@ -80,7 +80,10 @@ describe("managed pnpm", () => {
         HTTPS_PROXY: "http://127.0.0.1:7890",
         npm_config_registry: "https://registry.npmmirror.com/",
         npm_config_store_dir: "/untrusted/user/store",
+        pnpm_config_store_dir: "/untrusted/pnpm/store",
+        PNPM_CONFIG_STORE_DIR: "/untrusted/upper/store",
         npm_config_minimum_release_age: "0",
+        pnpm_config_minimum_release_age: "0",
       },
     })
 
@@ -90,10 +93,18 @@ describe("managed pnpm", () => {
     expect(inv.env["PATH"]).toBe(`${dirname(fakeNode)}${process.platform === "win32" ? ";" : ":"}/usr/bin:/bin`)
     expect(inv.env["HTTPS_PROXY"]).toBe("http://127.0.0.1:7890")
     expect(inv.env["npm_config_registry"]).toBe("https://registry.npmmirror.com/")
-    // Store & XDG dirs are isolated; minimum_release_age override from host env is not propagated.
-    expect(inv.env["npm_config_store_dir"]).toBe(managedPnpmPaths(home).storeDir)
+    expect(inv.env["pnpm_config_registry"]).toBe("https://registry.npmmirror.com/")
+    // Store & XDG dirs are isolated via pnpm 11 `pnpm_config_*` keys; minimum_release_age overrides are dropped.
+    expect(inv.env["pnpm_config_store_dir"]).toBe(managedPnpmPaths(home).storeDir)
+    expect(inv.env["PNPM_CONFIG_STORE_DIR"]).toBeUndefined()
+    expect(inv.env["npm_config_store_dir"]).toBeUndefined()
     expect(inv.env["npm_config_minimum_release_age"]).toBeUndefined()
-    expect(inv.env["npm_config_update_notifier"]).toBe("false")
-    expect(inv.env["npm_config_manage_package_manager_versions"]).toBe("false")
+    expect(inv.env["pnpm_config_minimum_release_age"]).toBeUndefined()
+    expect(inv.env["pnpm_config_userconfig"]).toBe(managedPnpmPaths(home).npmUserConfig)
+    expect(inv.env["pnpm_config_globalconfig"]).toBe(managedPnpmPaths(home).npmGlobalConfig)
+    expect(inv.env["pnpm_config_update_notifier"]).toBe("false")
+    expect(inv.env["pnpm_config_manage_package_manager_versions"]).toBe("false")
+    expect(inv.env["pnpm_config_enable_global_virtual_store"]).toBe("false")
+    expect(inv.env["pnpm_config_verify_deps_before_run"]).toBe("false")
   })
 })
