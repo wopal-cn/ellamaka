@@ -1,0 +1,461 @@
+name: Resume Ellamaka Desktop 2.1.0 Release
+
+# Temporary one-shot workflow to resume the exact downstream release + cleanup
+# stages of publish-ellamaka-desktop.yml for ellamaka-desktop-v2.1.0
+# (run 51228893993), reusing the already-built Linux/Windows artifacts from
+# that run plus the locally built & verified macOS arm64/x64 artifacts staged
+# in draft release tmp-mac-2.1.0-assets. Delete this file and the draft
+# release immediately after completion.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+concurrency:
+  group: ellamaka-release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    if: github.repository == 'wopal-cn/ellamaka'
+    permissions:
+      contents: write
+      actions: read
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      VERSION: "2.1.0"
+      CHANNEL: "stable"
+      BUILD: "9af46dda514d4b6c255257df00404265fe4ce25e"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ellamaka-desktop-v2.1.0
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+
+      - run: bun install
+
+      - name: Download CI artifacts (run 51228893993) and staged macOS artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist /tmp/ci-artifacts
+          gh api /repos/wopal-cn/ellamaka/actions/artifacts/17620135141/zip > /tmp/ci-artifacts/release-context.zip
+          gh api /repos/wopal-cn/ellamaka/actions/artifacts/17618823402/zip > /tmp/ci-artifacts/linux.zip
+          gh api /repos/wopal-cn/ellamaka/actions/artifacts/17618689604/zip > /tmp/ci-artifacts/win.zip
+          unzip -oq /tmp/ci-artifacts/release-context.zip -d .
+          unzip -oq /tmp/ci-artifacts/linux.zip -d dist
+          unzip -oq /tmp/ci-artifacts/win.zip -d dist
+          gh api /repos/wopal-cn/ellamaka/releases/494033543/assets \
+            --jq '.[] | [.id, .name] | @tsv' \
+            | while IFS=$'\t' read -r asset_id asset_name; do
+                echo "Downloading staged macOS asset: ${asset_name} (${asset_id})"
+                gh api -H "Accept: application/octet-stream" \
+                  "/repos/wopal-cn/ellamaka/releases/assets/${asset_id}" \
+                  > "dist/${asset_name}"
+              done
+
+          echo "Verifying release-context.json..."
+          node -e '
+            const ctx = JSON.parse(require("fs").readFileSync("release-context.json", "utf8"));
+            if (ctx.version !== "2.1.0" || ctx.channel !== "stable" || ctx.build?.gitCommit !== "9af46dda514d4b6c255257df00404265fe4ce25e") {
+              console.error("Unexpected release-context.json:", ctx);
+              process.exit(1);
+            }
+          '
+
+          echo "Verifying staged macOS artifact sha256 checksums..."
+          sha256sum -c <<'EOF'
+          a2fcae4f51edf8d27b00569749e43a8e69b843e1a46e1fa7783f1f4d82424735  dist/ellamaka-desktop-mac-arm64.dmg
+          708fe6376736d6428490fedf423062176c6417126d5b497794a1a7cb9ee46c03  dist/ellamaka-desktop-mac-arm64.zip
+          5f1e03ec531b95383cc398c255ce819da455cc4df402437ec4a6815e4bcd7c73  dist/ellamaka-desktop-mac-x64.dmg
+          00db52e07c9f23875feb889e101effd8cbfdafc63542ad6b87e65479d7c83e66  dist/ellamaka-desktop-mac-x64.zip
+          EOF
+
+          ls -lh dist
+
+      - name: Generate schema v2 manifest from release context
+        run: |
+          if [ "$CHANNEL" = "beta" ]; then
+            BASE_URL="https://download.coursedao.com/ellamaka-desktop/beta"
+          else
+            BASE_URL="https://download.coursedao.com/ellamaka-desktop"
+          fi
+          bun packages/ellamaka-release/src/cli/manifest.ts manifest \
+            --archives-dir dist \
+            --output-dir release-output \
+            --release-context-path release-context.json \
+            --base-url "$BASE_URL"
+
+      - name: Upload binaries and metadata to Cloudflare R2
+        run: |
+          R2_URL="https://${R2_ENDPOINT}"
+          if [ "$CHANNEL" = "beta" ]; then
+            R2_ROOT="ellamaka-desktop/beta"
+          else
+            R2_ROOT="ellamaka-desktop"
+          fi
+          VERSION_PREFIX="${R2_ROOT}/v${VERSION}"
+          LATEST_PREFIX="${R2_ROOT}/latest"
+
+          EXISTING_MANIFEST=$(aws s3api head-object \
+            --bucket wopal-release \
+            --key "${VERSION_PREFIX}/manifest.json" \
+            --endpoint-url "$R2_URL" 2>/dev/null || echo "")
+          if [ -n "$EXISTING_MANIFEST" ]; then
+            echo "ERROR: effective manifest already exists at ${VERSION_PREFIX}/manifest.json"
+            echo "Committed releases are immutable. Use a higher version, or whole-version withdrawal."
+            exit 1
+          fi
+          echo "No existing manifest at ${VERSION_PREFIX} — proceeding."
+
+          put_with_cache() {
+            local file="$1" key="$2" cache="$3" ct="$4"
+            for attempt in 1 2 3; do
+              if aws s3api put-object \
+                --bucket wopal-release \
+                --key "$key" \
+                --body "$file" \
+                --content-type "$ct" \
+                --cache-control "$cache" \
+                --endpoint-url ${R2_URL} >/dev/null; then
+                break
+              fi
+              echo "  put-object attempt $attempt failed for $(basename "$file")"
+              if [ "$attempt" -eq 3 ]; then
+                echo "ERROR: put-object failed after 3 attempts: $(basename "$file")"
+                exit 1
+              fi
+              sleep 5
+            done
+          }
+
+          echo "Uploading versioned artifacts (declared set)..."
+          while IFS=$'\t' read -r name ext; do
+            ct="application/octet-stream"
+            case "$ext" in
+              dmg) ct="application/x-apple-diskimage" ;;
+              zip) ct="application/zip" ;;
+              deb) ct="application/vnd.debian.binary-package" ;;
+            esac
+            put_with_cache "dist/${name}" "${VERSION_PREFIX}/${name}" "public, max-age=2592000, immutable" "$ct"
+          done < <(node -e '
+            const m = JSON.parse(require("fs").readFileSync("release-output/manifest.json","utf8"));
+            for (const a of m.artifacts) console.log([a.name, a.ext].join("\t"));
+          ')
+
+          for feed in latest-mac.yml latest.yml latest-linux.yml; do
+            if [ -f "dist/${feed}" ]; then
+              put_with_cache "dist/${feed}" "${VERSION_PREFIX}/${feed}" "public, max-age=2592000, immutable" "application/x-yaml"
+              echo "  uploaded versioned feed: ${VERSION_PREFIX}/${feed}"
+            else
+              echo "  WARNING: feed not found, skipping: dist/${feed}"
+            fi
+          done
+
+          for f in dist/ellamaka-desktop-*.blockmap; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            put_with_cache "$f" "${VERSION_PREFIX}/${name}" "public, max-age=2592000, immutable" "application/octet-stream"
+          done
+
+          put_with_cache "release-output/checksums.txt" "${VERSION_PREFIX}/checksums.txt" "public, max-age=2592000, immutable" "text/plain"
+          put_with_cache "release-output/release-notes.md" "${VERSION_PREFIX}/release-notes.md" "public, max-age=2592000, immutable" "text/markdown"
+          put_with_cache "release-output/manifest.json" "${VERSION_PREFIX}/manifest.json" "public, max-age=2592000, immutable" "application/json"
+
+          echo "Verifying R2 uploads against manifest..."
+          declare -A manifest_sha manifest_size
+          while IFS=$'\t' read -r mname msha msize; do
+            if [ -z "$msha" ] || [ -z "$msize" ]; then
+              echo "ERROR: manifest artifact missing sha256/size: $mname"
+              exit 1
+            fi
+            manifest_sha["$mname"]="$msha"
+            manifest_size["$mname"]="$msize"
+          done < <(node -e '
+            const m = JSON.parse(require("fs").readFileSync("release-output/manifest.json","utf8"));
+            for (const a of m.artifacts) console.log([a.name, a.sha256, a.size].join("\t"));
+          ')
+          while IFS=$'\t' read -r name ext; do
+            key="${VERSION_PREFIX}/${name}"
+            remote_size=$(aws s3api head-object \
+              --bucket wopal-release \
+              --key "$key" \
+              --endpoint-url ${R2_URL} \
+              --query 'ContentLength' \
+              --output text 2>/dev/null || echo "0")
+            expected_size="${manifest_size[$name]}"
+            if [ "$remote_size" != "$expected_size" ]; then
+              echo "  size mismatch ($name): manifest=$expected_size remote=$remote_size — full hash verify"
+              VERIFY_DIR="$(mktemp -d)"
+              aws s3api get-object \
+                --bucket wopal-release \
+                --key "$key" \
+                --endpoint-url ${R2_URL} \
+                "${VERIFY_DIR}/${name}" >/dev/null
+              remote_hash="$(sha256sum "${VERIFY_DIR}/${name}" | cut -d' ' -f1)"
+              expected_hash="${manifest_sha[$name]}"
+              if [ "$remote_hash" != "$expected_hash" ]; then
+                echo "ERROR: R2 checksum mismatch: $name"
+                echo "  manifest sha256: $expected_hash"
+                echo "  remote   sha256: $remote_hash"
+                exit 1
+              fi
+              rm -rf "$VERIFY_DIR"
+              echo "  OK: $name (sha256=$remote_hash size=$remote_size) [full verify]"
+            else
+              echo "  OK: $name (size=$remote_size) [head-only]"
+            fi
+          done < <(node -e '
+            const m = JSON.parse(require("fs").readFileSync("release-output/manifest.json","utf8"));
+            for (const a of m.artifacts) console.log([a.name, a.ext].join("\t"));
+          ')
+
+          put_with_cache "release-output/manifest.json" "${LATEST_PREFIX}/manifest.json" "public, max-age=60" "application/json"
+          echo "  promoted latest manifest: ${LATEST_PREFIX}/manifest.json"
+
+          for f in dist/ellamaka-desktop-*; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            case "$name" in
+              *.zip|*.exe|*.AppImage|*.zip.blockmap|*.exe.blockmap) ;;
+              *) continue ;;
+            esac
+            ct="application/octet-stream"
+            case "$name" in
+              *.zip) ct="application/zip" ;;
+            esac
+            put_with_cache "$f" "${LATEST_PREFIX}/${name}" "public, max-age=60" "$ct"
+          done
+
+          for feed in latest-mac.yml latest.yml latest-linux.yml; do
+            if [ -f "dist/${feed}" ]; then
+              put_with_cache "dist/${feed}" "${LATEST_PREFIX}/${feed}" "public, max-age=60" "application/x-yaml"
+              echo "  promoted feed: ${LATEST_PREFIX}/${feed}"
+            else
+              echo "  WARNING: feed not found, skipping: dist/${feed}"
+            fi
+          done
+
+          echo "R2 upload complete for ellamaka-desktop v${VERSION}"
+
+      - name: Purge Cloudflare CDN cache
+        env:
+          CLOUDFLARE_CACHE_PURGE_TOKEN: ${{ secrets.CLOUDFLARE_CACHE_PURGE_TOKEN }}
+          CLOUDFLARE_CACHE_PURGE_ZONE: ${{ secrets.CLOUDFLARE_CACHE_PURGE_ZONE }}
+        run: |
+          if [ -z "${CLOUDFLARE_CACHE_PURGE_TOKEN:-}" ] || [ -z "${CLOUDFLARE_CACHE_PURGE_ZONE:-}" ]; then
+            echo "ERROR: CDN purge credentials are required for release publishing."
+            exit 1
+          fi
+
+          if [ "$CHANNEL" = "beta" ]; then
+            CDN_ROOT="https://download.coursedao.com/ellamaka-desktop/beta"
+          else
+            CDN_ROOT="https://download.coursedao.com/ellamaka-desktop"
+          fi
+          VERSION_BASE="${CDN_ROOT}/v${VERSION}"
+          LATEST_BASE="${CDN_ROOT}/latest"
+          PURGE_URLS=(
+            "${LATEST_BASE}/manifest.json"
+            "${LATEST_BASE}/latest-mac.yml"
+            "${LATEST_BASE}/latest.yml"
+            "${LATEST_BASE}/latest-linux.yml"
+            "${VERSION_BASE}/manifest.json"
+            "${VERSION_BASE}/checksums.txt"
+            "${VERSION_BASE}/release-notes.md"
+          )
+
+          for f in dist/ellamaka-desktop-*; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            case "$name" in
+              *.zip|*.exe|*.AppImage|*.zip.blockmap|*.exe.blockmap)
+                PURGE_URLS+=("${LATEST_BASE}/${name}")
+                ;;
+            esac
+          done
+
+          mapfile -t PURGE_URLS < <(printf '%s\n' "${PURGE_URLS[@]}" | sort -u)
+          for ((offset=0; offset<${#PURGE_URLS[@]}; offset+=30)); do
+            batch=("${PURGE_URLS[@]:offset:30}")
+            payload=$(printf '%s\n' "${batch[@]}" | node -e '
+              let input = "";
+              process.stdin.on("data", (chunk) => input += chunk);
+              process.stdin.on("end", () => {
+                const files = input.split(/\r?\n/).filter(Boolean);
+                process.stdout.write(JSON.stringify({ files }));
+              });
+            ')
+            response="${RUNNER_TEMP}/purge-response-${offset}.json"
+            code=$(curl -sS -o "$response" -w "%{http_code}" \
+              -X POST "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_CACHE_PURGE_ZONE}/purge_cache" \
+              -H "Authorization: Bearer ${CLOUDFLARE_CACHE_PURGE_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$payload")
+            if [ "$code" != "200" ] || ! node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).success ? 0 : 1)' "$response"; then
+              echo "ERROR: Cloudflare purge failed (HTTP $code)."
+              exit 1
+            fi
+          done
+          echo "CDN purge complete for ellamaka-desktop v${VERSION}"
+
+      - name: Warmup Cloudflare CDN cache for release artifacts
+        continue-on-error: true
+        env:
+          CHANNEL: "stable"
+          VERSION: "2.1.0"
+        run: |
+          if [ "$CHANNEL" = "beta" ]; then
+            CDN_ROOT="https://download.coursedao.com/ellamaka-desktop/beta"
+          else
+            CDN_ROOT="https://download.coursedao.com/ellamaka-desktop"
+          fi
+          echo "Verifying CDN serves the new version before warmup..."
+          VERIFIED=0
+          for i in $(seq 1 12); do
+            SERVED_VERSION=$(curl -s -L -H "User-Agent: WopalReleaseVerify/1.0" "${CDN_ROOT}/latest/manifest.json" | node -e '
+              let raw = "";
+              process.stdin.on("data", (c) => raw += c);
+              process.stdin.on("end", () => {
+                try { process.stdout.write(JSON.parse(raw).version || ""); } catch { /* invalid JSON */ }
+              });
+            ')
+            if [ -n "$SERVED_VERSION" ] && [ "$SERVED_VERSION" = "$VERSION" ]; then
+              VERIFIED=1
+              echo "  OK: ${CDN_ROOT}/latest/manifest.json serves v${SERVED_VERSION}"
+              break
+            fi
+            echo "  retry $i/12: served v${SERVED_VERSION:-unknown}, waiting for v${VERSION}..."
+            sleep 5
+          done
+          if [ "$VERIFIED" != "1" ]; then
+            echo "WARN: latest manifest did not converge to v${VERSION} within 60s — skipping warmup"
+            exit 0
+          fi
+          echo "Warming up CDN cache for ellamaka-desktop v${VERSION} (${CHANNEL})..."
+          WARMUP_URLS=(
+            "${CDN_ROOT}/latest/manifest.json"
+            "${CDN_ROOT}/v${VERSION}/manifest.json"
+          )
+          while IFS= read -r url; do
+            [ -n "$url" ] && WARMUP_URLS+=("$url")
+          done < <(node -e '
+            const m = JSON.parse(require("fs").readFileSync("release-output/manifest.json","utf8"));
+            for (const a of m.artifacts) console.log(a.url);
+          ')
+
+          for url in "${WARMUP_URLS[@]}"; do
+            echo "Pre-fetching: $url"
+            curl -s -L -X GET -H "User-Agent: WopalReleaseWarmup/1.0" --range 0-1048576 -o /dev/null "$url" || true
+          done
+          echo "CDN cache warmup complete."
+
+      - name: Create ellamaka GitHub release (idempotent create, no overwrite)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: "2.1.0"
+        run: |
+          version="$VERSION"
+          tag="ellamaka-desktop-v${version}"
+          if gh release view "$tag" --repo wopal-cn/ellamaka >/dev/null 2>&1; then
+            echo "Release $tag already exists — committed releases are immutable, skipping (no edit/overwrite)."
+          else
+            gh release create "$tag" \
+              --repo wopal-cn/ellamaka \
+              --title "ellamaka-desktop v${version}" \
+              --notes-file release-output/release-notes.md
+            echo "Created ellamaka release $tag"
+          fi
+
+      - name: Create ontology GitHub release (idempotent create)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          VERSION: "2.1.0"
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "RELEASE_TOKEN secret is required to publish the ontology GitHub release."
+            exit 1
+          fi
+
+          version="$VERSION"
+          tag="ellamaka-desktop-v${version}"
+          if gh release view "$tag" --repo wopal-cn/wopal-space-ontology >/dev/null 2>&1; then
+            echo "Release $tag already exists — committed releases are immutable, skipping."
+          else
+            gh release create "$tag" \
+              --repo wopal-cn/wopal-space-ontology \
+              --title "ellamaka-desktop v${version}" \
+              --notes-file release-output/release-notes.md
+            echo "Created ontology release $tag"
+          fi
+
+      - name: Create ellamaka Gitee release (idempotent create)
+        continue-on-error: true
+        env:
+          GITEE_TOKEN: ${{ secrets.RELEASE_GITEE }}
+          VERSION: "2.1.0"
+        run: |
+          bun packages/ellamaka-release/src/cli/gitee.ts --version "$VERSION" --repo wopal-cn/ellamaka --tag ellamaka-desktop-v"$VERSION" --product-name "ellamaka-desktop" --notes-file release-output/release-notes.md
+
+      - name: Create ontology Gitee release (idempotent create)
+        continue-on-error: true
+        env:
+          GITEE_TOKEN: ${{ secrets.RELEASE_GITEE }}
+          VERSION: "2.1.0"
+        run: |
+          bun packages/ellamaka-release/src/cli/gitee.ts \
+            --version "$VERSION" \
+            --repo wopal-cn/wopal-space-ontology \
+            --tag ellamaka-desktop-v"$VERSION" \
+            --product-name "ellamaka-desktop" \
+            --notes-file release-output/release-notes.md
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ "$CHANNEL" = "beta" ]; then
+            CDN_ROOT="https://download.coursedao.com/ellamaka-desktop/beta"
+          else
+            CDN_ROOT="https://download.coursedao.com/ellamaka-desktop"
+          fi
+          {
+            echo "## Ellamaka Desktop Release Distribution (Resumed from run 51228893993)"
+            echo ""
+            echo "- Channel: ${CHANNEL}"
+            echo "- R2 (CDN): ${CDN_ROOT}/v${VERSION}/"
+            echo "- Updater feed (latest): ${CDN_ROOT}/latest/"
+            echo "- GitHub (ontology): https://github.com/wopal-cn/wopal-space-ontology/releases/tag/ellamaka-desktop-v${VERSION}"
+            echo "- Gitee (ontology): https://gitee.com/wopal-cn/wopal-space-ontology/releases/tag/ellamaka-desktop-v${VERSION}"
+          } >> $GITHUB_STEP_SUMMARY
+
+  cleanup:
+    name: Retention cleanup (2 stable + 2 beta)
+    needs: [release]
+    runs-on: ubuntu-latest
+    if: github.repository == 'wopal-cn/ellamaka' && needs.release.result == 'success'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ellamaka-desktop-v2.1.0
+      - uses: oven-sh/setup-bun@v2
+      - name: Run retention cleanup (apply)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.RELEASE_GITEE }}
+        run: |
+          bun packages/ellamaka-release/src/cli/cleanup.ts --product ellamaka-desktop --keep-stable 2 --keep-beta 2
