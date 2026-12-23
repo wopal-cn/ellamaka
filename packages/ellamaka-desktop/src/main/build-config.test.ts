@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import configExport from "../../electron.vite.config"
 
-const nodePtyPkg = `@lydell/node-pty-${process.platform}-${process.arch}`
-
 async function resolveMainBuild() {
   const config =
     typeof configExport === "function" ? await configExport({ command: "build", mode: "production" }) : configExport
@@ -22,7 +20,7 @@ describe("Desktop main bundle config", () => {
     // the packaged main process depend on runtime type stripping plus the
     // workspace package being shipped.
     expect(externalize.exclude).toEqual(["@wopal/ellamaka-core"])
-    expect(externalize.include).toEqual([nodePtyPkg])
+    expect(externalize.include).toEqual(["@lydell/node-pty"])
   })
 
   test("keeps every other externalization and entry point unchanged", async () => {

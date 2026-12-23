@@ -13,8 +13,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const channel = resolveBuildChannel(process.env.ELLAMAKA_CHANNEL, "local")
 
-const nodePtyPkg = `@lydell/node-pty-${process.platform}-${process.arch}`
-
 // `@wopal/ellamaka-core` exports TypeScript sources (`"./*": "./src/*.ts"`). A
 // packaged Electron main process cannot rely on runtime type stripping and
 // electron-builder must not have to ship the workspace package, so the main
@@ -86,17 +84,12 @@ export default defineConfig({
         external: ["kerberos"],
         onwarn,
       },
-      externalizeDeps: { include: [nodePtyPkg], exclude: [...BUNDLED_SOURCE_DEPS] },
+      // Keep `@lydell/node-pty` external instead of narrowing it to the build
+      // host's `${platform}-${arch}` package so cross-arch builds (e.g. macOS
+      // x64 packaged on Apple Silicon) resolve the runtime platform binary.
+      externalizeDeps: { include: ["@lydell/node-pty"], exclude: [...BUNDLED_SOURCE_DEPS] },
     },
     plugins: [
-      {
-        name: "opencode:node-pty-narrower",
-        enforce: "pre",
-        resolveId(s) {
-          if (s === "@lydell/node-pty") return nodePtyPkg
-          return null
-        },
-      },
       {
         name: "opencode:virtual-server-module",
         enforce: "pre",

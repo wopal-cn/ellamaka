@@ -72,5 +72,10 @@ into other modules (they carry top-level CLI side effects).
   in `test/cleanup-products.test.ts`.
 - Migration-only modules (identity, manifest, gitee, inventory, etc.) keep
   their original contract tests as regression guards.
+- Desktop macOS local staging (`scripts/lib/desktop-mac-stage.sh`) and
+  `publish-ellamaka-desktop.yml` share the `tmp-mac-<version>-assets` draft
+  contract (`mac-checksums.txt`, `mac-identity.json`, `mac_source`); keep
+  `test/workflow-desktop.test.ts` and `test/release-scripts-integration.test.ts`
+  in sync when changing it. All R2 workflows pin `AWS_DEFAULT_REGION: auto`.
 - After any TypeScript change, run typecheck at repo root
   (`bun run typecheck`) to keep the package type-clean.

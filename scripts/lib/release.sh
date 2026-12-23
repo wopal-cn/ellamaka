@@ -341,7 +341,14 @@ fi
 
 dispatch_workflow() {
   local -a extra_args=(-f "version=$VERSION" -f "publish=true")
-  [ "$SUBCOMMAND" = "desktop" ] && extra_args+=(-f "channel=$CHANNEL")
+  if [ "$SUBCOMMAND" = "desktop" ]; then
+    extra_args+=(-f "channel=$CHANNEL")
+    if [ "${MAC_BUILD_MODE:-ci}" = "local" ]; then
+      extra_args+=(-f "mac_source=staged")
+    else
+      extra_args+=(-f "mac_source=ci")
+    fi
+  fi
   local output
   echo "→ dispatch $WORKFLOW (ref=$TAG, version=$VERSION, publish=true)" >&2
   if ! output=$(gh workflow run "$WORKFLOW" -R wopal-cn/ellamaka --ref "$TAG" "${extra_args[@]}" 2>&1); then
@@ -571,6 +578,9 @@ run_release() {
       echo "  product:   $PRODUCT ($CHANNEL_LABEL)"
       echo "  version:   $VERSION"
       echo "  tag:       $TAG (打在 bump commit 上)"
+      if [ "$SUBCOMMAND" = "desktop" ]; then
+        echo "  macOS:     $([ "${MAC_BUILD_MODE:-ci}" = "local" ] && echo "local (本机打包验收并暂存草稿 tmp-mac-${VERSION}-assets，CI 仅构建 Win/Linux)" || echo "ci (GitHub hosted macos-latest)")"
+      fi
       echo "  push:      $REMOTE 分支 + ${TAG}（tag 触发 ${WORKFLOW}）"
       echo ""
       confirm_release_gate
@@ -640,8 +650,15 @@ run_release() {
         echo "    推送发布: git push $REMOTE $TAG --force"
         exit 0
       fi
-      echo "→ 推送 ${head_branch} 和 tag ${TAG}（--force，tag push 触发 ${WORKFLOW}）"
-      git -C "$REPO_ROOT" push "$REMOTE" "$head_branch" 2>/dev/null || true
+      if [ "$SUBCOMMAND" = "desktop" ] && [ "${MAC_BUILD_MODE:-ci}" = "local" ]; then
+        [ "$HAVE_GH" = true ] || die "mac-local 模式需要已认证的 gh CLI 以暂存 macOS 草稿产物"
+        echo "→ 推送 ${head_branch}（不含 tag）..."
+        git -C "$REPO_ROOT" push "$REMOTE" "$head_branch"
+        stage_local_mac_desktop "$REPO_ROOT" "$VERSION" "$CHANNEL" "$TAG" "$head_commit"
+      else
+        git -C "$REPO_ROOT" push "$REMOTE" "$head_branch" 2>/dev/null || true
+      fi
+      echo "→ 推送 tag ${TAG}（--force，tag push 触发 ${WORKFLOW}）"
       git -C "$REPO_ROOT" push "$REMOTE" "$TAG" --force
 
       # tag push 触发 publish workflow；与正常发布路径一致地 watch 至完成。
@@ -657,8 +674,17 @@ run_release() {
     else
       if [ "$HAVE_GH" = false ]; then
         echo "ℹ️  gh CLI 不可用或未认证，跳过 dispatch + watch。"
-        echo "    手动重发: gh workflow run $WORKFLOW -R wopal-cn/ellamaka --ref $TAG -f version=$VERSION -f publish=true$([ "$SUBCOMMAND" = "desktop" ] && echo " -f channel=$CHANNEL")"
+        echo "    手动重发: gh workflow run $WORKFLOW -R wopal-cn/ellamaka --ref $TAG -f version=$VERSION -f publish=true$([ "$SUBCOMMAND" = "desktop" ] && echo " -f channel=$CHANNEL -f mac_source=${MAC_BUILD_MODE:-ci}")"
         exit 0
+      fi
+      if [ "$SUBCOMMAND" = "desktop" ] && [ "${MAC_BUILD_MODE:-ci}" = "local" ]; then
+        if ! has_staged_mac_draft "$VERSION"; then
+          [ -n "$failed_commit" ] || die "无法解析失败 tag ${TAG} 所指 commit"
+          [ "$failed_commit" = "$head_commit" ] || die "mac-local 重发需要检出 tag ${TAG} 对应提交 ${failed_commit}（当前 HEAD=${head_commit}）"
+          stage_local_mac_desktop "$REPO_ROOT" "$VERSION" "$CHANNEL" "$TAG" "$failed_commit"
+        else
+          echo "→ 检测到已存在 macOS 暂存草稿 tmp-mac-${VERSION}-assets，直接复用。"
+        fi
       fi
       RUN_ID="$(dispatch_workflow)" || die "无法确定本次 workflow run"
       # dispatch 重发同样必须验证 workflow 结果，成功才触发 cleanup。
@@ -701,6 +727,9 @@ run_release() {
     echo "  tag:       $TAG (打在 bump commit 上)"
     echo "  写入:      产品 package.json → $VERSION$([ "$RAISE_ROOT" = true ] && echo "；根 + 内部包 → $BASE")
 $([ "$PROD_WRITE" = false ] && [ "$RAISE_ROOT" = false ] && echo "  （产品与内部包均已到位，无版本文件改动，直接以当前 HEAD 打 tag）")"
+    if [ "$SUBCOMMAND" = "desktop" ]; then
+      echo "  macOS:     $([ "${MAC_BUILD_MODE:-ci}" = "local" ] && echo "local (本机打包验收并暂存草稿 tmp-mac-${VERSION}-assets，CI 仅构建 Win/Linux)" || echo "ci (GitHub hosted macos-latest)")"
+    fi
     echo "  push:      $REMOTE 分支 + ${TAG}（tag 触发 ${WORKFLOW}）"
     echo "  watch:     $([ "$NO_WATCH" = "true" ] && echo 跳过 || echo 自动)"
     echo "  cleanup:   publish workflow 成功后自动执行（2 stable + 2 rc/beta）"
@@ -753,8 +782,18 @@ $([ "$PROD_WRITE" = false ] && [ "$RAISE_ROOT" = false ] && echo "  （产品与
     exit 0
   fi
 
-  echo "→ 推送 $BRANCH 和 tag ${TAG}（tag push 触发 ${WORKFLOW}）"
-  git -C "$REPO_ROOT" push "$REMOTE" "$BRANCH" "$TAG"
+  if [ "$SUBCOMMAND" = "desktop" ] && [ "${MAC_BUILD_MODE:-ci}" = "local" ]; then
+    [ "$HAVE_GH" = true ] || die "mac-local 模式需要已认证的 gh CLI 以暂存 macOS 草稿产物（或改用 --mac-ci）"
+    RELEASE_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+    echo "→ 推送分支 $BRANCH（暂不推 tag，等待本机 macOS 打包暂存完成）"
+    git -C "$REPO_ROOT" push "$REMOTE" "$BRANCH"
+    stage_local_mac_desktop "$REPO_ROOT" "$VERSION" "$CHANNEL" "$TAG" "$RELEASE_COMMIT"
+    echo "→ 推送 tag ${TAG}（tag push 触发 ${WORKFLOW}，自动复用暂存的 macOS 草稿）"
+    git -C "$REPO_ROOT" push "$REMOTE" "$TAG"
+  else
+    echo "→ 推送 $BRANCH 和 tag ${TAG}（tag push 触发 ${WORKFLOW}）"
+    git -C "$REPO_ROOT" push "$REMOTE" "$BRANCH" "$TAG"
+  fi
 
   # ── watch ────────────────────────────────────────────
   # Release success is only declared after the publish workflow completes

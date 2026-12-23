@@ -7,8 +7,6 @@ import { scopedEnv } from "../test/fixture/process-env"
 
 const root = join(import.meta.dir, "..")
 
-const nodePtyPkg = `@lydell/node-pty-${process.platform}-${process.arch}`
-
 // electron-builder.config.ts resolves the channel strictly at import time, so
 // the import needs a vocabulary-valid channel in the environment.
 const builder = await (async () => {
@@ -69,7 +67,7 @@ describe("Desktop main bundle config", () => {
     // the packaged main process depend on runtime type stripping plus the
     // workspace package being shipped.
     expect(externalize.exclude).toEqual(["@wopal/ellamaka-core"])
-    expect(externalize.include).toEqual([nodePtyPkg])
+    expect(externalize.include).toEqual(["@lydell/node-pty"])
   })
 
   test("keeps every other externalization and entry point unchanged", async () => {

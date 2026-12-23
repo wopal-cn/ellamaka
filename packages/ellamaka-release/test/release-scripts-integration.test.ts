@@ -244,4 +244,16 @@ describe("release engine drives the namespaced tag push", () => {
     expect(result.out).toMatch(/-beta\.\d+/)
     expect(result.out).toContain("publish-ellamaka-desktop.yml")
   })
+
+  test("release-desktop.sh reports --mac-local and --mac-ci modes in dry-run plan", () => {
+    const { run } = makeRepo({}, { desktopTags: ["2.0.4"] })
+    const localPlan = run("release-desktop.sh", ["--patch", "--mac-local"])
+    expect(localPlan.code).toBe(0)
+    expect(localPlan.out).toContain("macOS:     local")
+    expect(localPlan.out).toContain("tmp-mac-")
+
+    const ciPlan = run("release-desktop.sh", ["--patch", "--mac-ci"])
+    expect(ciPlan.code).toBe(0)
+    expect(ciPlan.out).toContain("macOS:     ci")
+  })
 })

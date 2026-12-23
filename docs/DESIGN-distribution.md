@@ -1,7 +1,7 @@
 # Ellamaka — Distribution
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-23
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -109,7 +109,7 @@ Schema v2（`packages/ellamaka-release/src/manifest.ts`、identity.ts）为 CLI/
 
 ## Desktop Distribution, Install Contract, & Update Authorization
 
-- Desktop 由 electron-builder.config.ts 打包 macOS dmg+zip、Windows exe、Linux AppImage+deb 及渠道 feed（latest-mac.yml、latest.yml、latest-linux.yml）。当前采用 ad-hoc 签名基线。
+- Desktop 由 electron-builder.config.ts 打包 macOS dmg+zip、Windows exe、Linux AppImage+deb 及渠道 feed（latest-mac.yml、latest.yml、latest-linux.yml）。当前采用 ad-hoc 签名基线；`@lydell/node-pty` 作为 `dependencies` 保持 runtime 按目标架构解析。`scripts/release-desktop.sh` 在 macOS 上默认 `--mac-local`：先推分支不推 tag，本机以 `-c.npmRebuild=false` 打包并校验 `arm64 + x64`（含签名、双架构 `node-pty` 加载、`release-identity.json`、`latest-mac.yml`），连同 `mac-checksums.txt` 与 `mac-identity.json` 暂存至独立临时草稿 `tmp-mac-<version>-assets` 后再推 tag；`publish-ellamaka-desktop.yml` 自动探测草稿（或经 `workflow_dispatch` 的 `mac_source: auto|staged|ci` 指定），跳过 `macos-latest`，校验哈希与身份后并入发布，全部成功后自动删除草稿。所有 R2 工作流显式固定 `AWS_DEFAULT_REGION: auto` 与 `AWS_REGION: auto`。
 - CLI 安装到 `$WOPAL_HOME/bin/ellamaka`（Windows .exe）。Desktop stable（`ai.ellamaka.desktop`、`ellamaka://`）与 beta（`ai.ellamaka.desktop.beta`）独立安装，共享 WOPAL_HOME；macOS 为 `/Applications/<AppName>.app`，安装器清理同名 `~/Applications` 中的副本；Windows 为 `%LOCALAPPDATA%\Programs\ellamaka[-beta]`；Linux 为 `${XDG_DATA_HOME:-~/.local/share}/ellamaka[-beta]/<AppName>.AppImage`。安装路径归 Wopal CLI 的 desktop-platform.ts。
 - CLI upgrade、Desktop updater 和 Wopal CLI 多组件安装器独立验证各产品自身 manifest、checksum、渠道及 ReleaseIdentity，不将另一产品的版本或存在性作为授权条件。
 - 正式 CLI/Desktop 共享 `ellamaka-cordis` 的单向 `closureVersion` 与仓库代际登记表 `packages/ellamaka-cordis/dsh-home-generations.json`。工作流在发布前执行 5 步门禁，拒绝缺少历史/tag、登记缺失/不一致、提案未获批或降代（`DSH_HOME_GENERATION_CONFLICT`）；每次内置 DSH 升级交付一份随制品静态内嵌的共享指南 `docs/dsh-migrations/dsh-<from>-to-<to>.md`（CLI 通过 `ellamaka dsh migration guide`、Workbench 通过应用内弹窗离线读取，不依赖外部 GitHub 仓库）。实际启动更高代际产品时先备份至 `$WOPAL_HOME/backups/dsh/` 并按状态机完成自动升级；Home 已记录更高代际或处于不匹配迁移状态时拒绝访问，详见 [DSH Base](./DESIGN-dsh.md#dependency-closure-and-runtime-ownership)。

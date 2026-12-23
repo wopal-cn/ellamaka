@@ -1,7 +1,7 @@
 # ellamaka-desktop Design
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-23
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -13,7 +13,7 @@
 
 ## Package Positioning and Version Baseline
 
-Desktop 是独立版本线的 Electron 应用，与 CLI 共享 App、UI、Core、WopalSpace 与 Release 包。渠道身份（`stable`、`beta`、`main`）由 `electron-builder.config.ts`、`src/main/user-data.ts` 管理，App ID 位于 `ai.ellamaka.desktop.*` 命名空间。打包后的 Renderer 资源通过 `em://renderer` 加载；从 CLI 或 Finder/Dock 启动时使用同一套 `WOPAL_HOME` 解析规则。
+Desktop 是独立版本线的 Electron 应用，与 CLI 共享 App、UI、Core、WopalSpace 与 Release 包。渠道身份（`stable`、`beta`、`main`）由 `electron-builder.config.ts`、`src/main/user-data.ts` 管理，App ID 位于 `ai.ellamaka.desktop.*` 命名空间。`electron.vite.config.ts` 将 `@lydell/node-pty` 保持为 external（不按构建宿主机 `process.arch` 收窄），并在 `package.json` 的 `dependencies` 中打包其 wrapper，确保跨架构打包产物在目标平台按运行时架构加载对应预编译二进制。打包后的 Renderer 资源通过 `em://renderer` 加载；从 CLI 或 Finder/Dock 启动时使用同一套 `WOPAL_HOME` 解析规则。
 
 ## System Architecture
 

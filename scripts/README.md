@@ -57,8 +57,8 @@ Desktop 平台策略：本机 mac + `--platform mac`（默认）→ 本地构建
 ### `release-cli.sh` / `release-desktop.sh` — 一步发布 CLI / Desktop 版本
 
 ```bash
-./scripts/release-cli.sh [--patch|--minor|--major|--rc] [--dry-run] [--no-push] [--no-watch] [--no-cleanup] [version]
-./scripts/release-desktop.sh [--patch|--minor|--major|--beta] [--dry-run] [--no-push] [--no-watch] [--no-cleanup] [version]
+./scripts/release-cli.sh [--patch|--minor|--major|--rc] [--confirm [-y]] [--dry-run] [--no-push] [--no-watch] [version]
+./scripts/release-desktop.sh [--patch|--minor|--major|--beta] [--mac-local|--mac-ci] [--confirm [-y]] [--dry-run] [--no-push] [--no-watch] [version]
 ```
 
 CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；产品 package.json 在发布动作内写目标版本。根 package.json 与产品内部 workspace 支持包只镜像两个产品现行 base 的较高者，`@wopal/ellamaka-sdk` / `@wopal/ellamaka-plugin` 明确排除，它们拥有独立 npm SemVer。
@@ -67,8 +67,14 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 - `--rc` / `--beta`：候选通道续发；无开放候选时从 stable 下一 patch 的 `.1` 起步
 - `--minor` / `--major`：从该产品现行 base 升位开新线
 - Desktop 无独立渠道参数：`--beta` 即 beta 渠道（发布到 `ellamaka-desktop/beta/`），缺席即 stable
+- `--confirm`：正式执行（缺省即 `--dry-run` 仅打印计划）；非交互终端必须配合 `-y` / `--yes`
+- Desktop macOS 构建策略：
+  - `--mac-local`（macOS 主机默认）：先只推分支（不推 tag），本机编译打包 `arm64 + x64`（`-c.npmRebuild=false`）并执行硬验收（9 文件齐全、双架构 `file`、`codesign --verify --deep --strict`、双架构真实 `require('@lydell/node-pty')`、`release-identity.json`、`latest-mac.yml`），上传至临时草稿 `tmp-mac-<version>-assets`（含 `mac-checksums.txt` 与 `mac-identity.json`）后再推 tag；`publish-ellamaka-desktop.yml` 自动识别草稿、跳过 `macos-latest`、只构建 Win/Linux、校验并入发布，全部成功后自动删除草稿。前提：`gh auth status` 正常、`bun`/`node`/Rosetta（用于 `x64` 运行时校验）可用。
+  - `--mac-ci`（非 macOS 主机默认）：所有平台（含 macOS）均交 GitHub 托管 runner 构建。
+  - 失败重跑：本地失败时 tag 未推送，修好重跑即可；CI 失败会保留临时草稿，重跑同一命令直接复用该草稿；若有新修复提交，脚本会自动重推分支、重打并覆盖草稿、强推 tag。
+  - 网页 `workflow_dispatch` 可选 `mac_source`：`auto`（默认，有草稿用草稿）、`staged`（强制要求草稿存在，不可与 `os: mac` 同选）、`ci`（强制 `macos-latest`）。
 
-流程：推断 → bump 产品/必要的内部版本 → 提交 → namespaced tag → 推送（tag push 触发对应 product workflow）→ watch → 自动历史清理。产品 workflow 不发布 npm 包，也不要求 npm 版本与产品版本一致。非 main 分支只允许 prerelease。目标 tag 已在远端时：有 manifest 拒绝（不可变），无 manifest 以该 tag 重发（幂等）。`--dry-run` 只打印发布计划不执行。
+流程：推断 → bump 产品/必要的内部版本 → 提交 → namespaced tag → （Desktop `--mac-local`：推分支 → 本机打包验收并暂存草稿）→ 推 tag（触发对应 product workflow）→ watch → 自动历史清理（及删除临时草稿）。产品 workflow 不发布 npm 包，也不要求 npm 版本与产品版本一致。非 main 分支只允许 prerelease。目标 tag 已在远端时：有 manifest 拒绝（不可变），无 manifest 以该 tag 重发（幂等）。`--dry-run` 只打印发布计划不执行。
 
 ### `release-npm.sh` — 独立发布 SDK / Plugin npm 版本
 
@@ -179,6 +185,10 @@ OpenAPI spec 在启动时直接从当前源码生成（`generatedOpenApi()`）�
 - `highest_release_tag` — 发布版本最高 tag 查询（failed-attempt 判定用）
 
 发布版本推断已迁移至 `packages/ellamaka-release/src/version-line.ts`（统一版本线模型），由 `scripts/lib/release.sh` 调用。
+
+### `lib/desktop-mac-stage.sh` — Desktop macOS 本地打包与草稿暂存
+
+被 `release-desktop.sh`（经 `lib/release.sh`）在 `--mac-local` 模式下调用：生成临时 `release-context.json`，以 `-c.npmRebuild=false` 打包 `arm64 + x64`，完成文件、架构、`codesign`、`@lydell/node-pty` 加载、`release-identity.json`、`latest-mac.yml` 强校验，再上传 9 个产物 + `mac-checksums.txt` + `mac-identity.json` 到临时草稿 `tmp-mac-<version>-assets`（`has_staged_mac_draft` 供重跑复用判定）。
 
 ### `lib/warn-report.awk` — 构建诊断过滤
 

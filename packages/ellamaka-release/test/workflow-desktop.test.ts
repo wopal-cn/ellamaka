@@ -148,4 +148,30 @@ describe("publish-ellamaka-desktop workflow", () => {
     expect(job).not.toContain("id-token: write")
     expect(job).toContain("contents: write")
   })
+
+  test("pins AWS_DEFAULT_REGION=auto for Cloudflare R2 across all R2 workflows", () => {
+    for (const file of ["publish-ellamaka-desktop.yml", "publish-ellamaka-cli.yml", "cleanup-releases.yml"]) {
+      const content = readFileSync(join(root, ".github", "workflows", file), "utf8")
+      const r2Blocks = content.split("R2_ENDPOINT:").length - 1
+      const regionPins = content.split("AWS_DEFAULT_REGION: auto").length - 1
+      expect(r2Blocks, file).toBeGreaterThan(0)
+      expect(regionPins, file).toBe(r2Blocks)
+    }
+  })
+
+  test("supports auto-detected staged macOS artifacts with fail-closed checks and cleanup", () => {
+    expect(workflow).toContain("mac_source:")
+    expect(workflow).toContain("tmp-mac-${version}-assets")
+    expect(workflow).toContain("mac_source=staged requires draft release")
+    expect(workflow).toContain("Download and verify staged macOS artifacts")
+    expect(workflow).toContain("sha256sum -c /tmp/staged-mac/mac-checksums.txt")
+    expect(workflow).toContain("staged macOS identity mismatch")
+    const job = releaseJob()
+    const verifyIdx = job.indexOf("Download and verify staged macOS artifacts")
+    const deleteIdx = job.indexOf("Delete temporary staged macOS draft release")
+    const uploadIdx = job.indexOf("Upload binaries and metadata to Cloudflare R2")
+    expect(verifyIdx).toBeGreaterThan(-1)
+    expect(uploadIdx).toBeGreaterThan(verifyIdx)
+    expect(deleteIdx).toBeGreaterThan(uploadIdx)
+  })
 })

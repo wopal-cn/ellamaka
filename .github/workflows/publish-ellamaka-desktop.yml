@@ -32,6 +32,15 @@ on:
         required: false
         default: "false"
         type: boolean
+      mac_source:
+        description: "macOS artifact source (auto detects tmp-mac-<version>-assets draft release)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - staged
+          - ci
 
 # 触发权归 release-cli.sh / release-desktop.sh：一步制 bump 后 push tag（push: tags 触发本
 # workflow）；failed attempt 的 re-release 走 workflow_dispatch --ref <tag>。
@@ -62,13 +71,19 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       channel: ${{ steps.version.outputs.channel }}
       matrix: ${{ steps.version.outputs.matrix }}
+      mac_source: ${{ steps.version.outputs.mac_source }}
+      mac_release_id: ${{ steps.version.outputs.mac_release_id }}
     steps:
       - name: Derive version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # push:tags 事件（release-cli / release-desktop 一步制发布）：版本从 tag 解析，
           # channel 由版本后缀推断（-beta.N → beta），必为正式发布。
           # workflow_dispatch：输入版本（发布/重发/CI dev 共用）。
+          requested_os="all"
+          requested_mac_source="auto"
           if [[ "${{ github.event_name }}" = "push" ]]; then
             version="${GITHUB_REF_NAME#ellamaka-desktop-v}"
             tag="${GITHUB_REF_NAME}"
@@ -78,7 +93,6 @@ jobs:
             else
               channel="stable"
             fi
-            matrix='[{"os":"macos-latest","package_cmd":"package:mac --arm64 --x64"},{"os":"windows-latest","package_cmd":"package:win"},{"os":"ubuntu-latest","package_cmd":"package:linux --arm64 --x64"}]'
           else
             if [[ -n "${{ inputs.version }}" ]]; then
               version="${{ inputs.version }}"
@@ -137,16 +151,50 @@ jobs:
               exit 1
             fi
 
-            # Build matrix: all platforms by default, or a single platform when
-            # the os input selects one. release-cli.sh / release-desktop.sh trigger via push tags
-            # without the os input, so the default keeps the full matrix.
-            case "${{ inputs.os || 'all' }}" in
-              windows) matrix='[{"os":"windows-latest","package_cmd":"package:win"}]' ;;
-              mac) matrix='[{"os":"macos-latest","package_cmd":"package:mac --arm64 --x64"}]' ;;
-              linux) matrix='[{"os":"ubuntu-latest","package_cmd":"package:linux --arm64 --x64"}]' ;;
-              *) matrix='[{"os":"macos-latest","package_cmd":"package:mac --arm64 --x64"},{"os":"windows-latest","package_cmd":"package:win"},{"os":"ubuntu-latest","package_cmd":"package:linux --arm64 --x64"}]' ;;
-            esac
+            requested_os="${{ inputs.os || 'all' }}"
+            requested_mac_source="${{ inputs.mac_source || 'auto' }}"
           fi
+
+          # Detect locally staged macOS artifacts (draft release
+          # tmp-mac-<version>-assets) so release-desktop.sh can offload macOS
+          # builds to a local Mac while keeping tag-push and full downstream
+          # publishing in GitHub Actions. Falls back to macos-latest when no
+          # staged draft exists (unless mac_source=staged fails closed).
+          mac_source="ci"
+          mac_release_id=""
+          if [[ "$requested_os" == "all" || "$requested_os" == "mac" ]]; then
+            if [[ "$requested_mac_source" != "ci" && -n "$release" ]]; then
+              mac_release_id="$(gh api "/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                --jq ".[] | select(.draft == true and .tag_name == \"tmp-mac-${version}-assets\") | .id" \
+                | head -n 1 || true)"
+            fi
+            if [[ "$requested_mac_source" == "staged" ]]; then
+              if [[ "$requested_os" == "mac" ]]; then
+                echo "ERROR: os=mac cannot be combined with mac_source=staged; macOS artifacts are already staged."
+                exit 1
+              fi
+              if [[ -z "$mac_release_id" ]]; then
+                echo "ERROR: mac_source=staged requires draft release tmp-mac-${version}-assets, but none was found."
+                exit 1
+              fi
+              mac_source="staged"
+            elif [[ -n "$mac_release_id" && "$requested_os" == "all" ]]; then
+              mac_source="staged"
+            fi
+          fi
+
+          case "$requested_os" in
+            windows) matrix='[{"os":"windows-latest","package_cmd":"package:win"}]' ;;
+            mac) matrix='[{"os":"macos-latest","package_cmd":"package:mac --arm64 --x64"}]' ;;
+            linux) matrix='[{"os":"ubuntu-latest","package_cmd":"package:linux --arm64 --x64"}]' ;;
+            *)
+              if [[ "$mac_source" == "staged" ]]; then
+                matrix='[{"os":"windows-latest","package_cmd":"package:win"},{"os":"ubuntu-latest","package_cmd":"package:linux --arm64 --x64"}]'
+              else
+                matrix='[{"os":"macos-latest","package_cmd":"package:mac --arm64 --x64"},{"os":"windows-latest","package_cmd":"package:win"},{"os":"ubuntu-latest","package_cmd":"package:linux --arm64 --x64"}]'
+              fi
+              ;;
+          esac
 
           {
             echo "version=${version}"
@@ -154,6 +202,8 @@ jobs:
             echo "tag=${tag}"
             echo "channel=${channel}"
             echo "matrix=${matrix}"
+            echo "mac_source=${mac_source}"
+            echo "mac_release_id=${mac_release_id}"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
@@ -299,6 +349,8 @@ jobs:
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REGION: auto
       R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
       VERSION: ${{ needs.version.outputs.version }}
       CHANNEL: ${{ needs.version.outputs.channel }}
@@ -324,6 +376,78 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: Download and verify staged macOS artifacts
+        if: needs.version.outputs.mac_source == 'staged'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_RELEASE_ID: ${{ needs.version.outputs.mac_release_id }}
+        run: |
+          if [ -z "${MAC_RELEASE_ID:-}" ]; then
+            echo "ERROR: mac_source=staged but mac_release_id is empty"
+            exit 1
+          fi
+          mkdir -p dist /tmp/staged-mac
+          gh api "/repos/${GITHUB_REPOSITORY}/releases/${MAC_RELEASE_ID}/assets" \
+            --jq '.[] | [.id, .name] | @tsv' \
+            | while IFS=$'\t' read -r asset_id asset_name; do
+                case "$asset_name" in
+                  mac-checksums.txt|mac-identity.json)
+                    target="/tmp/staged-mac/${asset_name}"
+                    ;;
+                  *)
+                    target="dist/${asset_name}"
+                    ;;
+                esac
+                echo "Downloading staged macOS asset: ${asset_name} (${asset_id})"
+                gh api -H "Accept: application/octet-stream" \
+                  "/repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" \
+                  > "$target"
+              done
+
+          test -s /tmp/staged-mac/mac-checksums.txt || { echo "ERROR: mac-checksums.txt missing from staged draft"; exit 1; }
+          test -s /tmp/staged-mac/mac-identity.json || { echo "ERROR: mac-identity.json missing from staged draft"; exit 1; }
+
+          echo "Verifying staged macOS sha256 checksums..."
+          (cd dist && sha256sum -c /tmp/staged-mac/mac-checksums.txt)
+
+          echo "Verifying staged macOS release identity matches this run..."
+          node -e '
+            const fs = require("fs");
+            const id = JSON.parse(fs.readFileSync("/tmp/staged-mac/mac-identity.json", "utf8"));
+            const expectedVersion = process.env.VERSION;
+            const expectedChannel = process.env.CHANNEL;
+            const expectedCommit = process.env.BUILD;
+            const expectedTag = "ellamaka-desktop-v" + expectedVersion;
+            const checks = [
+              ["kind", id.kind, "release"],
+              ["product", id.product, "ellamaka-desktop"],
+              ["version", id.version, expectedVersion],
+              ["channel", id.channel, expectedChannel],
+              ["build.gitCommit", id.build && id.build.gitCommit, expectedCommit],
+              ["build.sourceTag", id.build && id.build.sourceTag, expectedTag],
+            ];
+            for (const [k, actual, expected] of checks) {
+              if (actual !== expected) {
+                console.error("ERROR: staged macOS identity mismatch for " + k + ": got " + actual + ", expected " + expected);
+                process.exit(1);
+              }
+            }
+          '
+
+          echo "Verifying latest-mac.yml covers arm64 and x64..."
+          test -s dist/latest-mac.yml || { echo "ERROR: latest-mac.yml missing from staged draft"; exit 1; }
+          grep -q "^version: ${VERSION}$" dist/latest-mac.yml || { echo "ERROR: latest-mac.yml version mismatch"; exit 1; }
+          prefix="ellamaka-desktop"
+          [ "$CHANNEL" = "beta" ] && prefix="ellamaka-desktop-beta"
+          for name in \
+            "${prefix}-mac-arm64.zip" \
+            "${prefix}-mac-x64.zip" \
+            "${prefix}-mac-arm64.dmg" \
+            "${prefix}-mac-x64.dmg"; do
+            grep -q "url: ${name}$" dist/latest-mac.yml || { echo "ERROR: latest-mac.yml missing ${name}"; exit 1; }
+            test -s "dist/${name}" || { echo "ERROR: staged macOS file missing: dist/${name}"; exit 1; }
+          done
 
       - name: Generate schema v2 manifest from release context
         run: |
@@ -690,6 +814,17 @@ jobs:
             --product-name "ellamaka-desktop" \
             --notes-file release-output/release-notes.md
 
+      - name: Delete temporary staged macOS draft release
+        if: needs.version.outputs.mac_source == 'staged'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_RELEASE_ID: ${{ needs.version.outputs.mac_release_id }}
+        run: |
+          if [ -n "${MAC_RELEASE_ID:-}" ]; then
+            gh api -X DELETE "/repos/${GITHUB_REPOSITORY}/releases/${MAC_RELEASE_ID}"
+            echo "Deleted temporary staged macOS draft release ${MAC_RELEASE_ID}"
+          fi
+
       - name: Summary
         if: always()
         run: |
@@ -726,6 +861,8 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REGION: auto
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           GITEE_TOKEN: ${{ secrets.RELEASE_GITEE }}

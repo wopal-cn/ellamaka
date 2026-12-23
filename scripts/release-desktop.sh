@@ -30,6 +30,13 @@ NO_CLEANUP=""
 ASSUME_YES=false
 VERSION=""
 REMOTE="origin"
+# macOS 构建默认在 macOS 主机本地完成并暂存草稿（避免 GitHub macOS runner 排队超时）；
+# 非 macOS 主机自动退回 GitHub 托管构建，也可显式传 --mac-local / --mac-ci。
+if [ "$(uname -s)" = "Darwin" ]; then
+  MAC_BUILD_MODE="local"
+else
+  MAC_BUILD_MODE="ci"
+fi
 
 usage() {
   cat <<EOF
@@ -58,6 +65,8 @@ Bump 类型:
   --no-push    bump 并提交 + 本地 tag，但不 push（留待人工检查）
   --no-watch   不 watch workflow 运行结果
   --no-cleanup（已废弃：清理由 publish workflow 的 cleanup job 负责）
+  --mac-local  在本机打包并验收 macOS arm64+x64，暂存草稿后交 CI 构建 Win/Linux 并发布（macOS 主机默认）
+  --mac-ci     所有平台（含 macOS）均交 GitHub 托管 runner 构建
   -y, --yes    跳过交互确认（--confirm 的非交互场景必须显式给出；工作区有
                未提交变更时也直接继续）
   -h, --help   显示本帮助
@@ -92,6 +101,8 @@ while [[ $# -gt 0 ]]; do
     --no-push) NO_PUSH=true; shift ;;
     --no-watch) NO_WATCH=true; shift ;;
     --no-cleanup) shift ;; # 已废弃，占位兼容
+    --mac-local) MAC_BUILD_MODE="local"; shift ;;
+    --mac-ci) MAC_BUILD_MODE="ci"; shift ;;
     -y|--yes) ASSUME_YES=true; shift ;;
     --beta) AUTO_BUMP="beta"; CHANNEL="beta"; shift ;;
     --patch) AUTO_BUMP="stable"; CHANNEL="stable"; shift ;;
@@ -121,6 +132,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$REPO_ROOT/scripts/lib/release.sh"
+source "$REPO_ROOT/scripts/lib/desktop-mac-stage.sh"
 
 # 显式版本走 stable 通道推断（version-line 只做 base 一致性校验）
 if [ -n "$VERSION" ]; then
