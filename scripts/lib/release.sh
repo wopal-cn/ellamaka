@@ -785,7 +785,7 @@ $([ "$PROD_WRITE" = false ] && [ "$RAISE_ROOT" = false ] && echo "  （产品与
   if [ "$SUBCOMMAND" = "desktop" ] && [ "${MAC_BUILD_MODE:-ci}" = "local" ]; then
     [ "$HAVE_GH" = true ] || die "mac-local 模式需要已认证的 gh CLI 以暂存 macOS 草稿产物（或改用 --mac-ci）"
     RELEASE_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD)"
-    echo "→ 推送分支 $BRANCH（暂不推 tag，等待本机 macOS 打包暂存完成）"
+    echo "→ 推送分支 ${BRANCH}（暂不推 tag，等待本机 macOS 打包暂存完成）"
     git -C "$REPO_ROOT" push "$REMOTE" "$BRANCH"
     stage_local_mac_desktop "$REPO_ROOT" "$VERSION" "$CHANNEL" "$TAG" "$RELEASE_COMMIT"
     echo "→ 推送 tag ${TAG}（tag push 触发 ${WORKFLOW}，自动复用暂存的 macOS 草稿）"
