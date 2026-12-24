@@ -67,6 +67,34 @@ const require = createRequire(import.meta.url)
  * removed that directory and the host-side assembly with it.
  */
 
+/**
+ * Prepare profile bundle layers for mounting.
+ *
+ * The `web` profile runs `dsh-client-modules`, `dsh-config-editor`, and
+ * (under Electron) official `dsh-hmr`, all of which read bare package names
+ * from `readProfilePatches` and key `ClientModuleRegistry.sources` by
+ * `(baseUrl, entry.options.name)`. Keeping bare specifiers on `web` keeps
+ * boot and every later HMR / config-editor reconciliation aligned while
+ * `installProfileModuleRouting` handles module resolution on both Electron
+ * and Bun. Non-web profiles (`ellamaka-tools`) retain the `file://` rewrite.
+ */
+export function prepareProfileBundleLayers(
+  profileName: string,
+  layers: readonly { packageName: string; patches: unknown[] }[],
+  options: { installAnchor: string; dshRoot: string },
+): { packageName: string; patches: unknown[] }[] {
+  const plain = layers.map((layer) => ({
+    packageName: layer.packageName,
+    patches: structuredClone(layer.patches),
+  }))
+  if (profileName === WEB_PROFILE_NAME) return plain
+  return resolveUserBundleNames(plain, {
+    installAnchor: options.installAnchor,
+    dshRoot: options.dshRoot,
+    profile: profileName,
+  }) as { packageName: string; patches: unknown[] }[]
+}
+
 /** Electron HMR needs the internal loader plus the native realm bridge. */
 export function supportsOfficialHmr(
   installAnchor: string,
@@ -722,16 +750,19 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   const stackContext: DshPluginStackContext = {
     // A closure over the official loader: a hot replay recomposes FRESH so a
     // plugin installed after boot mounts on the next replay (official
-    // reconcilePlugins semantics); bare names resolve per composition (B1 拆雷).
+    // reconcilePlugins semantics). `web` preserves bare specifiers so boot,
+    // `dsh-hmr`, `dsh-config-editor`, and `dsh-client-modules` agree on entry
+    // names; non-web profiles resolve user bundle names to file:// URLs.
     profileLayers: (): { packageName: string; patches: unknown[] }[] => [
       ...builtinLayers(),
-      ...(resolveUserBundleNames(
+      ...prepareProfileBundleLayers(
+        profileName,
         loadProfile("ellamaka", profileName, installAnchor, homeDir).layers.map((layer) => ({
           packageName: layer.packageName,
           patches: layer.patches,
         })),
-        { installAnchor, dshRoot, profile: profileName },
-      ) as { packageName: string; patches: unknown[] }[]),
+        { installAnchor, dshRoot },
+      ),
     ],
     userPatches,
     userHomePatches,
@@ -866,9 +897,10 @@ async function mountProfile(ctx: Context, opts: MountProfileOptions): Promise<Ds
   // provides none — the fake object fooled the official hmr capability guard
   // into misusing Node-private loader APIs and was the rc.2 incident's
   // breeding ground. Under bun `ModuleLoader.fromInternal()` returns
-  // undefined, official bare-name imports fall back to native `import()`
-  // (Path 1, spike record), and Bridge-composed rows arrive as absolute
-  // file:// URLs resolved at the composition point (resolveUserBundleNames).
+  // undefined; `installProfileModuleRouting` routes bare profile specifiers on
+  // `EntryTree.prototype.import` across both Electron and Bun, while non-web
+  // profiles (`ellamaka-tools`) also resolve user bundle rows at composition
+  // time (`resolveUserBundleNames`).
   // Intrinsic host setup: the launch environment snapshot and the cmdline
   // service (--port) that the web-startup plugin reads to bind the webserver.
   const { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } = runtime.launchEnv
