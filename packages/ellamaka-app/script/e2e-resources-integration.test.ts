@@ -129,8 +129,8 @@ test("injected browser failure retains per-run diagnostics, exits nonzero, and c
     expect(await portOpen(vite.port)).toBe(false)
     expect(() => process.kill(vite.pid, 0)).toThrow()
     expect(() => process.kill(playwrightChild, 0)).toThrow()
-    expect(await portOpen(5173)).toBe(true)
     expect(occupiedConnections).toBe(0)
+    expect(await portOpen(5173)).toBe(true)
     expect(readFileSync(join(fixture.home, "sentinel.txt"), "utf8")).toBe(sentinelBefore)
     expect(existsSync(join(fixture.home, "wopal"))).toBe(false)
   } finally {
