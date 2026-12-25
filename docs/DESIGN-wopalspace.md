@@ -1,7 +1,7 @@
 # WopalSpace Application Domain
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-18
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -270,7 +270,7 @@ Contribute 段（local main -> upstream/main）：只有 upstream/main 已是本
 | `$WOPAL_HOME/config/settings.jsonc` | Host settings / product-settings | wopal.dsh.web.enabled、wopal.gateway、wopal.execution.* 的权威 JSONC；fileHomeSeed 首次从本体设置填补缺失键 |
 | 本体注册表与仓库 | ontology | 本地注册 JSON 和实际 Git repo（origin/upstream） |
 | Space 注册表与 `<space>/.wopal` | space | 注册信息、sparse worktree、.wopal-space/space-meta.json |
-| `<space>/.wopal-space/flow-graph.json` | df | wopal-flow-graph/v1 单份本地运行快照，整体 revision、专属锁及 flow-graph.json.* 原子临时文件，不提交 Git |
+| `<space>/.wopal-space/flow-graph.json` | df | wopal-flow-graph/v1 单份交付快照，整体 revision、专属锁及 flow-graph.json.* 原子临时文件。SDK 只读写快照；主控按 dev-flow 在空间根仓库提交 Graph 正文，锁与临时文件不提交 |
 | 用户共享能力根 | fileHomeSeed | `$WOPAL_HOME/{agents,skills,rules,commands}`，首次初始化确保存在 |
 | Setup 活跃计划及运行缓存 | createSetupService | 内存单任务锁，plans 与已结束 runs 最多保留 MAX_RETAINED=64 项，支持活跃宿主短时重连 |
 
