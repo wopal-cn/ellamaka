@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test"
+import { expect } from "@playwright/test"
+import { test } from "../utils/test"
 import { mockOpenCodeServer } from "../utils/mock-server"
 
 test("shows the Gateway's catalog error after testing or saving a connection", async ({ page }) => {

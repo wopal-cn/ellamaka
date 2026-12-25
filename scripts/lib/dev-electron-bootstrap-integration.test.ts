@@ -57,12 +57,12 @@ async function runBash(script: string, extraEnv: Record<string, string | undefin
   return { exitCode, stdout: stdout.trim(), stderr: stderr.trim() }
 }
 
-describe("dev.sh ensure_electron_binary", () => {
+describe("dev-legacy.sh ensure_electron_binary", () => {
   test("installs Electron binary when dist and path.txt are missing", async () => {
     const f = makeElectronFixture({ version: "44.11.6" })
     try {
       const res = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
         { ELECTRON_EXEC_PATH: undefined },
       )
       expect(res.exitCode).toBe(0)
@@ -77,7 +77,7 @@ describe("dev.sh ensure_electron_binary", () => {
     const f = makeElectronFixture({ version: "44.11.6", installedVersion: "v44.11.6" })
     try {
       const res = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
         { ELECTRON_EXEC_PATH: undefined },
       )
       expect(res.exitCode).toBe(0)
@@ -91,7 +91,7 @@ describe("dev.sh ensure_electron_binary", () => {
     const f = makeElectronFixture({ version: "44.11.6", installedVersion: "41.2.1" })
     try {
       const res = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
         { ELECTRON_EXEC_PATH: undefined },
       )
       expect(res.exitCode).toBe(0)
@@ -107,7 +107,7 @@ describe("dev.sh ensure_electron_binary", () => {
     rmSync(join(f.electronDir, "dist/version"))
     try {
       const res = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
         { ELECTRON_EXEC_PATH: undefined },
       )
       expect(res.exitCode).toBe(0)
@@ -125,14 +125,14 @@ describe("dev.sh ensure_electron_binary", () => {
     chmodSync(customBin, 0o755)
     try {
       const ok = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
         { ELECTRON_EXEC_PATH: customBin },
       )
       expect(ok.exitCode).toBe(0)
       expect(existsSync(f.markerPath)).toBe(false)
 
       const bad = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_electron_binary ${JSON.stringify(f.desktop)} ${JSON.stringify(f.root)} ${JSON.stringify(f.space)}`,
         { ELECTRON_EXEC_PATH: join(f.root, "does-not-exist") },
       )
       expect(bad.exitCode).toBe(1)
@@ -143,7 +143,7 @@ describe("dev.sh ensure_electron_binary", () => {
   })
 })
 
-describe("dev.sh ensure_desktop_pnpm_resources", () => {
+describe("dev-legacy.sh ensure_desktop_pnpm_resources", () => {
   test("invokes copy-pnpm.ts from the desktop package directory", async () => {
     const root = mkdtempSync(join(tmpdir(), "dev-desktop-pnpm-"))
     const desktop = join(root, "packages/ellamaka-desktop")
@@ -155,7 +155,7 @@ describe("dev.sh ensure_desktop_pnpm_resources", () => {
     )
     try {
       const res = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; ensure_desktop_pnpm_resources ${JSON.stringify(desktop)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; ensure_desktop_pnpm_resources ${JSON.stringify(desktop)}`,
       )
       expect(res.exitCode).toBe(0)
       expect(existsSync(marker)).toBe(true)
@@ -166,7 +166,7 @@ describe("dev.sh ensure_desktop_pnpm_resources", () => {
   })
 })
 
-describe("dev.sh desktop_log_state", () => {
+describe("dev-legacy.sh desktop_log_state", () => {
   test("does not report ready on Vite dev server banner alone and detects Electron launch failure", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dev-desktop-log-state-"))
     const logPath = join(dir, "desktop.log")
@@ -176,7 +176,7 @@ describe("dev.sh desktop_log_state", () => {
         "dev server running for the electron renderer process at:\n  ➜  Local: http://localhost:5173/\n",
       )
       const pending = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
       )
       expect(pending.stdout).toBe("pending")
 
@@ -185,25 +185,25 @@ describe("dev.sh desktop_log_state", () => {
         "dev server running for the electron renderer process at:\nerror during start dev server and electron app:\nError: Electron uninstall\n",
       )
       const failed = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
       )
       expect(failed.stdout).toBe("failed")
 
       writeFileSync(logPath, "dev server running for the electron renderer process at:\nstarting electron app...\n")
       const spawning = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
       )
       expect(spawning.stdout).toBe("pending")
 
       writeFileSync(logPath, "[main] awaiting server ready\n")
       const awaiting = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
       )
       expect(awaiting.stdout).toBe("pending")
 
       writeFileSync(logPath, "[main] awaiting server ready\n[main] server ready { url: 'http://127.0.0.1:4097' }\n")
       const ready = await runBash(
-        `set -euo pipefail; source "$REPO_ROOT/scripts/dev.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
+        `set -euo pipefail; source "$REPO_ROOT/scripts/dev-legacy.sh"; desktop_log_state ${JSON.stringify(logPath)}`,
       )
       expect(ready.stdout).toBe("ready")
     } finally {
@@ -212,7 +212,7 @@ describe("dev.sh desktop_log_state", () => {
   })
 })
 
-describe("dev.sh detect_desktop_sidecar_port", () => {
+describe("dev-legacy.sh detect_desktop_sidecar_port", () => {
   test("ignores unrelated loopback listeners and matches only listeners owned by target child processes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dev-desktop-listener-"))
     const portFile = join(dir, "child-port")
@@ -224,7 +224,7 @@ describe("dev.sh detect_desktop_sidecar_port", () => {
     try {
       const noListener = await runBash(`
         set -euo pipefail
-        source "$REPO_ROOT/scripts/dev.sh"
+        source "$REPO_ROOT/scripts/dev-legacy.sh"
         sleep 30 &
         child_pid=$!
         trap 'kill "$child_pid" 2>/dev/null || true; wait "$child_pid" 2>/dev/null || true' EXIT
@@ -241,7 +241,7 @@ describe("dev.sh detect_desktop_sidecar_port", () => {
       )
       const owned = await runBash(`
         set -euo pipefail
-        source "$REPO_ROOT/scripts/dev.sh"
+        source "$REPO_ROOT/scripts/dev-legacy.sh"
         bun ${JSON.stringify(serverFile)} &
         child_pid=$!
         trap 'kill "$child_pid" 2>/dev/null || true; wait "$child_pid" 2>/dev/null || true' EXIT
@@ -267,7 +267,7 @@ describe("dev.sh detect_desktop_sidecar_port", () => {
       )
       const reservedOnly = await runBash(`
         set -euo pipefail
-        source "$REPO_ROOT/scripts/dev.sh"
+        source "$REPO_ROOT/scripts/dev-legacy.sh"
         bun ${JSON.stringify(reservedServerFile)} &
         child_pid=$!
         trap 'kill "$child_pid" 2>/dev/null || true; wait "$child_pid" 2>/dev/null || true' EXIT

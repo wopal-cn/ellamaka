@@ -70,13 +70,15 @@ ellamaka
 | 做什么          | 命令                                             |
 | --------------- | ------------------------------------------------ |
 | 启动 TUI        | `./scripts/dev.sh tui`                           |
-| 启动 Workbench  | `./scripts/dev.sh serve`                         |
+| 启动 Workbench  | `./scripts/dev.sh web`                           |
 | 启动桌面开发    | `./scripts/dev.sh desktop`                       |
 | 编译 CLI 二进制 | `./scripts/build.sh cli`                         |
 | 编译桌面应用    | `./scripts/build.sh desktop`                     |
 | 品牌化构建      | `bun packages/ellamaka-release/src/cli/build.ts` |
 | 类型检查        | `bun typecheck`                                  |
 | 浏览 API 文档   | `bun ./scripts/scalar-doc.ts`                    |
+
+`dev.sh` 默认使用名为 `dev` 的隔离环境。用 `scripts/dev.sh help` 查看环境和源码工作树选项，用 `scripts/ci/verify.sh --list` 查看验证命令。初始化和 `dev-legacy.sh` 专用入口见 [脚本指南](scripts/README.md)。
 
 详见 `AGENTS.md`。
 

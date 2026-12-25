@@ -166,6 +166,8 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-transcript.ts`、`cha
 
 会话与模型、消息、文件内容等 Server 事实通过服务端查询和事件获取；本地草稿与布局不构成第二份服务端持久记录。
 
+App 的浏览器主链路通过包级 `test:e2e` 启动独立 Vite 和同轮 mock，浏览器不连接已有 Runtime。资源、证据和失败处理见 [验证设计](DESIGN-testing-verification.md#browser-run-isolation)。
+
 ## Business Rules and Failure Boundaries
 
 - Panel 目录经 `sanitizeDirectory` 与 `reconcileSpacePath` 处理；旧 Space 别名和已退休 PTY ID 不得重新污染布局。 清理保护按 PTY ID 生效：只拦正在回收的终端，其他终端的退出与恢复照常处理。恢复探测结束后仍须匹配面板当前的 PTY ID，才能清除引用。迟到的创建结果与清理响应不覆盖新绑定的终端。PTY 删除失败沿用现有诊断处理，不恢复已解绑的引用。

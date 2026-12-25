@@ -8,7 +8,7 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { HttpClient } from "effect/unstable/http"
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { cliIt } from "../../lib/cli-process"
 import { isRecord } from "@/util/record"
@@ -75,112 +75,60 @@ describe("opencode serve (subprocess)", () => {
   )
 
   cliIt.live(
-    "treats an incomplete launch Home as an editable candidate in development mode",
+    "locks an explicit development Home without completing Setup or persisting a profile",
     ({ home, opencode }) =>
       Effect.gen(function* () {
-        const candidateHome = path.join(home, "incomplete-candidate-home")
-        const stateDir = path.join(candidateHome, ".setup")
-        const candidateConfigDir = path.join(candidateHome, "config")
-        mkdirSync(stateDir, { recursive: true })
-        mkdirSync(candidateConfigDir, { recursive: true })
-        writeFileSync(
-          path.join(stateDir, "ellamaka.json"),
-          JSON.stringify({
-            version: 1,
-            currentStep: "ai-provider",
-            steps: {},
-            errors: {},
-            completed: false,
-            startedAt: null,
-            updatedAt: null,
-          }),
-        )
-        writeFileSync(
-          path.join(candidateConfigDir, "settings.jsonc"),
-          JSON.stringify({
-            ellamaka: {
-              provider: {
-                "stale-home-provider": {
-                  name: "Stale Home Provider",
-                  npm: "@ai-sdk/openai-compatible",
-                  api: "https://stale.example.test/v1",
-                  models: { "stale-model": { name: "Stale Model" } },
-                  options: { apiKey: "stale-key" },
-                },
-              },
-            },
-          }),
-        )
+        const target = path.join(home, "named-wopal-home")
+        const rejected = path.join(home, "different-wopal-home")
+        const profile = path.join(home, ".zshrc")
+        const sentinel = "# unchanged profile\n"
+        mkdirSync(target)
+        writeFileSync(profile, sentinel)
 
         const server = yield* opencode.serve({
-          env: { WOPAL_HOME: candidateHome, WOPAL_DEV: "1", OPENCODE_DB: "", ELLAMAKA_DSH_TOOLS: "0" },
+          env: {
+            WOPAL_HOME: target,
+            WOPAL_DEV: "1",
+            SHELL: "/bin/zsh",
+            ELLAMAKA_DSH_TOOLS: "0",
+          },
         })
-
-        // In development mode an incomplete launch Home stays editable on step 1
-        // and must not boot Runtime storage before the user confirms the Home.
-        expect(existsSync(path.join(candidateHome, "ellamaka"))).toBe(false)
         const inspected = yield* Effect.promise(() => fetch(`${server.url}/wopal-space/setup/inspect`))
         expect(inspected.status).toBe(200)
-        const initialFacts = yield* Effect.promise(() => inspected.json())
-        expect(initialFacts).toMatchObject({
-          home: { binding: { mode: "development", locked: false, selectable: true } },
+        expect(yield* Effect.promise(() => inspected.json())).toMatchObject({
+          home: { binding: { mode: "development", path: target, locked: true, selectable: false } },
+          state: { completed: false },
         })
-
-        // A stray pre-selection read is stateless: selecting another Home must
-        // make the next read resolve from that effective Home, not old memory.
-        const beforeSelect = yield* Effect.promise(() => fetch(`${server.url}/global/config`))
-        expect(beforeSelect.status).toBe(200)
-        const beforeSelectConfig: unknown = yield* Effect.promise(() => beforeSelect.json())
-        expect(
-          isRecord(beforeSelectConfig) &&
-            isRecord(beforeSelectConfig.provider) &&
-            beforeSelectConfig.provider["stale-home-provider"] !== undefined,
-        ).toBe(true)
-
-        const selectedHome = path.join(home, "selected-home")
-        const configDir = path.join(selectedHome, "config")
-        mkdirSync(configDir, { recursive: true })
-        writeFileSync(
-          path.join(configDir, "settings.jsonc"),
-          JSON.stringify({ wopal: { dsh: { web: { enabled: false } } } }),
-        )
 
         const selected = yield* Effect.promise(() =>
           fetch(`${server.url}/wopal-space/setup/home`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ path: selectedHome }),
+            body: JSON.stringify({ path: rejected }),
           }),
         )
-        expect(selected.status).toBe(200)
-
-        const rebound = yield* Effect.promise(() => fetch(`${server.url}/global/config`))
-        expect(rebound.status).toBe(200)
-        const reboundConfig: unknown = yield* Effect.promise(() => rebound.json())
-        expect(
-          isRecord(reboundConfig) &&
-            (!isRecord(reboundConfig.provider) || reboundConfig.provider["stale-home-provider"] === undefined),
-        ).toBe(true)
-
-        const providers = yield* Effect.promise(() => fetch(`${server.url}/provider`))
-        expect(providers.status).toBe(200)
-        const providerList: unknown = yield* Effect.promise(() => providers.json())
-        const all = isRecord(providerList) && Array.isArray(providerList.all) ? providerList.all : []
-        const connected = isRecord(providerList) && Array.isArray(providerList.connected) ? providerList.connected : []
-        expect(all.some((provider) => isRecord(provider) && provider.id === "stale-home-provider")).toBe(false)
-        expect(connected).not.toContain("stale-home-provider")
-
-        const prepared = yield* Effect.promise(() => fetch(`${server.url}/global/runtime/prepare`, { method: "POST" }))
-        expect(prepared.status).toBe(200)
-        expect(existsSync(path.join(candidateHome, "ellamaka"))).toBe(false)
-        const dataDir = path.join(selectedHome, "ellamaka", "data")
-        expect(existsSync(dataDir)).toBe(true)
-        const tree = yield* Effect.promise(() => fetch(`${server.url}/workbench/session-tree`))
-        expect(tree.status).toBe(200)
-        const entries = readdirSync(dataDir)
-        expect(entries.some((name) => /^ellamaka(?:-[^.]+)?\.db$/.test(name))).toBe(true)
+        expect(selected.status).toBe(409)
+        expect(yield* Effect.promise(() => selected.json())).toMatchObject({ code: "SETUP_HOME_LOCKED" })
+        expect(existsSync(path.join(target, "ellamaka"))).toBe(false)
+        expect(existsSync(rejected)).toBe(false)
+        expect(readFileSync(profile, "utf8")).toBe(sentinel)
       }),
     60_000,
+  )
+
+  cliIt.live(
+    "rejects a non-canonical development Home before initializing the fallback",
+    ({ home, opencode }) =>
+      Effect.gen(function* () {
+        const result = yield* opencode.spawn(["serve", "--port", "0"], {
+          timeoutMs: 15_000,
+          env: { WOPAL_HOME: "relative/home", WOPAL_DEV: "1", ELLAMAKA_DSH_TOOLS: "0" },
+        })
+        opencode.expectExit(result, 1)
+        expect(result.stderr + result.stdout).toContain("requires WOPAL_HOME")
+        expect(existsSync(path.join(home, ".wopal"))).toBe(false)
+      }),
+    30_000,
   )
 
   cliIt.live(

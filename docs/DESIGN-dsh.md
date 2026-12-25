@@ -42,6 +42,8 @@ DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` B
 | 处于 `migrating` 记录（无 `closureVersion`，保留 `managed`） | 仅允许完全匹配 `fromGeneration`/`toGeneration`/`migrationId` 的产品在 `phase: "manual-complete"` 续跑自动步骤；`manual-pending`、`withdrawing` 或路径不匹配一律拒绝正常 DSH 启动与插件写入 |
 | 产品版本高于记录版本 | 持排他锁完成备份（统一落盘到 `$WOPAL_HOME/backups/dsh/`；5→6 自动迁移仅备份实际改写的 Tools patch 与启用 SQLite 文件，定位为迁移中途回滚保险）、登记 `manual-complete`、执行并验证自动步骤（5→6 含 Tools `tool-executor-native` → `tool-registry-native` 转换与可选专用 Node SQLite v1→v3 迁移）全部通过后原子提交目标 `closureVersion` 并清理恢复标记（通用切代备份保留最近 3 份） |
 
+命名开发 Web 在重载前先退出旧 backend 及其所属进程，再只读核对这些 PID 的 Home 和闭包使用租约。未确认释放时保留诊断、拒绝重启，不触碰其他服务合法持有的共享租约或锁文件。
+
 离线人工迁移的状态切换通过单次短时排他 CLI `ellamaka dsh migration guide|inspect|begin-manual|complete-manual|recover-auto|begin-withdraw|finish-withdraw` 执行（`guide`/`inspect` 严格只读不取锁；状态切换复用 `home.lock` 原子写盘后立即释锁；人工步骤跨进程执行且不持续持锁）。自动迁移失败时按记录回滚或保留保护标记等待 `recover-auto` 确认，不提前提交目标代际；撤回时须先由产品确认自动改动已恢复，再经 `begin-withdraw` 登记 `withdrawing` 阻止误继续自动升代，人工恢复确认后再由 `finish-withdraw` 原子恢复原代际。准备工作、锁等待与迁移不阻断原生 Ellamaka 能力与 Server `listen`/`ready`。
 
 每次内置 DSH 升级时，在仓库 `docs/dsh-migrations/dsh-<from>-to-<to>.md` 维护唯一一份面向用户与 Agent 的共享迁移指南（CLI 与 Desktop 共用，如 `dsh-0.2.2-rc.3-to-0.3.0-rc.1.md`，正文不硬编码产品发行号、不引用仓库内部文件），并直接静态内嵌到 CLI 与 Desktop 制品中：CLI 通过只读 `ellamaka dsh migration guide` 与 stderr 首次启动单次提示提供离线查看；App BFF `GET /workbench/dsh-notice` 返回内嵌 `guideMarkdown`、`guidePath` 与简短 `agentPrompt`，由 Workbench 按 DSH 版本与 Home 代际（与 CLI、各渠道打包版共享 `$WOPAL_HOME/state/dsh-release-notice.json`，兼容读取旧版带产品前缀的 `::<noticeId>` 记录）提示直至用户关闭时调用 `POST /workbench/dsh-notice/dismiss` 持久化去重（应用内弹窗查看指南；仅在点击“复制给 Agent”时通过 `POST /workbench/dsh-notice/guide-file` 按需将指南写到 `Global.Path.tmp` 并复制指向该路径的简短提示词，不依赖 GitHub 源码仓库链接，不根据 Home 猜测旧 DSH 版本，也不在 App UI 中提供人工迁移编排按钮）。
@@ -236,7 +238,7 @@ Workbench 的 Plugins 状态按当前实例是否真正采用后端展示：只�
 
 - **核心内置 Bundle 与工具缺失门禁**：`@deepseek-ai/dsh-base` 或 `@deepseek-ai/dsh-web-app` 缺失或不兼容导致挂载直接失败标为 `degraded`；内置 `pnpm@11.28.5` 或托管 Node 准备失败时拒绝执行插件安装。
 - **编译态零回退包解析**：二进制制品下缺少已物化 DSH 闭包时严格报错并指引初始化，严禁尝试按模块名解析包路径。
-- **单端口与进程异常收口**：Web 容器启动前子进程异常退出有界收集 stderr 并标记降级；`VirtualWebServer` 在销毁时强制关闭所有挂起 WebSocket，防止监听器残留。
+- **单端口与进程异常收口**：Web 容器启动前子进程异常退出有界收集 stderr 并标记降级；`VirtualWebServer` 在销毁时强制关闭所有挂起 WebSocket。CLI 替换或关闭已就绪的 Web 子进程时，优先通过 stdin 请求正常退出，等子进程清理容器并释放使用租约；超过等待期限才强制终止。命名开发入口在替换整个 Web 后端时核对旧实例的租约，不清理其他宿主的共享租约。
 - **跨进程并发与迁移保护边界**：`$WOPAL_HOME/dsh/state/home.lock` + `locks/closure-<dshVersion>.lock` + `state/active-installation.json` 允许同代同版本多进程共享并发，拒绝同代不同 DSH 版本并发启动与写操作（含独立 `ellamaka dsh plugin` 及官方子进程），并在 `migrating` 期间持续阻断正常入口；已发布的不识别新协议的早期二进制须在切换或迁移期间离线退出。
 
 ### Tool Failure Boundaries

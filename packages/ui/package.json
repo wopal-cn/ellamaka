@@ -29,7 +29,7 @@
   "scripts": {
     "typecheck": "tsgo --noEmit",
     "test": "bun test --conditions=browser src",
-    "test:ci": "mkdir -p test-results/unit && bun test --conditions=browser src --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ui}\" && bun test --conditions=browser src --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ui}\"/junit.xml",
     "dev": "vite",
     "generate:tailwind": "bun run script/tailwind.ts"
   },

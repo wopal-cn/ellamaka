@@ -1,7 +1,7 @@
 # WopalSpace Application Domain
 
 > **Status**: Active
-> **Updated**: 2026-12-18
+> **Updated**: 2026-12-23
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -134,6 +134,8 @@
 ### Space Assembly & Capability Layers
 
 Space 身份由注册表、根路径、`space/<name>` 分支、.wopal worktree 和 .wopal-space/space-meta.json 组成。能力装配按共享本体池、archetype 默认、Space include/exclude 三层决定。未跟踪能力文件在明确纳入 Space 分支前保留为用户工作区状态；涉及本体内容及 Space 元数据的跨仓修改先检查前提，再分别写入，部分提交失败报告各仓真实结果，不声称跨仓原子性。
+
+已提交本体树可以使用已注册 Space 的选择计算稀疏范围和插件引用，不修改注册信息或选择。装配计算与插件对齐由 Space 领域复用；[Ellamaka 自身的开发环境](./DESIGN-testing-verification.md#named-development-environments)由项目工具管理。
 
 ## Setup Lifecycle
 

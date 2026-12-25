@@ -173,4 +173,5 @@ export const INTEGRATION_FILES = [
   "packages/ellamaka-cordis/test/dsh-adapter-runtime.test.ts",
   "packages/ellamaka-cordis/test/bun-subprocess-stdio-integration.test.ts",
   "packages/ellamaka-cordis/test/sqlite-migration-integration.test.ts",
+  "packages/ellamaka-cordis/test/managed-pnpm-integration.test.ts",
 ]

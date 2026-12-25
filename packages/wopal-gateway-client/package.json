@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test:integration": "bun test",
-    "test:ci": "mkdir -p test-results/unit && bun test --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/wopal-gateway-client}\" && bun test --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/wopal-gateway-client}\"/junit.xml",
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {

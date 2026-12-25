@@ -42,6 +42,8 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - 能力发现不等于 Agent 执行授权；配置读取或被动 Workbench 查询也不等于启动目录 Runtime。
 - 当前实际启动 Runtime 的 Ellamaka build 负责准备自己的运行资源，不扫描或预热机器上的其他产品；ellamaka run 保持 native-only，DSH 关闭。
 
+- 涉及 Ellamaka 开发环境操作、调试或验证时，加载 [ellamaka-dev](.agents/skills/ellamaka-dev/SKILL.md)，先确认目标 Home、空间、源码工作树和实际监听地址。
+
 ## Development Commands
 
 | Scenario                   | Command                                                         | When                                    |
@@ -60,9 +62,11 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | App boundary check         | bun run check:workbench-boundaries（在 packages/ellamaka-app/） | Workbench 目录变化                      |
 | Desktop tests              | bun run test（在 packages/ellamaka-desktop/）                   | Desktop 主进程/渲染器变化               |
 | Development entry          | ./scripts/dev.sh help                                           | GUI、TUI、Server 联调                   |
-| 本地 CI 复刻（macOS）      | bun run ci:local                                                | 依赖 nightly CI 前的本地验证            |
+| 本地 CI 复刻（macOS）      | scripts/ci/verify.sh full                                                | 依赖 nightly CI 前的本地验证            |
 
 包内测试从所属 package 执行；仓库根只用于上表明确列出的跨包编排与全仓门禁。完整命令和制品验证方式看各包规范与脚本 help。
+
+从 `scripts/ci/verify.sh --list` 选择实际支持的检查组合。单文件调试仍使用所属包入口；`bun run ci:local` 是准备依赖和浏览器的兼容命令。
 
 ## Quality Gates
 
@@ -86,7 +90,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | 同一包内多个文件                           | 该包的 `test:ci`、`bun run lint`、`bun run format:check`                                      |
 | 跨包改动或类型契约变化                     | 以上再加 `bun run typecheck`                                                                  |
 | 测试基座、preload、门禁脚本、CI 配置或依赖 | `bun run check:test-isolation`、`bun run test:isolation-gate`                                 |
-| 交付前、合并前或多包联动                   | `bun run ci:local`                                                                            |
+| 交付前、合并前或多包联动                   | `scripts/ci/verify.sh full`                                                                            |
 
 ## Implementation Rules
 
@@ -149,20 +153,20 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 ### Manual Verification Entry Points
 
-GUI、Onboarding 与 Desktop 壳层行为的验证入口。Agent 可用 CDP 检查 Desktop，只把仍需人工观察的行为交给用户。
+开发验收使用明确命名的环境。先通过 `./scripts/dev.sh --env <name> status` 与 `logs` 获取真实地址和日志路径。
 
-| 入口                | 命令                                                      | 隔离                                                  |
-| ------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| Desktop（常规）     | `./scripts/dev.sh desktop`                                | 使用真实环境；首次需 `--rebuild` 构建 sidecar         |
-| Desktop（CDP）      | `./scripts/dev.sh desktop --rebuild --cdp-debug [port]`   | 使用真实环境；5173 与所选 CDP 端口需空闲（默认 9222） |
-| Workbench / backend | `./scripts/dev.sh serve`                                  | 端口 4096；`--cdp-debug` 打开 9222 CDP                |
-| TUI                 | `./scripts/dev.sh tui`                                    | 默认进程内 backend                                    |
-| 停止                | `./scripts/dev.sh stop <backend\|frontend\|desktop\|all>` | —                                                     |
+| 入口 | 命令 |
+| --- | --- |
+| Desktop CDP | `./scripts/dev.sh --env <name> desktop --cdp-debug` |
+| Workbench | `./scripts/dev.sh --env <name> web` |
+| TUI | `./scripts/dev.sh --env <name> tui` |
+| 停止指定环境 | `./scripts/dev.sh --env <name> stop all` |
 
-- Desktop CDP：`agent-browser --session <name> connect <port>` 连接 Electron 窗口做 UI 验证。9222 被占用时可指定端口，例如 `./scripts/dev.sh desktop --cdp-debug 9333` 后 `connect 9333`；只需所选端口空闲。
+- `.wopal-space/envs/ellamaka/` 是由用户授权管理的命名隔离环境目录（例如 `dev`）。未经用户明确授权，Agent 禁止在该目录下创建临时验证环境、遗留测试环境，或修改、删除已有用户环境。
+- 自动化测试（L1–L3）使用操作系统临时目录（`$TMPDIR` / `os.tmpdir()`，macOS 下会在重启或长期闲置后由系统清理）或包级隔离临时夹具，并在 `finally` 中清理。因 `scripts/dev.sh` 目前仅在 `.wopal-space/envs/ellamaka/` 下分配命名环境，L4 宿主验收若确需临时 `dev.sh` 环境，须先获用户授权（或复用已授权环境），并在验证结束后执行 `stop all` 与 `env remove <name> --confirm` 清理。
+- 使用实际登记的 CDP 端口运行 `agent-browser --session <name> connect <port>`。旧的特殊组合走 `dev-legacy.sh`，不得用其默认 Home 冒充隔离验收。
 - 验证已安装的 Desktop APP 时，Agent 必须使用 `./scripts/desktop-debug.sh` 开启原生 CDP，并通过 `./scripts/desktop-debug.sh status` 核对实际端口；只允许 `127.0.0.1` 监听，不得杀掉占用端口的其他进程或未经用户授权退出正在运行的 APP。
 - Agent 使用 agent-browser 调试时必须使用独立的命名会话；无论成功、失败还是取消，结束调试都要执行 `agent-browser --session <name> close`，核实本次会话及其创建的进程已清理，不得遗留进程，也不得关闭其他会话或无关进程。
-- 日志（dev 运行）：`.wopal-space/logs/dev/<scope>/ellamaka-dev-{tui,serve,sidecar}.log`。`<scope>` 是拥有 `scripts/dev.sh` 的仓库/工作树根（解析符号链接）的 md5 前 10 个十六进制字符；可从 `.wopal-space/logs/dev/registry` 解析，或按 dev.sh 同样方式计算 `printf '%s' "<root>" | md5 -q | cut -c1-10`。工作树运行记入其 base space 的 ledger。
 - Plan 的 User Validation 必须引用本表并给出用户可直接复制运行的命令；"启动应用"这类泛化措辞不可接受。
 
 ## Code Review Rules

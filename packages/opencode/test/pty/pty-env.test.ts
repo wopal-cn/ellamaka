@@ -114,6 +114,34 @@ describe("pty env", () => {
     { git: true },
   )
 
+  ptyTest("named development PTY keeps its Home and skips shell startup files", () =>
+    Effect.gen(function* () {
+      const test = yield* TestInstance
+      const home = path.join(test.directory, "wopal-home")
+      const other = path.join(test.directory, "not-the-target")
+      const profile = path.join(test.directory, ".bashrc")
+      yield* Effect.promise(() => Bun.write(profile, "export WOPAL_HOME=redirected-by-profile\n"))
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => scopedEnv({ HOME: test.directory, WOPAL_HOME: home, WOPAL_DEV: "1" })),
+        () => Effect.gen(function* () {
+          const pty = yield* Pty.Service
+          const info = yield* createPty({
+            command: "/bin/bash",
+            args: ["-c", `read -r _; printf 'HOME=%s\\nDSH=%s\\nDONE\\n' "$WOPAL_HOME" "$DSH_HOME"`],
+            env: { WOPAL_HOME: other, HOME: other, DSH_HOME: other, BASH_ENV: profile },
+          })
+          const out = yield* makeSocket({ events: { connection: "named-home" } })
+          yield* pty.connect(info.id, out.socket)
+          yield* pty.write(info.id, "\n")
+          const received = yield* waitForOutput(out.output, "DONE")
+          expect(received).toContain(`HOME=${home}`)
+          expect(received).toContain(`DSH=${path.join(home, "dsh", "home")}`)
+        }),
+        (scope) => Effect.sync(() => scope[Symbol.dispose]()),
+      )
+    }),
+  )
+
   // #263 evidence at the Native PTY boundary: the environment the sidecar hands
   // to the Runtime must reach a real forkpty child, not just an env helper.
   // PATH is replaced wholesale so the sentinel is only reachable through the

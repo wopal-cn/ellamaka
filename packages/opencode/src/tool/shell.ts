@@ -5,6 +5,7 @@ import * as Tool from "./tool"
 import path from "path"
 import * as Log from "@wopal/ellamaka-core/util/log"
 import { containsPath, type InstanceContext } from "../project/instance-context"
+import { isNamedDevHomeLocked, protectNamedDevChildEnv } from "@wopal/ellamaka-core/wopal-home-env"
 import { InstanceState } from "@/effect/instance-state"
 import { lazy } from "@/util/lazy"
 import { Language, type Node } from "web-tree-sitter"
@@ -296,6 +297,15 @@ function cmd(shell: string, command: string, cwd: string, env: NodeJS.ProcessEnv
     })
   }
 
+  if (isNamedDevHomeLocked()) {
+    return ChildProcess.make(shell, Shell.args(shell, command, cwd, true), {
+      cwd,
+      env,
+      stdin: "ignore",
+      detached: process.platform !== "win32",
+    })
+  }
+
   return ChildProcess.make(command, [], {
     shell,
     cwd,
@@ -414,10 +424,10 @@ export const ShellTool = Tool.define(
         { cwd, sessionID: ctx.sessionID, callID: ctx.callID },
         { env: {} },
       )
-      return {
+      return protectNamedDevChildEnv({
         ...process.env,
         ...extra.env,
-      }
+      })
     })
 
     const run = Effect.fn("ShellTool.run")(function* (

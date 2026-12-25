@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
+import { test } from "../utils/test"
 import { checksum } from "@wopal/ellamaka-core/util/encode"
 import type { SessionSettings, SessionSettingsPatch } from "@wopal/ellamaka-sdk/v2"
 import { mockOpenCodeServer } from "../utils/mock-server"

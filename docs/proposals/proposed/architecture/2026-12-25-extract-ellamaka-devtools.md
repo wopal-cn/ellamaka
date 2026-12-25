@@ -21,12 +21,12 @@ Status: proposed
 - [测试与验证设计](../../../DESIGN-testing-verification.md)：继续保持根测试分层入口、静态门禁、隔离规则（`home-preload` / `no-global-paths`）及 `.github/workflows/ci.yml` 与 `ci-local.sh` 对等契约，仅调整工具物理归属与引用路径。
 - [发布与分发设计](../../../DESIGN-distribution.md)：`packages/ellamaka-release` 保持仅承载构建、版本标识、清单、清理、上游锁、库存与 npm 发布；本提案不向其迁入任何开发或验证工具。
 - [测试质量与 CI 加固决策](../../implemented/testing/2026-11-26-test-quality-and-ci-hardening.md)：`TISO010` 及文件级 CI 覆盖防漂移门禁（`policy.test.ts`）的既定语义不变，随 `test-isolation/` 一并迁移。
-- [统一验证与隔离开发环境提案](../testing/2026-12-21-unify-verification-environments.md)：作为本提案的前置合并依赖——待该提案交付并合入 `main` 后，其引入的 `dev/`、`verify.ts`/`verify.test.ts` 及 `scripts/dev.sh`、`scripts/ci/verify.sh` 成为本提案搬迁输入。同时沿用其既有约束：开发工具通过包内明确服务边界复用领域能力，不深导入领域内部实现、不新增面向正式产品的 HTTP/SDK 接口、保持真实 shell 环境继承与零冗余锁。
+- [统一验证与隔离开发环境决策](../../implemented/testing/2026-12-21-unify-verification-environments.md)：作为本提案的前置合并依赖——待该提案交付并合入 `main` 后，其引入的 `dev/`、`verify.ts`/`verify.test.ts` 及 `scripts/dev.sh`、`scripts/ci/verify.sh` 成为本提案搬迁输入。同时沿用其既有约束：开发工具通过包内明确服务边界复用领域能力，不深导入领域内部实现、不新增面向正式产品的 HTTP/SDK 接口、保持真实 shell 环境继承与短时瞬态操作锁。
 - 既定静态检查范围：`.oxlintrc.json` 与 `.prettierignore` 仅排除继承的 `packages/opencode` 与 `packages/ui`（及生成产物），新建 `packages/ellamaka-devtools` 默认自动进入全仓 `oxlint` 与 `prettier` 检查。
 
 ## Proposal
 
-新增私有工作区包 `packages/ellamaka-devtools`（包名 `@wopal/ellamaka-devtools`，`private: true`），作为全仓开发编排、统一验证、质量门禁与测试分层入口的唯一归属地。实施排期在[统一验证与隔离开发环境提案](../testing/2026-12-21-unify-verification-environments.md)合入 `main` 之后，以一次完整迁移完成搬迁、解耦与引用更新，避免跨分支双份维护。
+新增私有工作区包 `packages/ellamaka-devtools`（包名 `@wopal/ellamaka-devtools`，`private: true`），作为全仓开发编排、统一验证、质量门禁与测试分层入口的唯一归属地。实施排期在[统一验证与隔离开发环境决策](../../implemented/testing/2026-12-21-unify-verification-environments.md)合入 `main` 之后，以一次完整迁移完成搬迁、解耦与引用更新，避免跨分支双份维护。
 
 本提案明确排除以下变更，保持既有契约不变：
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # scripts/lib/version.sh — shared build version resolution for ellamaka
 # CLI / Desktop / sidecar builds. Sourced by scripts/build.sh,
-# scripts/dev.sh and the release scripts.
+# scripts/dev-legacy.sh and the release scripts.
 #
 # Product version anchors (docs/DISTRIBUTION.md §3.2):
 #   CLI product     → packages/ellamaka-cli/package.json

@@ -34,7 +34,7 @@ import { BINARY_NAME } from "@wopal/ellamaka-brand/branding"
 import { SessionCommand } from "./cli/cmd/session"
 import { DbCommand } from "./cli/cmd/db"
 import { Global } from "@wopal/ellamaka-core/global"
-import { isWopalHomeLockedAtStartup } from "@wopal/ellamaka-core/wopal-home-env"
+import { isWopalHomeLockedAtStartup, resolveNamedDevWopalHome } from "@wopal/ellamaka-core/wopal-home-env"
 import { detectWopalSpace } from "@wopal/ellamaka-brand/detect"
 import { errorMessage } from "./util/error"
 import { PluginCommand } from "./cli/cmd/plug"
@@ -130,12 +130,16 @@ const cli = yargs(args)
     // paths. They do not initialize the runtime Home.
     if (command === "generate" || command === "dsh") return
 
+    // The named development fixed-Home contract must never fall back to the
+    // real user Home: reject a missing or non-canonical launch Home here,
+    // before any Runtime or product path uses the import-time default.
+    resolveNamedDevWopalHome(process.env)
+
     const serverCommand = SERVER_COMMANDS.has(command)
-    // A server trusts Setup state only when an explicit WOPAL_HOME is present:
-    // normal mode locks that Home immediately, while development mode (WOPAL_DEV=1)
-    // locks it at startup only if onboarding is already completed — otherwise the
-    // launch Home stays an editable first-page candidate so onboarding can still be
-    // debugged against an alternate Home without touching the user's shell profile.
+    // A server trusts Setup state only when an explicit WOPAL_HOME is present.
+    // Normal mode and a source/local development run (WOPAL_DEV=1) lock that Home
+    // immediately; other development launches lock it only once onboarding is
+    // completed, and never touch the user's shell profile.
     const explicitHome = Boolean(process.env.WOPAL_HOME?.trim())
     const setupState = serverCommand && explicitHome ? readSetupState(Global.Path.wopalHome) : undefined
     const completed = setupState?.status === "ok" && setupState.state.completed

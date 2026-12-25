@@ -23,12 +23,6 @@
       "count": 1
     },
     {
-      "file": "packages/ellamaka-app/script/e2e-local.ts",
-      "rule": "typescript-eslint(await-thenable)",
-      "message": "Unexpected iterable of non-Promise (non-\"Thenable\") values passed to promise aggregator.",
-      "count": 1
-    },
-    {
       "file": "packages/ellamaka-app/src/addons/serialize.ts",
       "rule": "typescript-eslint(no-unnecessary-type-conversion)",
       "message": "This type conversion does not change the type or value of the expression.",

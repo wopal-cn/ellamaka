@@ -100,19 +100,30 @@ export interface WopalSpaceHostOverrides {
   readonly github?: (wopalHome: string) => (path: string, cwd: string) => Promise<unknown>
   /** Test-only trusted host context; production still resolves Global.Path.wopalHome. */
   readonly host?: HostContext
-  /** Test-only Git runner for isolated Space operations without host gitconfig dependency. */
+  /** Optional Git runners for an isolated host without user Git configuration. */
   readonly spaceGit?: SpaceServiceOptions["git"]
+  readonly ontologyGit?: Parameters<typeof createOntologyService>[0]["git"]
+  /** A materialization-only host defers instance preparation to the actual Runtime. */
+  readonly prepareInstance?: boolean
 }
 
 const make = (overrides: WopalSpaceHostOverrides = {}) =>
   Effect.sync(() => {
     const build = (host: HostContext) => {
-      const ontology = createOntologyService({ host, ...(overrides.fork ? { fork: overrides.fork } : {}) })
+      const ontology = createOntologyService({
+        host,
+        ...(overrides.fork ? { fork: overrides.fork } : {}),
+        ...(overrides.ontologyGit ? { git: overrides.ontologyGit } : {}),
+      })
       const space = createSpaceService({
         host,
         ...(overrides.spaceGit ? { git: overrides.spaceGit } : {}),
-        prepareInstance: (input) => prepare(host.wopalHome, input),
-        inspectPreparation: (input) => preparationFacts(host.wopalHome, input.spacePath),
+        ...(overrides.prepareInstance === false
+          ? {}
+          : {
+              prepareInstance: (input) => prepare(host.wopalHome, input),
+              inspectPreparation: (input) => preparationFacts(host.wopalHome, input.spacePath),
+            }),
       })
       const queries = createPublicQueries({
         resolveSpace: (name) => {

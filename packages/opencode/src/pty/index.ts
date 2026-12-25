@@ -11,6 +11,7 @@ import { PtyID } from "./schema"
 import { PtyCommand } from "./command"
 import { Effect, Layer, Context, Schema, Types } from "effect"
 import { NonNegativeInt, PositiveInt } from "@wopal/ellamaka-core/schema"
+import { isNamedDevHomeLocked, protectNamedDevChildEnv } from "@wopal/ellamaka-core/wopal-home-env"
 
 const BUFFER_LIMIT = 1024 * 1024 * 2
 const BUFFER_CHUNK = 64 * 1024
@@ -212,21 +213,22 @@ export const makeLayer = (graceMs: number = DEFAULT_GRACE_MS) =>
       const cfg = yield* config.get()
       const id = PtyID.ascending()
       const command = input.command || Shell.preferred(cfg.shell)
-      const args = input.args || []
-      if (Shell.login(command)) {
+      const isolated = isNamedDevHomeLocked()
+      const args = isolated ? [...Shell.noProfileArgs(command), ...(input.args ?? [])] : (input.args ?? [])
+      if (!isolated && Shell.login(command)) {
         args.push("-l")
       }
 
       const cwd = input.cwd || s.dir
       const shell = yield* plugin.trigger("shell.env", { cwd }, { env: {} })
-      const env = {
+      const env = protectNamedDevChildEnv({
         ...process.env,
         ...input.env,
         ...shell.env,
         TERM: "xterm-256color",
         COLORTERM: "truecolor",
         OPENCODE_TERMINAL: "1",
-      } as Record<string, string>
+      }) as Record<string, string>
 
       if (process.platform === "win32") {
         env.LC_ALL = "C.UTF-8"

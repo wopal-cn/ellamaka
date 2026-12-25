@@ -12,6 +12,8 @@ import {
   getCapturedSidecarExperimentalConfig,
   stripSidecarOpencodeEnv,
 } from "./sidecar-credentials"
+import { protectNamedDevChildEnv, stripNamedDevIsolationEnv } from "@wopal/ellamaka-core/wopal-home-env"
+import { isNamedDevLaunch } from "./dev-launch"
 
 export type WslConfig = { enabled: boolean }
 
@@ -134,6 +136,10 @@ export function setWslConfig(config: WslConfig) {
 export type DesktopHostEnvironment = {
   home: string
   env: Record<string, string>
+  /** Target test Space for a named development launch; absent otherwise. */
+  space?: string
+  /** Whether `home` came from an explicit launch/shell WOPAL_HOME (false for local-dev default fallback). */
+  homeExplicit?: boolean
 }
 
 export async function spawnLocalServer(
@@ -147,8 +153,10 @@ export async function spawnLocalServer(
   const paths = resolveDesktopProductPaths(host.home)
   const fork: SidecarFork = options.fork ?? ((...args) => utilityProcess.fork(...args))
   const child = fork(sidecar, [], {
-    cwd: process.cwd(),
-    env: createSidecarEnv(password, host),
+    // A named development launch runs the Sidecar against its target test
+    // Space; every other launch keeps the Main process working directory.
+    cwd: host.space ?? process.cwd(),
+    env: createSidecarEnv(password, host, app.isPackaged),
     serviceName: SIDECAR_SERVICE_NAME,
     stdio: "pipe",
     // Node otherwise prints process warnings directly to stderr even when the
@@ -345,8 +353,19 @@ function resolveBundledPnpmDir(): string | undefined {
   return appPath ? join(appPath, "resources", "pnpm") : undefined
 }
 
-export function createSidecarEnv(password: string, host: DesktopHostEnvironment): Record<string, string> {
-  const env = { ...host.env }
+export function createSidecarEnv(
+  password: string,
+  host: DesktopHostEnvironment,
+  packaged: boolean = app.isPackaged,
+): Record<string, string> {
+  const base = { ...host.env }
+  const named = isNamedDevLaunch(packaged, base)
+  const sanitized = named ? stripNamedDevIsolationEnv(base) : base
+  // Preserve and re-assert the named development fixed-Home contract on the
+  // sidecar child environment; shellEnv filtering and other child overrides
+  // cannot redirect its Home or shell roots.
+  const env = protectNamedDevChildEnv(sanitized, { source: sanitized, installationLocal: !packaged })
+  const omitImplicitHome = !packaged && env.WOPAL_DEV === "1" && host.homeExplicit === false
   delete env.DEBUG
   if (process.platform === "linux") delete env.LD_PRELOAD
   // The login shell may carry sidecar-only OPENCODE_* values (e.g. a developer
@@ -357,8 +376,10 @@ export function createSidecarEnv(password: string, host: DesktopHostEnvironment)
   // Desktop-owned values are applied.
   captureSidecarExperimentalConfig(env)
   const pnpmDir = resolveBundledPnpmDir()
+  const baseEnv = stripSidecarOpencodeEnv(env)
+  if (omitImplicitHome) delete baseEnv.WOPAL_HOME
   return Object.assign(
-    stripSidecarOpencodeEnv(env),
+    baseEnv,
     {
       ELLAMAKA_SERVER_USERNAME: "ellamaka",
       ELLAMAKA_SERVER_PASSWORD: password,
@@ -367,10 +388,10 @@ export function createSidecarEnv(password: string, host: DesktopHostEnvironment)
       OPENCODE_DISABLE_EMBEDDED_WEB_UI: "true",
       OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true",
       OPENCODE_EXPERIMENTAL_FILEWATCHER: "true",
-      // The product root is an explicit Desktop startup parameter, independent
-      // of the shellEnv mode/list: the sidecar always runs against the root this
-      // run resolved.
-      WOPAL_HOME: host.home,
+      // Explicit/packaged launches always pin WOPAL_HOME. An ordinary local-dev
+      // launch that fell back to the default Home leaves it unset so Setup
+      // keeps onboarding Home selection unlocked.
+      ...(omitImplicitHome ? {} : { WOPAL_HOME: host.home }),
       // Official rc.1 packages resolve their harness home through $DSH_HOME
       // directly (e.g. dsh-agent-presets' user preset root), bypassing every
       // ctx/config seam the integration owns. Point it at the official-layout

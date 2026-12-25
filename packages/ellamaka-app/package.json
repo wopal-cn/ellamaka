@@ -21,13 +21,13 @@
     "check:test-order-isolation": "bun run script/check-test-order-isolation.ts",
     "lint:css": "stylelint \"src/**/*.css\"",
     "test": "bun run test:unit",
-    "test:ci": "mkdir -p test-results/unit && bun test --conditions=browser --path-ignore-patterns '**/script/fixtures/**' ./src ./script --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-app}\" && bun test --conditions=browser --path-ignore-patterns '**/script/fixtures/**' ./src ./script --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-app}\"/junit.xml",
     "test:unit": "bun test --conditions=browser ./src",
     "test:unit:watch": "bun test --conditions=browser --watch ./src",
-    "test:e2e": "playwright test",
-    "test:e2e:local": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
-    "test:e2e:report": "playwright show-report e2e/playwright-report"
+    "test:e2e": "bun --no-env-file script/e2e-runner.ts",
+    "test:e2e:local": "bun --no-env-file script/e2e-runner.ts",
+    "test:e2e:ui": "bun --no-env-file script/e2e-runner.ts --ui",
+    "test:e2e:report": "bun --no-env-file script/e2e-runner.ts --report"
   },
   "license": "MIT",
   "devDependencies": {

@@ -71,13 +71,15 @@ Browser and Desktop share the Workbench. Run `ellamaka web` and open the address
 | Action            | Command                                          |
 | ----------------- | ------------------------------------------------ |
 | Start TUI         | `./scripts/dev.sh tui`                           |
-| Start Workbench   | `./scripts/dev.sh serve`                         |
+| Start Workbench   | `./scripts/dev.sh web`                           |
 | Start Desktop dev | `./scripts/dev.sh desktop`                       |
 | Build CLI binary  | `./scripts/build.sh cli`                         |
 | Build Desktop app | `./scripts/build.sh desktop`                     |
 | Branded build     | `bun packages/ellamaka-release/src/cli/build.ts` |
 | Type check        | `bun typecheck`                                  |
 | Browse API docs   | `bun ./scripts/scalar-doc.ts`                    |
+
+`dev.sh` uses a named isolated environment (default `dev`). Use `scripts/dev.sh help` to select an environment or source worktree, and `scripts/ci/verify.sh --list` to inspect verification commands. See [scripts/README.md](scripts/README.md) for setup and the specialized `dev-legacy.sh` entry.
 
 See `AGENTS.md` for details.
 

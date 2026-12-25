@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, type Page } from "@playwright/test"
+import { test } from "../utils/test"
 import { mockOpenCodeServer } from "../utils/mock-server"
 
 test.use({ actionTimeout: 10_000 })

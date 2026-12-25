@@ -1,5 +1,5 @@
 #!/bin/bash
-# Desktop CDP port wiring shared by scripts/dev.sh and its tests.
+# Desktop CDP port wiring shared by scripts/dev-legacy.sh and its tests.
 #
 # The port has three sources, in precedence order:
 #   1. explicit argument to `desktop --cdp-debug <port>`

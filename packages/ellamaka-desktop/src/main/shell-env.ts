@@ -4,6 +4,13 @@ import { homedir, userInfo } from "node:os"
 import { basename, isAbsolute, join, normalize } from "node:path"
 import type { Readable } from "node:stream"
 import { parse } from "jsonc-parser"
+import { app } from "electron"
+import {
+  protectNamedDevChildEnv,
+  resolveNamedDevWopalHome,
+  stripNamedDevIsolationEnv,
+} from "@wopal/ellamaka-core/wopal-home-env"
+import { isNamedDevLaunch, requireNamedDevHome, resolveDevSpace } from "./dev-launch"
 import { getLogger } from "./logging"
 
 const DEFAULT_TIMEOUT_MS = 5_000
@@ -131,22 +138,42 @@ export async function loadShellEnv(_shell: string, options: LoadShellEnvOptions 
 }
 
 export async function resolveDesktopHostEnvironment(
-  options: LoadShellEnvOptions & { shell?: Record<string, string> | null } = {},
-): Promise<{ home: string; env: Record<string, string> }> {
+  options: LoadShellEnvOptions & { shell?: Record<string, string> | null; packaged?: boolean } = {},
+): Promise<{ home: string; env: Record<string, string>; space?: string; homeExplicit?: boolean }> {
   const inherited = { ...(options.inherited ?? inheritedEnv()) }
+  const packaged = options.packaged ?? app.isPackaged
   const homeDir = options.homeDir ?? homedir()
+  const namedHome = isNamedDevLaunch(packaged, inherited) ? requireNamedDevHome(inherited) : undefined
+  const localDev = !packaged && inherited.WOPAL_DEV === "1"
+  // Validate an explicit launch Home for ordinary local dev too, instead of
+  // silently normalizing or falling back to the real user Home.
+  const explicitInheritedHome =
+    namedHome ??
+    (localDev && inherited.WOPAL_HOME?.trim()
+      ? resolveNamedDevWopalHome(inherited, { installationLocal: true })
+      : undefined)
+  // A named development launch also pins the target test Space for its
+  // Sidecar; the launcher validates it before Electron starts.
+  const space = resolveDevSpace(packaged, inherited)
   const shell =
-    "shell" in options
-      ? (options.shell ?? null)
-      : (options.platform ?? process.platform) === "win32"
-        ? null
-        : await loadShellEnv("", { ...options, inherited })
+    namedHome !== undefined
+      ? // A named development launch owns its Home and shell environment; a
+        // login shell probe would reintroduce the real user's profile.
+        null
+      : "shell" in options
+        ? (options.shell ?? null)
+        : (options.platform ?? process.platform) === "win32"
+          ? null
+          : await loadShellEnv("", { ...options, inherited })
   const root = (value?: string) => {
     if (!value?.trim()) return undefined
     const expanded = value.startsWith("~/") ? join(homeDir, value.slice(2)) : value
     return isAbsolute(expanded) ? normalize(expanded) : undefined
   }
-  const home = root(inherited.WOPAL_HOME) ?? root(shell?.WOPAL_HOME) ?? join(homeDir, ".wopal")
+  const resolvedInheritedHome = explicitInheritedHome ?? root(inherited.WOPAL_HOME)
+  const resolvedShellHome = root(shell?.WOPAL_HOME)
+  const homeExplicit = namedHome !== undefined || resolvedInheritedHome !== undefined || resolvedShellHome !== undefined
+  const home = resolvedInheritedHome ?? resolvedShellHome ?? join(homeDir, ".wopal")
   const file = join(home, "config", "settings.jsonc")
   let text: string | undefined
   try {
@@ -168,9 +195,9 @@ export async function resolveDesktopHostEnvironment(
     if (policy.mode === "allowlist" || policy.mode === "denylist") mode = policy.mode
     if (Array.isArray(policy.list)) list = policy.list.filter((value): value is string => typeof value === "string")
   }
-  const env = { ...inherited }
+  const env = namedHome !== undefined ? stripNamedDevIsolationEnv({ ...inherited }) : { ...inherited }
   for (const [key, value] of Object.entries(shell ?? {})) {
-    if (key === "WOPAL_HOME" || PROBE_ONLY_KEYS.has(key)) continue
+    if (key === "WOPAL_HOME" || (localDev && key === "WOPAL_DEV") || PROBE_ONLY_KEYS.has(key)) continue
     const matches = list.some((pattern) =>
       pattern.endsWith("*") ? key.startsWith(pattern.slice(0, -1)) : key === pattern,
     )
@@ -178,8 +205,23 @@ export async function resolveDesktopHostEnvironment(
     if (mode === "denylist" && matches) continue
     env[key] = value
   }
-  env.WOPAL_HOME = home
-  return { home, env }
+  if (namedHome !== undefined) {
+    // Re-apply the launcher-owned fixed-Home contract after shellEnv filtering
+    // so neither a shell value nor a policy override can redirect it.
+    Object.assign(env, protectNamedDevChildEnv(env, { installationLocal: true, source: inherited }))
+  } else if (localDev) {
+    env.WOPAL_DEV = "1"
+  }
+  // Keep an internally defaulted local-dev Home out of `env.WOPAL_HOME` so the
+  // Sidecar/Setup layer keeps onboarding Home selection unlocked.
+  if (localDev && !homeExplicit) delete env.WOPAL_HOME
+  else env.WOPAL_HOME = home
+  return {
+    home,
+    env,
+    ...(space === undefined ? {} : { space }),
+    ...(localDev ? { homeExplicit } : {}),
+  }
 }
 
 function probe(

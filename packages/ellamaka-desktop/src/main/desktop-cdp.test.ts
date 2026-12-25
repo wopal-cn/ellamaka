@@ -67,7 +67,7 @@ function planDesktop(args: string[], env: Record<string, string> = {}): DesktopP
   const script = `
     set -euo pipefail
     ps() { printf '123\n'; }
-    source ./scripts/dev.sh
+    source ./scripts/dev-legacy.sh
     DEV_DIR="$CDP_TEST_DIR"
     DESKTOP_LOG="$CDP_TEST_DIR/desktop.log"
     require_stopped() { :; }
@@ -125,7 +125,7 @@ function planDesktop(args: string[], env: Record<string, string> = {}): DesktopP
   }
 }
 
-describe("dev.sh wires the selected port to the real consumers", () => {
+describe("dev-legacy.sh wires the selected port to the real consumers", () => {
   test("a custom --cdp-debug port reaches the check, the env, and the ledger", () => {
     const plan = planDesktop(["--cdp-debug", "9333"])
     expect(plan.freePorts).toEqual(["5173", "9333"])

@@ -1,7 +1,7 @@
 # DESIGN — Config Consumption
 
 > **Status**: Active
-> **Updated**: 2026-12-14
+> **Updated**: 2026-12-23
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -40,7 +40,7 @@ Workbench 管理的 General 实例与 WopalSpace 实例统一从产品内置默�
 
 ## Bootstrap ShellEnv and Global Gateway
 
-- **Desktop 启动前读取**：Desktop Main 按“显式继承环境变量 → shell 恢复值 → 默认 `~/.wopal`”确定唯一 `home`，直读 `<home>/config/settings.jsonc` 的 `wopal.execution.shellEnv`（支持 `inherit`/`allowlist`/`denylist`）并固定写回 `WOPAL_HOME` 供后续目录探测与 sidecar 启动/重启复用（详细边界见 [Desktop Host Environment](./DESIGN-desktop.md#desktop-host-environment)），不等待 Server 且不读取 `wopal.execution.execWritableRoots`。
+- **Desktop 启动前读取**：Desktop Main 按“显式继承环境变量 → shell 恢复值 → 默认 `~/.wopal`”确定唯一 `home`，直读 `<home>/config/settings.jsonc` 的 `wopal.execution.shellEnv`（支持 `inherit`/`allowlist`/`denylist`）并固定写回 `WOPAL_HOME` 供后续目录探测与 sidecar 启动/重启复用（详细边界见 [Desktop Host Environment](./DESIGN-desktop.md#desktop-host-environment)），不等待 Server 且不读取 `wopal.execution.execWritableRoots`。命名开发启动（未打包、`ELLAMAKA_DESKTOP_DEV=1`、`WOPAL_DEV=1` 且注入 `ELLAMAKA_DEV_USER_DATA`）跳过 shell 探测，直接以启动器校验过的绝对 `WOPAL_HOME` 为 `home` 并仍按同一 `shellEnv` 策略筛选继承环境；策略和 Shell 值不能覆盖该 Home 或启动时的 `HOME`/`ZDOTDIR`/`TMPDIR`/`XDG_*`，非法 Home 启动失败；打包版保持原有选择语义。
 - **Workbench 沙箱判据**：仅当 `/global/health` 报告 `dsh.tools === "ready"` 且 `effective.wopal.pluginConfig["dsh-adapter"]?.sandbox?.enabled === true` 时提供 DSH 沙箱模式，默认取 `sandbox.mode`。
 - **全局 Gateway 连接**：读取全局 `$WOPAL_HOME/config/settings.jsonc` 的 `wopal.gateway`（`baseURL` 仅限 HTTPS 或回环 HTTP，且仅从磁盘 Auth 凭证解析绑定匹配地址的密钥，忽略 `OPENCODE_AUTH_CONTENT` 及空间级覆盖）；保存时先校验并读取候选模型目录，然后在连接锁内协调 Auth 凭据与 JSONC 设置写入；清除连接同时移除设置和凭据。保存后进程内按需刷新，无需重启 Server。
 
@@ -57,6 +57,7 @@ Workbench 管理的 General 实例与 WopalSpace 实例统一从产品内置默�
 - **类型校验失败关闭**：合并阶段 `wopal.pluginConfig` 或其子节点若非纯对象（字符串、数组或 `null`），直接报错并指明文件路径与键名，禁止静默降级为默认值。
 - **作用域拒写保护**：对空间公共配置文件、非 `global` target 或未注册的写入键发起 `PATCH /config-v2` 时拒绝写入并保持原文件逐字节不变。
 - **状态生效边界**：`wopal.dsh.web.enabled` 磁盘更新返回 `restart-required`，Workbench 以 `/global/health.dsh.web` 为唯一运行时真值，不把配置写入伪装为已启动容器。
+- **开发启动的 Home 锁定**：本地（`InstallationLocal`）Runtime 在 `WOPAL_DEV=1` 且显式指定 `WOPAL_HOME` 时，`isWopalHomeLockedAtStartup` 不依赖 Setup 完成状态即锁定该 Home，非规范绝对路径直接拒绝、不回退真实用户 Home。非本地或未显式指定 `WOPAL_HOME` 的开发启动保持原有选择语义（仅 Setup 完成后锁定）。
 
 ## References
 

@@ -13,12 +13,13 @@
  *   SCALAR_PORT=8080 SCALAR_API=http://127.0.0.1:3000 bun run scripts/scalar-doc.ts
  *
  * "Try it out" proxies to ellamaka, so start the backend first with
- * `./scripts/dev.sh serve` (default 127.0.0.1:4096).
+ * `./scripts/dev-legacy.sh serve` (default 127.0.0.1:4096).
  */
 
 import { serve } from "bun"
 import { generatedOpenApi } from "../packages/opencode/src/server/routes/instance/httpapi/openapi"
 
+const HOST = process.env.SCALAR_HOST || "127.0.0.1"
 const PORT = Number(process.env.SCALAR_PORT) || 4100
 const API_SERVER = process.env.SCALAR_API || "http://127.0.0.1:4096"
 const SPEC_PATH = "/api/doc.json"
@@ -49,6 +50,7 @@ const HTML = `<!DOCTYPE html>
 </html>`
 
 serve({
+  hostname: HOST,
   port: PORT,
   async fetch(req) {
     const url = new URL(req.url)
@@ -102,7 +104,7 @@ serve({
   },
 })
 
-const page = `http://localhost:${PORT}`
+const page = `http://${HOST}:${PORT}`
 
 if (OPEN_BROWSER) {
   const command =

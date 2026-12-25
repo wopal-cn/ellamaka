@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test"
+import { readAppE2eEnvironment } from "./run-environment"
 
 const emptyList = new Set([
   "/global/session/status",
@@ -103,12 +104,12 @@ export async function mockOpenCodeServer(page: Page, config: MockServerConfig) {
     "/session": config.sessions,
   }
   const spaces = config.spaces ?? []
+  const target = readAppE2eEnvironment().serverOrigin
 
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url())
     const requestPath = url.pathname
-    const targetPort = process.env.PLAYWRIGHT_SERVER_PORT ?? "4096"
-    if (url.port !== targetPort) return route.fallback()
+    if (url.origin !== target) return route.fallback()
     if (requestPath === "/wopal-space/setup/inspect") {
       return json(route, {
         home: { binding: { locked: true } },

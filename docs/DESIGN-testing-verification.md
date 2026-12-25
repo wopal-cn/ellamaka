@@ -1,7 +1,7 @@
 # DESIGN — Testing and Verification
 
 > **Status**: Active
-> **Updated**: 2026-12-19
+> **Updated**: 2026-12-23
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -13,17 +13,19 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 
 ## Run the Right Checks
 
-从仓库根目录选择适用命令。仓库当前使用 Bun 包脚本与根测试分层入口，而非 Gateway 的场景驱动 verify.sh；不把未实现的统一场景映射写成现有能力。
+从任意目录调用目标 checkout 的 `scripts/ci/verify.sh --list`，查看命令、受支持的包/测试层级、全量项目与前置条件。Agent 按改动的行为和依赖选跑；入口不从 Git diff 推断业务场景。
 
 | 改了什么 | 怎么验 |
 | --- | --- |
 | 只改普通设计文档 | 运行文档结构门禁 `python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict` 与 `git diff --check`；可执行示例和测试夹具变动按实际行为检查。 |
 | 普通 TypeScript 功能或修复 | 运行所属包的 typecheck、适用 lint/format 门禁及最低成本的行为测试；多包调用边界需要验证真实协作。 |
-| 单元、集成或浏览器主链路 | `bun run packages/opencode/script/run-tests-root.ts --layer <unit|integration|e2e> --package <包名>`；受支持的包和分层由 [根测试入口](../packages/opencode/script/run-tests-root.ts) 决定。不支持的显式组合报错；all 仅运行支持该层的包。其它包使用自身 package.json 中的测试入口。 |
+| 单元、集成或浏览器主链路 | `scripts/ci/verify.sh check --package <包名> --layer <unit|integration|e2e>`；受支持的包和分层由 [根测试入口](../packages/opencode/script/run-tests-root.ts) 决定。不支持的显式组合报错；all 仅运行支持该层的包。其它包使用自身 package.json 中的测试入口。 |
 | 测试、fixture、preload 或测试配置 | 先运行 `bun run check:test-isolation`，再运行包内和根入口适用测试，核对新增测试确实进入该层。 |
 | 官方 App 私有 BFF 或浏览器交互 | App 的 `check:bff`、`check:workbench-boundaries` 及包内测试；浏览器主链路运行 `bun run --cwd packages/ellamaka-app test:e2e`（含 `e2e/regression/workbench-chat-reliability.spec.ts` 验证状态弹层稳定性与实时尾部迁移锚点），仅在需要 UI 真实交互证据时扩大覆盖。 |
-| 共享验证基础、分层运行器、依赖或影响无法局限 | `bun run ci:local` 复刻夜间 CI；检查相关门禁自身的测试和实际用例覆盖。 |
+| 共享验证基础、分层运行器、依赖或影响无法局限 | `scripts/ci/verify.sh full` 执行全量验证；`bun run ci:local` 复用全量定义并准备依赖与 Chromium。 |
 | DSH、Desktop 原生宿主或发布路径 | DSH 升级运行 `generate-dsh-runtime-manifest.ts --check`、`check-dsh-home-generation.ts` 与 Cordis `test:contracts` / `test:tools` / `test:ci`；Desktop 与 CLI 打包、托管 Node / 内置 pnpm 闭包安装、跨进程冲突及迁移恢复在目标 OS 隔离 Home 上验证，mock 或静态检查不能代替。 |
+
+`gate` 只执行 L0；`check` 只执行所选包和层级；`e2e` 运行根 runner 声明的 Runtime 与 App 端到端套件，不启动其他层级。单文件调试用所属包原入口。
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 
@@ -32,6 +34,18 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 macOS 已安装制品的调试入口是 [desktop-debug.sh](../scripts/desktop-debug.sh)，不替代源码开发入口 `dev.sh desktop`。脚本以 Main、Beta 或 prod（stable）对应的已安装应用为目标，固定回环地址 `127.0.0.1`，从 9222 或指定端口起有界顺延。运行中的应用须先正常退出；端口冲突不终止其他进程。仅在监听 PID、回环地址与 CDP 响应均验证通过时报告成功。`status` 查询实际进程和连接地址，不依赖 PID 文件。应用退出释放原生 CDP 端口，调试会话由 Agent 独立清理。该入口不改变打包版应用的默认启动行为。
 
 脚本是 `scripts/` 下的便利工具，不配自动化测试：端口顺延、进程和监听归属判断、启动参数及失败处理经代码评审把关，脚本行为与真实安装版、CDP 客户端连接一并在获授权的目标 macOS 宿主上冒烟验证，覆盖启动、状态查询与失败路径。
+
+## Named Development Environments
+
+`scripts/dev.sh` 调用仓库内的[开发工具](../packages/opencode/script/dev/cli.ts)（[统一验证与隔离开发环境决策](./proposals/implemented/testing/2026-12-21-unify-verification-environments.md)）。工具管理命名环境的目录、初始化、进程与候选本体切换。普通 Space 和本体操作仍由 [WopalSpace](./DESIGN-wopalspace.md) 提供，命名环境不是产品服务或公共 SDK 的资源类型。
+
+服务监听端口沿用旧版偏好并自动顺延以隔离并发环境：Web 优先 `4096`（backend）、`3000`（frontend）、`4100`（doc，`--with-doc`）、`9222`（cdp）；Desktop 优先 `4097`（sidecar）、`5173`（renderer）、`9222`（cdp）。`web` 支持 `--backend-only`（跳过 Workbench，与 `--cdp-debug` 互斥）与 `--with-doc`（启动回环 Scalar API 文档）；`desktop` 默认每次重建 Sidecar 与图标，传 `--no-rebuild` 复用当前 worktree 已有构建；`tui` 支持 `-a`/`--attach` 连接本环境 `web` 后端（未启动时自动先启动 `web`；若 TUI 启动失败仅清理本次自动启动的 `web`，不影响原本已运行的 `web`；正常退出保留 `web`）及 `--cwd <dir>` 指定工作目录（默认本环境 `space/`）。占用时按端口递增探测最多 100 个端口，必要时回退临时端口，实际绑定仍以登记和 `strictPort` 核验为准。`status` 与 `web`/`desktop` 启动提示默认输出人类可读摘要，传 `--json` 输出结构化 JSON 供脚本消费。
+
+命名环境进程继承调用者的 shell 环境（`HOME`、`PATH`、git、ssh 等），只注入 `WOPAL_HOME`、`DSH_HOME`、`WOPAL_DEV=1`、`WOPAL_DEBUG_LOG_DIR`，丢弃继承来的其他 `WOPAL_*`/`DSH_*`/`ELLAMAKA_*` 变量以及可绕过隔离 Home 的 `OPENCODE_DB`、`OPENCODE_CONFIG`、`OPENCODE_CONFIG_CONTENT`、`OPENCODE_CONFIG_DIR`、`OPENCODE_AUTH_CONTENT`、`OPENCODE_TEST_HOME`、`OPENCODE_TEST_MANAGED_CONFIG_DIR`，不另造操作系统主目录或临时目录。环境状态以 `runtime/<service>.json` 登记、进程身份与实际监听核验；`init`/`start`/`stop`/`restart`/`switch`/`remove` 变更期间通过短时 `Flock` 原子操作锁（瞬态 `.locks`，释放即移除）串行化，不跨服务运行期或 TUI 前台持有，并发冲突直接拒绝而不覆盖登记或误删资源。`stop`/`restart web` 先终止 watcher 再清理，`stop` 先请求正常退出并留出十余秒让 DSH 释放租约。Web 的 watcher 只监视后端运行时源码，开发工具自身（`script/`）的修改不触发重载。
+
+`init` 用经过校验的本机完整本体作为来源。工具通过现有 Ellamaka SDK 调用 Setup 和 Space 操作，在进程内派发请求，不监听端口、不启动 Runtime。Setup 安装独立的 `file://` clone 并写入 Home 基础配置；工具禁用 clone 的 origin push，然后以 `main` 为基线注册 `dev-space`，保存 Gateway dev 连接。Setup 核对 foundation、ontology 和 space 的实时事实后才完成；不探测外部认证，也不把初始化完成当作 Runtime 已就绪。中途失败保留已建资源，修正后可重试；重复初始化保留已有数据和候选分支。
+
+`ontology switch` 要求全部服务停止。工具更新隔离 clone 的 `main`，检出明确的本地候选分支，并用领域通用装配计算调整当次稀疏范围与插件引用。`space/dev-space` 的引用和持久装配选择保持不变，切回该分支时恢复原装配。脏树、分叉及不兼容的装配会被拒绝；切换若中断，工具保留 `runtime/ontology-switch.json` 并阻止启动，等待用户重试原目标或切回注册分支。
 
 ## Add Verification with the Feature
 
@@ -98,6 +112,10 @@ Prettier（semi:false、printWidth:120）覆盖自有 workspace 包、脚本及�
 
 隔离以可控替身和独立环境为前提，不使用真实用户 Home、真实凭据、生产实例或模型服务。测试应等待可观察的事件或状态，并在失败路径确认资源清理；具体规则和检测能力如下。
 
+### Browser Run Isolation
+
+App `test:e2e` 每次创建自己的临时根、Vite 监听和受控 mock 原点。浏览器访问、前端连接与 `/dsh` 代理只指向当次资源；不借用外部 Runtime 或固定端口。未处理的后端请求由失败关闭的 mock 拦住并记为失败。并发运行各写自己的 HTML、JUnit、trace、截图和日志；报告命令须传入明确目录。Playwright 不自动重试，失败保留 trace。测试中断先退出所属浏览器和 Vite 进程组，再关闭 mock；清理失败不能报告成功。需要用真实 Chromium 复核双并发、端口 `5173` 占用及中断清理时，单独运行 `packages/ellamaka-app/script/verify-e2e-isolation.ts`（不纳入日常 `test:ci`）。
+
 ### Isolation Hierarchy
 
 测试优先按以下顺序选择隔离方式：
@@ -155,7 +173,9 @@ integration 分层由 opencode/script/run-tests.ts、ellamaka-cordis/package.jso
 
 ### Nightly CI and Local Parity
 
-.github/workflows/ci.yml（夜间/手动 Linux runner）与 packages/opencode/script/ci-local.sh 通过 ci-workflow.test.ts、ci-local-parity-integration.test.ts 校验一致。两者依序执行静态门禁、单元/集成测试（bunx turbo run test:ci 与 scripts/lib/*.test.ts）、check:test-order-isolation、E2E（planLayer("e2e", "all")：opencode 与 ellamaka-app Playwright，使用 mock 传输，无 continue-on-error 兜底）。policy.test.ts 检查仓库所有非 E2E 测试文件都在 CI 无条件执行。
+夜间与手动 CI 在 Linux 按 `checks`、`slow`、`e2e` 拆作业。三者与本地 `full` 消费同一套执行定义，文件级 CI 覆盖检查追踪各无条件作业执行的实际命令。`full` 包含 L0、门禁自身测试、DSH 冷进程回归、所有包的 `test:ci`、根脚本测试、顺序隔离、端到端和适用宿主的 DSH 工具检查。Turbo 强制执行任务；有缓存命中、无用例或缺包的输出不是新的通过证据。
+
+验证入口按运行分配 OS Home、临时目录、缓存和包级 JUnit 路径。Linux CI 的系统沙箱准备留在慢作业；本地 Linux 入口只探测已准备宿主。macOS 需要真实 `sandbox-exec` 能力，探测失败报告 `BLOCKED` 和未执行项，由宿主权限决定能否继续，验证程序不另起脱离当前权限的进程。执行器拒绝部分通过与未登记跳过（Playwright 不允许 `skipped`/`failed`/`flaky`/`interrupted`/`did not run`；Bun/Turbo 不允许 `fail`/`todo` 及未在 `verify.ts` 显式登记的 `skip`，目前仅登记 `@wopal/ellamaka` 的 18 个既有跳过用例）；收到 `SIGINT`/`SIGTERM` 时对子进程组执行有界 `SIGTERM → SIGKILL` 并回收管道后以非零状态退出。
 
 ## Data and State Model
 
@@ -172,7 +192,7 @@ integration 分层由 opencode/script/run-tests.ts、ellamaka-cordis/package.jso
 
 ## Delivery Evidence
 
-记录候选与交付基线、运行环境、实际执行命令、测试结果和未验证项。检查输出应能证明预期测试真实执行；门禁失败必须阻止交付，不能将零用例、静态检查通过或依赖缺失误报为行为测试通过。夜间与本地验证的步骤由实际脚本和策略测试核对；在 macOS 受限沙箱中不能可靠验证系统 sandbox 时，应在获授权的目标宿主另验，不借用真实用户环境。
+记录候选与交付基线、运行环境、实际执行命令、测试结果和未验证项。入口区分 `PASS`、`FAIL`、`BLOCKED`、`N/A`；失败或阻断非零退出。未提交内容只作为调试证据。检查输出应能证明预期测试真实执行；门禁失败必须阻止交付，不能将零用例、静态检查通过或依赖缺失误报为行为测试通过。夜间与本地验证的步骤由实际脚本和策略测试核对；在 macOS 受限沙箱中不能可靠验证系统 sandbox 时，应在获授权的目标宿主另验，不借用真实用户环境。
 
 同一候选且验证范围与环境未改变时可复用可信证据；候选或影响范围变化后补验受影响项。自动化结果不等于用户验收或授权发布。未运行的测试、真实 GUI、原生宿主和外部依赖行为必须明确标注。
 

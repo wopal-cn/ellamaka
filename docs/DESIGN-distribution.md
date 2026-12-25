@@ -143,6 +143,8 @@ Schema v2（`packages/ellamaka-release/src/manifest.ts`、identity.ts）为 CLI/
 | 安装来源缓存 | `$WOPAL_HOME/ellamaka/state/ellamaka-install.json` | 非权威本地安装缓存 |
 | DSH 备份及闭包锁 | `$WOPAL_HOME/dsh/`（closures、home）与 `$WOPAL_HOME/backups/dsh/` | CorePreparation/Cordis，按 closureVersion 保护 |
 
+发布工具包的 `test:ci` 使用[验证入口分配的当次 JUnit 路径](DESIGN-testing-verification.md#nightly-ci-and-local-parity)；这不改变制品构建与发布验证边界。
+
 ## Business Rules and Failure Boundaries
 
 1. manifest.json 已提交的制品和产品 tag 不可变；缺陷通过新版本或同渠道整版本撤回处理。

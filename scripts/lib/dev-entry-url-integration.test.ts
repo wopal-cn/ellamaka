@@ -24,7 +24,7 @@ async function runDevEntryUrl(opts: {
   const arg2 = opts.backendPort !== undefined ? String(opts.backendPort) : ""
   const script = `
     set -euo pipefail
-    source "$REPO_ROOT/scripts/dev.sh"
+    source "$REPO_ROOT/scripts/dev-legacy.sh"
     BACKEND_LOG=${JSON.stringify(opts.backendLogPath)}
     dev_entry_url ${JSON.stringify(String(opts.frontendPort))} ${JSON.stringify(arg2)}
   `
@@ -51,7 +51,7 @@ function withTempLog(initial?: string): { dir: string; logPath: string } {
   return { dir, logPath }
 }
 
-describe("dev.sh dev_entry_url", () => {
+describe("dev-legacy.sh dev_entry_url", () => {
   test("queries live backend setup state during initial serve even before log flush", async () => {
     let locked = true
     let completed = true

@@ -17,7 +17,7 @@
   "scripts": {
     "typecheck": "tsgo -b",
     "test": "bun test --conditions=browser --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit src",
-    "test:ci": "mkdir -p test-results/unit && bun test --conditions=browser --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit --timeout 30000 src --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-desktop}\" && bun test --conditions=browser --preload ./test/preload.ts --preload ./electron-mock.ts --force-exit --timeout 30000 src --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-desktop}\"/junit.xml",
     "predev": "bun ./scripts/predev.ts",
     "dev": "electron-vite dev",
     "prebuild": "bun ./scripts/prebuild.ts",

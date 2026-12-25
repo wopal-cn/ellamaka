@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import path from "node:path"
+import { jobSteps } from "../verify"
 import { planning } from "../run-tests"
 import { planLayer, type ConcretePackage } from "../run-tests-root"
 import { insideGitRepository, resolveTempRoot } from "../../../ellamaka-core/test/lib/temp-root"
@@ -371,9 +372,13 @@ function resolveWorkflowCoverage(
     for (const step of job.steps ?? []) {
       if (isDisabledOrConditional(step.if)) continue
       if (!step.run) continue
-      const workingDir = (step["working-directory"] ?? ".").replace(/^\.\//, "").replace(/\/+$/, "") || "."
+      const dir = (step["working-directory"] ?? ".").replace(/^\.\//, "").replace(/\/+$/, "") || "."
+      const wrapper = /^scripts\/ci\/verify\.sh job (checks|slow|e2e)$/.exec(step.run.trim())
+      const invocations = wrapper?.[1] && dir === "."
+        ? jobSteps(wrapper[1]).map((planned) => ({ rawLine: [...planned.command, ...(planned.glob ? [planned.glob] : [])].join(" "), workingDir: planned.cwd ?? "." }))
+        : step.run.split("\n").map((rawLine) => ({ rawLine, workingDir: dir }))
 
-      for (const rawLine of step.run.split("\n")) {
+      for (const { rawLine, workingDir } of invocations) {
         const line = rawLine.trim()
         if (!line || line.startsWith("#")) continue
 

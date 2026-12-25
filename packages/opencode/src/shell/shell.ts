@@ -156,7 +156,22 @@ function info(file: string): Item {
   }
 }
 
-export function args(file: string, command: string, cwd: string) {
+export function noProfileArgs(file: string) {
+  const n = name(file)
+  if (n === "bash") return ["--noprofile", "--norc"]
+  if (n === "zsh") return ["-f"]
+  if (n === "fish") return ["--no-config"]
+  if (n === "nu") return ["--no-config-file"]
+  if (n === "cmd") return ["/d"]
+  if (ps(file)) return ["-NoProfile"]
+  return []
+}
+
+export function args(file: string, command: string, cwd: string, isolated = false) {
+  if (isolated) {
+    const commandFlag = name(file) === "cmd" ? "/c" : ps(file) ? "-Command" : "-c"
+    return [...noProfileArgs(file), commandFlag, command]
+  }
   const n = name(file)
   if (n === "nu" || n === "fish") return ["-c", command]
   if (n === "zsh") {

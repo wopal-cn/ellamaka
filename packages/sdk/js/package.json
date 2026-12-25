@@ -16,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsgo --noEmit",
-    "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/sdk-js}\" && bun test --timeout 30000 --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/sdk-js}\"/junit.xml",
     "build": "tsc && bun ./script/build-examples.ts && bun ./script/bundle-local-worker.ts",
     "generate": "bun ./script/build.ts",
     "verify:local": "bun ./script/verify-local.ts",

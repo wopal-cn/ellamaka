@@ -55,7 +55,13 @@ import { bindDesktopProductRoot } from "./onboarding-gate"
 import { resolveDesktopHostEnvironment } from "./shell-env"
 import { isVmwareVirtualGpu } from "./gpu-detect"
 import { recoverMainWindow } from "./window-show-guard"
-import { resolveAppId, resolveUserDataPath } from "./user-data"
+import { resolveAppId } from "./user-data"
+import {
+  createDevReadiness,
+  isNamedDevLaunch,
+  resolveDesktopLaunchConfiguration,
+  type DevReadiness,
+} from "./dev-launch"
 import { configureMacChromiumTempDirectory, startOptionalNetLog } from "./startup-netlog"
 import { Deferred, Effect, Fiber } from "effect"
 
@@ -68,6 +74,8 @@ const jsCallStackFeature = "DocumentPolicyIncludeJSCallStacksInCrashReports"
 
 let logger: ReturnType<typeof initLogging>
 let mainWindow: BrowserWindow | null = null
+let devReadyFile: string | undefined
+let devReadiness: DevReadiness | undefined
 
 /**
  * One-time confirmation for an unversioned DSH Home. The sidecar reports the
@@ -235,6 +243,21 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
     const hostname = "127.0.0.1"
     const url = `http://${hostname}:${port}`
     const password = randomUUID()
+    const cdpPort = desktopCdpEnabled(app.isPackaged, process.env)
+      ? Number.parseInt(resolveDesktopCdpPort(process.env), 10)
+      : undefined
+    const release = getReleaseInfo()
+    devReadiness = createDevReadiness({
+      readyFile: devReadyFile,
+      appPath: app.getAppPath(),
+      userData: app.getPath("userData"),
+      rendererUrl: process.env.ELECTRON_RENDERER_URL,
+      sidecarPort: port,
+      cdpPort: Number.isInteger(cdpPort) ? cdpPort : undefined,
+      appVersion: release.version,
+      appBuild: release.build,
+      onError: () => writeLog("main", "failed to publish dev readiness marker", undefined, "error"),
+    })
 
     supervisor = new SidecarSupervisor({
       spawn: createSidecarSpawner(needsMigration, opts.host),
@@ -254,6 +277,7 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
     supervisor.subscribe((state: SidecarRuntimeState) => {
       setDshProxyTarget(state.status === "ready" ? state.connection?.url : undefined)
       broadcastSidecarState(state)
+      if (state.status === "ready") devReadiness?.sidecarReady({ url: state.connection?.url })
     })
 
     // Remove any previously-registered handlers before registering (defensive
@@ -344,7 +368,10 @@ const startWorkbench = (opts: StartWorkbenchOpts) =>
     setInitStep({ phase: "done" })
     if (overlay && opts.loadingComplete) yield* Deferred.await(opts.loadingComplete)
     mainWindow = createMainWindow()
-    if (mainWindow) attachWorkbenchChrome(mainWindow)
+    if (mainWindow) {
+      mainWindow.once("show", () => devReadiness?.windowShown())
+      attachWorkbenchChrome(mainWindow)
+    }
     overlay?.close()
     if (mainWindow && pendingDshLegacyAdoption) void confirmDshLegacyAdoption()
   })
@@ -362,6 +389,27 @@ const main = Effect.gen(function* () {
     process.chdir(homedir())
   } catch {}
 
+  let launch: ReturnType<typeof resolveDesktopLaunchConfiguration>
+  try {
+    // Named development launches validate and apply their isolated userData,
+    // sessionData, log root, readiness marker and target Space before Electron
+    // ready, storage, logging and the single instance lock. Other dev entries
+    // and packaged launches ignore the named-launch variables and keep the
+    // appId-scoped OS path below.
+    launch = resolveDesktopLaunchConfiguration({
+      isPackaged: app.isPackaged,
+      env: process.env,
+      appData: app.getPath("appData"),
+      channel: CHANNEL,
+    })
+    devReadyFile = launch.readyFile
+  } catch (error) {
+    process.stderr.write(
+      `Desktop development launch configuration error: ${error instanceof Error ? error.message : String(error)}\n`,
+    )
+    process.exit(1)
+  }
+
   const appId = resolveAppId(app.isPackaged, CHANNEL)
   app.setName(app.isPackaged ? APP_NAMES[CHANNEL] : "Ellamaka Dev")
   app.setAppUserModelId(appId)
@@ -369,8 +417,11 @@ const main = Effect.gen(function* () {
   // keyed by appId. Development builds use a distinct appId
   // (`ai.ellamaka.desktop.<channel>` vs `ai.ellamaka.desktop.local`), so dev
   // runs never touch the packaged app's settings without redirecting userData
-  // into WOPAL_HOME — see #233 for the regression this avoids.
-  app.setPath("userData", resolveUserDataPath(app.isPackaged, app.getPath("appData"), CHANNEL))
+  // into WOPAL_HOME — see #233 for the regression this avoids. A named
+  // development launch overrides both userData and sessionData with its
+  // launcher-owned isolated directory.
+  app.setPath("userData", launch.userData)
+  if (launch.sessionData) app.setPath("sessionData", launch.sessionData)
   // Chromium's network service can create bounded net-log scratch files in
   // userData, which is already permitted by its macOS sandbox.
   configureMacChromiumTempDirectory(process.platform, app.getPath("userData"), process.env)
@@ -395,6 +446,7 @@ const main = Effect.gen(function* () {
   logger.log("app starting", {
     version: app.getVersion(),
     packaged: app.isPackaged,
+    namedDevLaunch: isNamedDevLaunch(app.isPackaged, process.env),
   })
 
   ensureLoopbackNoProxy()
@@ -430,6 +482,7 @@ const main = Effect.gen(function* () {
   })
 
   app.on("will-quit", () => {
+    devReadiness?.cleanup()
     void killSidecar()
   })
 

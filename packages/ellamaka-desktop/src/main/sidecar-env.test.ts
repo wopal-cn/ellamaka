@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { app } from "electron"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { scopedEnv } from "../../test/fixture/process-env"
@@ -104,6 +104,113 @@ describe("createSidecarEnv", () => {
     const env = createSidecarEnv("secret", host({ OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "false" }))
 
     expect(env.OPENCODE_EXPERIMENTAL_ICON_DISCOVERY).toBe("false")
+  })
+
+  test("a named development launch carries the fixed Home and shell roots into the sidecar env", async () => {
+    using temp = (() => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "sidecar-named-launch-")))
+      return { dir, [Symbol.dispose]: () => rmSync(dir, { recursive: true, force: true }) }
+    })()
+    const home = join(temp.dir, "wopal-home")
+    const space = join(temp.dir, "space")
+    const osHome = join(temp.dir, "os-home")
+    mkdirSync(join(home, "config"), { recursive: true })
+    mkdirSync(space)
+    mkdirSync(osHome)
+    const conflictingShell = {
+      WOPAL_HOME: join(temp.dir, "other-home"),
+      HOME: join(temp.dir, "other-home"),
+      TMPDIR: join(temp.dir, "other-tmp"),
+      PATH: "/usr/bin:/bin",
+    }
+    // Inherited environment conflicts with the launcher-owned Home tuple (the
+    // user's real Home carries a different WOPAL_HOME); the named launch still
+    // resolves the target Home, Space and shell roots.
+    const resolved = await resolveDesktopHostEnvironment({
+      packaged: false,
+      inherited: {
+        ELLAMAKA_DESKTOP_DEV: "1",
+        WOPAL_DEV: "1",
+        ELLAMAKA_DEV_USER_DATA: "/tmp/ellamaka-named-desktop",
+        ELLAMAKA_DEV_SPACE: space,
+        WOPAL_HOME: home,
+        HOME: osHome,
+        ZDOTDIR: osHome,
+        TMPDIR: join(osHome, "tmp"),
+        XDG_CACHE_HOME: join(osHome, "cache"),
+        OPENCODE_DB: join(temp.dir, "outside.db"),
+        OPENCODE_CONFIG: join(temp.dir, "outside.json"),
+        OPENCODE_CONFIG_CONTENT: '{"fixture":true}',
+        OPENCODE_CONFIG_DIR: join(temp.dir, "outside-config"),
+        OPENCODE_AUTH_CONTENT: '{"fixture":true}',
+        OPENCODE_TEST_HOME: join(temp.dir, "outside-home"),
+        OPENCODE_TEST_MANAGED_CONFIG_DIR: join(temp.dir, "outside-managed"),
+        PATH: "/bin",
+      },
+      shell: conflictingShell,
+      homeDir: temp.dir,
+    })
+    const env = createSidecarEnv("secret", resolved, false)
+    expect(env.WOPAL_HOME).toBe(home)
+    expect(env.DSH_HOME).toBe(join(home, "dsh", "home"))
+    expect(env.WOPAL_DEV).toBe("1")
+    expect(env.HOME).toBe(osHome)
+    expect(env.TMPDIR).toBe(join(osHome, "tmp"))
+    expect(env.XDG_CACHE_HOME).toBe(join(osHome, "cache"))
+    for (const key of [
+      "OPENCODE_DB",
+      "OPENCODE_CONFIG",
+      "OPENCODE_CONFIG_CONTENT",
+      "OPENCODE_CONFIG_DIR",
+      "OPENCODE_AUTH_CONTENT",
+      "OPENCODE_TEST_HOME",
+      "OPENCODE_TEST_MANAGED_CONFIG_DIR",
+    ]) {
+      expect(resolved.env[key]).toBeUndefined()
+      expect(env[key]).toBeUndefined()
+    }
+    const directEnv = createSidecarEnv(
+      "secret",
+      {
+        ...resolved,
+        env: {
+          ...resolved.env,
+          OPENCODE_DB: join(temp.dir, "outside.db"),
+          OPENCODE_AUTH_CONTENT: '{"fixture":true}',
+        },
+      },
+      false,
+    )
+    expect(directEnv.OPENCODE_DB).toBeUndefined()
+    expect(directEnv.OPENCODE_AUTH_CONTENT).toBeUndefined()
+    expect(resolved.space).toBe(space)
+  })
+
+  test("a packaged sidecar keeps the ordinary Home and shell roots", () => {
+    const home = join("/", "tmp", "named-wopal-home")
+    const env = createSidecarEnv(
+      "secret",
+      {
+        home,
+        env: { ...host({}, home).env, WOPAL_DEV: "1", HOME: "/Users/real-home" },
+      },
+      true,
+    )
+    expect(env.WOPAL_HOME).toBe(home)
+    // Without the named contract the user's own shell root is left as-is.
+    expect(env.HOME).toBe("/Users/real-home")
+  })
+
+  test("the other dev entry (WOPAL_DEV only) keeps its Home and shell roots", () => {
+    const home = join("/", "tmp", "legacy-wopal-home")
+    const env = createSidecarEnv(
+      "secret",
+      { home, env: { ...host({}, home).env, WOPAL_DEV: "1", HOME: "/Users/real-home", TMPDIR: "/tmp/custom" } },
+      false,
+    )
+    expect(env.HOME).toBe("/Users/real-home")
+    expect(env.TMPDIR).toBe("/tmp/custom")
+    expect(env.WOPAL_HOME).toBe(home)
   })
 
   test("does not mutate the Host Environment snapshot", () => {

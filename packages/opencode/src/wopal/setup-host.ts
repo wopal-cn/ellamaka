@@ -34,7 +34,9 @@ export interface SetupHostOverrides {
    * configured verifier (the real GitHub API) is used.
    */
   readonly github?: SetupGithubPort
-  /** Test seam for Home policy/persistence; production derives it from the process environment. */
+  /** Host-owned credential store; omitted for normal onboarding. */
+  readonly credentials?: Parameters<typeof createSetupService>[0]["credentials"]
+  /** Explicit Home policy for a composed host; production derives it from the process environment. */
   readonly homeBinding?: (wopal: WopalSpaceHostService.WopalSpaceHost) => SetupHomeBinding
 }
 
@@ -146,6 +148,7 @@ const make = (overrides: SetupHostOverrides = {}) =>
         ontology: ontologyPort(wopal.ontology),
         space: spacePort(wopal.space),
         ...(overrides.github ? { github: overrides.github } : {}),
+        ...(overrides.credentials ? { credentials: overrides.credentials } : {}),
       })
     let setup = build()
 

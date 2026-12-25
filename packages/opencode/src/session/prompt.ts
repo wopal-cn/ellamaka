@@ -4,6 +4,7 @@ import os from "os"
 import { SessionID, MessageID, PartID } from "./schema"
 import { MessageV2 } from "./message-v2"
 import * as Log from "@wopal/ellamaka-core/util/log"
+import { isNamedDevHomeLocked, protectNamedDevChildEnv } from "@wopal/ellamaka-core/wopal-home-env"
 import { SessionRevert } from "./revert"
 import * as Session from "./session"
 import { Agent } from "../agent/agent"
@@ -641,7 +642,8 @@ export const layer = Layer.effect(
 
           const cfg = yield* config.get()
           const sh = Shell.preferred(cfg.shell)
-          const args = Shell.args(sh, input.command, cwd)
+          const isolated = isNamedDevHomeLocked()
+          const args = Shell.args(sh, input.command, cwd, isolated)
           let output = ""
           let aborted = false
 
@@ -686,8 +688,8 @@ export const layer = Layer.effect(
               )
               const cmd = ChildProcess.make(sh, args, {
                 cwd,
-                extendEnv: true,
-                env: { ...shellEnv.env, TERM: "dumb" },
+                extendEnv: !isolated,
+                env: protectNamedDevChildEnv({ ...(isolated ? process.env : {}), ...shellEnv.env, TERM: "dumb" }),
                 stdin: "ignore",
                 forceKillAfter: "3 seconds",
               })

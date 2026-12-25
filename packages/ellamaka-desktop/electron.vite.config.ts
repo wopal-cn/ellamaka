@@ -2,12 +2,15 @@ import { sentryVitePlugin } from "@sentry/vite-plugin"
 import { defineConfig } from "electron-vite"
 import appPlugin from "@wopal/ellamaka-app/vite"
 import { resolveBuildChannel } from "@wopal/ellamaka-release/channel-resolve"
+import { resolveDesktopDevBuildEnvironment } from "./scripts/dev-build-env"
 import * as fs from "node:fs/promises"
 import * as fsSync from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-const OPENCODE_SERVER_DIST = "../opencode/dist/node"
+const devBuild = resolveDesktopDevBuildEnvironment(process.env)
+const devOutput = devBuild.outputDir
+const OPENCODE_SERVER_DIST = devBuild.sidecarDist
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -66,10 +69,12 @@ function onwarn(warning, defaultHandler) {
 
 export default defineConfig({
   main: {
+    ...(devBuild.envDir ? { envDir: devBuild.envDir } : {}),
     define: {
       "import.meta.env.ELLAMAKA_CHANNEL": JSON.stringify(channel),
     },
     build: {
+      ...(devOutput ? { outDir: path.join(devOutput, "main") } : {}),
       // Rollup reports every one of these across two passes; only the desktop's
       // own sources matter here, so drop the sidecar artifact's findings.
       rollupOptions: {
@@ -116,14 +121,18 @@ export default defineConfig({
           if (!fsSync.existsSync(OPENCODE_SERVER_DIST)) return
           for (const l of await fs.readdir(OPENCODE_SERVER_DIST)) {
             if (!l.endsWith(".wasm")) continue
-            await fs.writeFile(`./out/main/chunks/${l}`, await fs.readFile(`${OPENCODE_SERVER_DIST}/${l}`))
+            const chunks = devOutput ? path.join(devOutput, "main", "chunks") : "./out/main/chunks"
+            await fs.mkdir(chunks, { recursive: true })
+            await fs.writeFile(path.join(chunks, l), await fs.readFile(`${OPENCODE_SERVER_DIST}/${l}`))
           }
         },
       },
     ],
   },
   preload: {
+    ...(devBuild.envDir ? { envDir: devBuild.envDir } : {}),
     build: {
+      ...(devOutput ? { outDir: path.join(devOutput, "preload") } : {}),
       rollupOptions: {
         input: { index: "src/preload/index.ts" },
         output: {
@@ -134,8 +143,11 @@ export default defineConfig({
     },
   },
   renderer: {
+    ...(devBuild.envDir ? { envDir: devBuild.envDir } : {}),
+    ...(devBuild.rendererCacheDir ? { cacheDir: devBuild.rendererCacheDir } : {}),
     plugins: [appPlugin, sentry],
     server: {
+      ...devBuild.rendererServer,
       proxy: {
         "/dsh": {
           target: dshProxyTarget,

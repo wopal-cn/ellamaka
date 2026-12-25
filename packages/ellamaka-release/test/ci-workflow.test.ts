@@ -3,7 +3,8 @@ import { readFileSync } from "fs"
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { planLayer } from "../../opencode/script/run-tests-root"
-import { countOccurrences, expectStepOrder, getJob, indexOfStep, jobSteps, parseWorkflow } from "./workflow-helpers"
+import { jobSteps as verificationSteps } from "../../opencode/script/verify"
+import { countOccurrences, expectStepOrder, getJob, jobSteps, parseWorkflow } from "./workflow-helpers"
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
 const root = resolve(currentDir, "..", "..", "..")
@@ -96,7 +97,7 @@ describe("ci workflow — jobs", () => {
   test("nightly test:ci still covers every Cordis upgrade safety contract", () => {
     const pkg = JSON.parse(readFileSync(join(root, "packages/ellamaka-cordis/package.json"), "utf8"))
     expect(pkg.scripts["test:ci"]).toContain("--reporter=junit")
-    expect(pkg.scripts["test:ci"]).toContain("--reporter-outfile=test-results/unit/junit.xml")
+    expect(pkg.scripts["test:ci"]).toContain("ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit")
     for (const suite of cordisContractSuites) {
       // The release gate consumes test:contracts ...
       expect(pkg.scripts["test:contracts"], `${suite} missing from test:contracts`).toContain(suite)
@@ -105,96 +106,46 @@ describe("ci workflow — jobs", () => {
     }
   })
 
-  test("checks job runs the packages' test:ci scripts before the order-isolation check", () => {
-    // A plain assertion regression must fail in Unit tests, not be reported as
-    // an order-isolation failure, so the order check runs after the suites.
-    const job = getJob(ci, "checks")
-    expectStepOrder(job, "checks", [
-      "bun install",
-      "bun run typecheck",
-      "bun run lint",
-      "turbo run test:ci",
-      "check:test-order-isolation",
-    ])
-    expect(indexOfStep(job, "checks", "turbo run test:ci")).toBeLessThan(
-      indexOfStep(job, "checks", "check:test-order-isolation"),
-    )
-  })
-
-  test("checks job gates formatting and CSS between lint and the test suites", () => {
-    // These two gates fail the run rather than printing: formatting rewrites
-    // whole files and CSS has its own parser, so neither is covered by the
-    // oxlint gate above them. Pinning the order keeps them from being dropped
-    // silently and keeps the fast gates ahead of the slow suites.
-    const job = getJob(ci, "checks")
-    expectStepOrder(job, "checks", [
-      "bun run lint",
-      "bun run test:lint-gate",
-      "bun run format:check",
-      "bun run --cwd packages/ellamaka-app lint:css",
-      "turbo run test:ci",
+  test("checks job retains static gates, cold runs, package tests and order isolation", () => {
+    expectStepOrder(getJob(ci, "checks"), "checks", ["bun install", "verify.sh job checks"])
+    const steps = verificationSteps("checks").map(({ id }) => id)
+    expect(steps).toEqual([
+      "typecheck",
+      "test-isolation",
+      "isolation-gate-tests",
+      ...Array.from({ length: 8 }, (_, i) => `dsh-grep-cold-${i + 1}`),
+      "lint",
+      "lint-gate-tests",
+      "format-check",
+      "css-check",
+      "package-ci",
+      "root-script-tests",
+      "test-order-isolation",
     ])
   })
 
   test("slow job probes the sandbox before the real DSH tool tests", () => {
     const job = getJob(ci, "slow")
-    expect(job["runs-on"]).toBe("ubuntu-24.04")
-    // The slow job must not become a multi-platform matrix.
     expect(job.strategy).toBeUndefined()
-    expectStepOrder(job, "slow", [
-      "scripts/ci/prepare-dsh-sandbox.sh",
-      "bun run --cwd packages/ellamaka-cordis test:tools",
-    ])
-    const tools = jobSteps(job, "slow").find((step) => step.run?.includes("test:tools"))
-    // A probe failure must not be routed around by a condition.
-    expect(tools?.if).toBeUndefined()
-    expect(tools?.["continue-on-error"]).toBeUndefined()
+    expectStepOrder(job, "slow", ["bun install", "verify.sh job slow"])
+    expect(verificationSteps("slow").map(({ id }) => id)).toEqual(["dsh-sandbox", "dsh-tools"])
+    const step = jobSteps(job, "slow").find((item) => item.run?.includes("verify.sh job slow"))
+    expect(step?.if).toBeUndefined()
+    expect(step?.["continue-on-error"]).toBeUndefined()
   })
 
-  test("slow job is the only place the DSH tool tests run in the nightly workflow", () => {
-    expect(countOccurrences(ciText, "test:tools")).toBe(1)
-    expect(countOccurrences(ciText, "scripts/ci/prepare-dsh-sandbox.sh")).toBe(1)
-  })
-
-  test("e2e job installs the browser and runs both e2e suites from their own packages", () => {
-    // The nightly suite has no browser by default, so the job must provision
-    // chromium itself; a missing install fails at run time, not at review time.
+  test("e2e job prepares Chromium and uses all of the root runner's suites", () => {
     const job = getJob(ci, "e2e")
-    expect(job["runs-on"]).toBe("ubuntu-24.04")
     expect(job.strategy).toBeUndefined()
-    expectStepOrder(job, "e2e", [
-      "bun install",
-      "playwright install",
-      "bun run --cwd packages/opencode test:e2e",
-      "bun run --cwd packages/ellamaka-app test:e2e",
-    ])
-    const browser = jobSteps(job, "e2e").find((step) => step.run?.includes("playwright install"))
-    // `--with-deps` is what makes chromium runnable on the clean runner.
-    expect(browser?.run).toContain("--with-deps")
-    expect(browser?.run).toContain("chromium")
-  })
-
-  test("e2e job is not allowed to skip or soften a failing suite", () => {
-    // These suites protect user flows that no unit test can observe; a
-    // tolerated failure is the same as not running them at all.
-    expect(ciText).not.toContain("continue-on-error")
-    for (const step of jobSteps(getJob(ci, "e2e"), "e2e")) {
+    expectStepOrder(job, "e2e", ["bun install", "playwright install", "verify.sh job e2e"])
+    const steps = jobSteps(job, "e2e")
+    expect(steps.find((item) => item.run?.includes("playwright install"))?.run).toContain("--with-deps chromium")
+    expect(verificationSteps("e2e").map(({ command, cwd }) => ({ command, cwd }))).toEqual(
+      planLayer("e2e", "all").map(({ pkg, command }) => ({ command, cwd: `packages/${pkg}` })),
+    )
+    for (const step of steps) {
       expect(step.if).toBeUndefined()
       expect(step["continue-on-error"]).toBeUndefined()
-      expect(step.run ?? "").not.toContain("|| true")
-      expect(step.run ?? "").not.toContain("--reporter=dot --passWithNoTests")
-    }
-  })
-
-  test("every e2e suite the root runner plans is actually reachable from CI", () => {
-    // planLayer is the single source of truth for which packages own an e2e
-    // layer. A package added there but never invoked by the workflow would be
-    // silently uncovered again, which is exactly the regression this job fixed.
-    const planned = planLayer("e2e", "all")
-    for (const entry of planned) {
-      expect(ciText, `${entry.pkg} e2e layer is never invoked by CI`).toContain(
-        `bun run --cwd packages/${entry.pkg} test:e2e`,
-      )
     }
   })
 })

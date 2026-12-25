@@ -27,6 +27,7 @@ export interface WebChildProcess {
   readonly pid: number
   readonly stdout: ReadableStream<Uint8Array>
   readonly stderr: ReadableStream<Uint8Array>
+  shutdown?(): void
   kill(): void
   exited: Promise<number>
 }
@@ -299,11 +300,17 @@ export function spawnDetachedWebChild(command: readonly string[], env: Record<st
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
   })
+  let exited = false
+  child.stdin?.on("error", () => { /* The exit event, not a closed pipe, determines shutdown outcome. */ })
   return {
     pid: child.pid!,
     stdout: toWebReadable(child.stdout),
     stderr: toWebReadable(child.stderr),
+    shutdown: () => {
+      if (!exited) child.stdin?.end("shutdown\n")
+    },
     kill: () => {
+      if (exited) return
       try {
         process.kill(-child.pid!, "SIGKILL")
       } catch {
@@ -311,7 +318,14 @@ export function spawnDetachedWebChild(command: readonly string[], env: Record<st
       }
     },
     exited: new Promise<number>((resolve) => {
-      child.on("exit", (code, signal) => resolve(code ?? (signal === "SIGKILL" ? 137 : 1)))
+      child.once("exit", (code, signal) => {
+        exited = true
+        resolve(code ?? (signal === "SIGKILL" ? 137 : 1))
+      })
+      child.once("error", () => {
+        exited = true
+        resolve(1)
+      })
     }),
   }
 }
@@ -338,6 +352,24 @@ function toWebReadable(readable: import("node:stream").Readable | null): Readabl
  * and a failed spawn never produced one — the rejected child exits on its own
  * (or the caller kills `child.pid` from its own error path).
  */
+async function stopWebChild(child: WebChildProcess) {
+  if (child.shutdown) {
+    child.shutdown()
+    let deadline: ReturnType<typeof setTimeout> | undefined
+    try {
+      const stopped = await Promise.race([
+        child.exited.then(() => true),
+        new Promise<false>((resolve) => { deadline = setTimeout(() => resolve(false), 2_500) }),
+      ])
+      if (stopped) return
+    } finally {
+      clearTimeout(deadline)
+    }
+  }
+  child.kill()
+  await child.exited
+}
+
 export async function spawnWebChildContainer(options: SpawnWebChildOptions): Promise<WebChildContainer> {
   const child = options.spawn()
   // Drain the child's stderr into a bounded buffer so a failed boot surfaces
@@ -390,10 +422,7 @@ export async function spawnWebChildContainer(options: SpawnWebChildOptions): Pro
   const container = webChildProxyContainer({ port: ready.port, authPath: ready.authPath })
   return {
     ...container,
-    dispose: async () => {
-      child.kill()
-      await child.exited.catch(() => undefined)
-    },
+    dispose: () => stopWebChild(child),
   }
 }
 

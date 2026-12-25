@@ -65,67 +65,8 @@ jobs:
           done
           exit 1
 
-      - name: Typecheck
-        run: bun run typecheck
-
-      # Fast static gate: no test may add a process-wide module replacement, a
-      # bare environment mutation, a fixed-delay wait, a live I/O call in the
-      # unit layer, or a new skip/todo. Runs before the slow suites so a
-      # regression is reported in seconds rather than minutes.
-      - name: Test isolation policy
-        run: bun run check:test-isolation
-
-      # The gate has its own tests: a broken gate must fail loudly rather
-      # than silently pass everything.
-      - name: Test isolation gate tests
-        run: bun run test:isolation-gate
-
-      # Each invocation starts with a cold module/provider cache. Every run
-      # must pass; this is a regression check, never a retry-until-green.
-      - name: DSH grep cold-process regression
-        working-directory: packages/opencode
-        run: |
-          for attempt in 1 2 3 4 5 6 7 8; do
-            echo "DSH grep cold process $attempt/8"
-            bun test test/cli/cmd/tui/dsh-mount.test.ts -t 'executes grep' || exit 1
-          done
-
-      - name: Lint
-        run: bun run lint
-
-      # The lint gate is itself code: a broken baseline comparison must fail
-      # loudly instead of silently accepting new diagnostics.
-      - name: Lint gate tests
-        run: bun run test:lint-gate
-
-      # Formatting is a separate gate from lint: it covers the files this
-      # repository owns and Prettier can parse, and it is the one check that
-      # rewrites whole files, so upstream-inherited packages stay out of it.
-      - name: Format check
-        run: bun run format:check
-
-      # CSS is a separate parser and rule set; the lint gate above does not see
-      # it. Kept error-level so a violation fails the run instead of printing.
-      - name: CSS check
-        run: bun run --cwd packages/ellamaka-app lint:css
-
-      # Every package that ships a test:ci script runs it through the
-      # existing turbo task (turbo.json already declares its JUnit output).
-      # Unit tests run before the order check so a plain assertion regression
-      # fails here instead of being wrapped as an order-isolation failure.
-      - name: Unit tests
-        run: bunx turbo run test:ci
-
-      # Root convenience-script tests live outside every package's test:ci,
-      # so they need their own step to reach the nightly suite.
-      - name: Root script tests
-        run: bun test --config /dev/null scripts/lib/*.test.ts
-
-      # Behavioural order check: the same suite must pass with the test files
-      # loaded forwards, backwards, and in the two-file combinations that share
-      # state. A suite that only passes in one order is order-dependent.
-      - name: Test order isolation
-        run: bun run --cwd packages/ellamaka-app check:test-order-isolation
+      - name: Run checks
+        run: scripts/ci/verify.sh job checks
 
   slow:
     name: DSH tool tests (real system sandbox)
@@ -154,14 +95,8 @@ jobs:
           done
           exit 1
 
-      # The DSH tool tests exercise the real OS sandbox. Preparing and probing
-      # it first means a host without confinement fails here instead of the
-      # tool tests silently degrading to unconfined execution.
-      - name: Prepare and probe DSH sandbox
-        run: bash scripts/ci/prepare-dsh-sandbox.sh
-
-      - name: Run DSH tool tests
-        run: bun run --cwd packages/ellamaka-cordis test:tools
+      - name: Probe sandbox and run DSH tool tests
+        run: scripts/ci/verify.sh job slow
 
   # Browser end-to-end suites: Playwright for the shared App renderer, plus the
   # real-HTTP e2e layer in opencode. These are not unit tests and cannot run
@@ -195,15 +130,12 @@ jobs:
           done
           exit 1
 
-      # The browser binary is not installed by `bun install`; Playwright's own
-      # installer pins it to the version in the dependency graph.
       - name: Install Playwright browser
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ellamaka-playwright-browsers
         run: bunx playwright install --with-deps chromium
 
-      # Two independent suites, run from their owning packages so each uses
-      # that package's own runner configuration.
-      - name: Opencode end-to-end layer
-        run: bun run --cwd packages/opencode test:e2e
-
-      - name: App browser end-to-end suite
-        run: bun run --cwd packages/ellamaka-app test:e2e
+      - name: Run end-to-end checks
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ellamaka-playwright-browsers
+        run: scripts/ci/verify.sh job e2e

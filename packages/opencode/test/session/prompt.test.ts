@@ -1563,6 +1563,34 @@ unixNoLLMServer(
 )
 
 unixNoLLMServer(
+  "named development shell ignores profile redirection and runs in its instance",
+  () =>
+    Effect.gen(function* () {
+      const { directory } = yield* TestInstance
+      const home = path.join(directory, "isolated-home")
+      const profile = path.join(directory, ".bashrc")
+      const content = 'export WOPAL_HOME=redirected-by-profile\n'
+      yield* writeText(profile, content)
+      const { prompt, chat } = yield* boot()
+      const output = yield* Effect.acquireUseRelease(
+        Effect.sync(() => scopedEnv({
+          HOME: directory,
+          BASH_ENV: profile,
+          WOPAL_HOME: home,
+          WOPAL_DEV: "1",
+        })),
+        () => prompt.shell({ sessionID: chat.id, agent: "build", command: 'printf "HOME=%s\\nCWD=%s\\n" "$WOPAL_HOME" "$PWD"' }),
+        (scope) => Effect.sync(() => scope[Symbol.dispose]()),
+      )
+      const tool = completedTool(output.parts)
+      expect(tool?.state.output).toContain(`HOME=${home}`)
+      expect(tool?.state.output).toContain(`CWD=${directory}`)
+      expect(yield* Effect.promise(() => Bun.file(profile).text())).toBe(content)
+    }),
+  { config: { ...cfg, shell: "/bin/bash" } },
+)
+
+unixNoLLMServer(
   "shell uses configured shell over env shell",
   () =>
     withSh(() =>

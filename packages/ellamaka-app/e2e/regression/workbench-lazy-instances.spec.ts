@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Request } from "@playwright/test"
+import { expect, type Page, type Request } from "@playwright/test"
+import { test } from "../utils/test"
+import { readAppE2eEnvironment } from "../utils/run-environment"
 import { mockOpenCodeServer, type MockServerConfig } from "../utils/mock-server"
 
 const roots = ["/fixtures/alpha", "/fixtures/beta", "/fixtures/empty"]
@@ -83,7 +85,7 @@ async function setup(
     const request = route.request()
     const url = new URL(request.url())
     if (url.pathname.startsWith("/dsh/")) return route.fulfill({ status: 200, contentType: "text/html", body: "" })
-    if (url.port !== (process.env.PLAYWRIGHT_SERVER_PORT ?? "4096")) return route.fallback()
+    if (url.origin !== readAppE2eEnvironment().serverOrigin) return route.fallback()
     // Record which directories the Runtime actually loaded. WopalSpace and
     // App BFF routes are answered by mockOpenCodeServer before this handler
     // runs, so they never count as a Runtime instance.

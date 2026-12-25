@@ -31,6 +31,10 @@
 - **命令、子任务、Shell 与后台结果**：`command` 区分普通命令与 subtask 参数，外部准备与 `command.execute.before` 在锁外执行；当 `cmd.agent` 与 `input.agent` 均省略时，锁内接受快照再次校验 `primary`/`subagent` 模式是否变化，若已切换则在写入消息前发布 `Session.Event.Error` 并安全失败（不重跑 hook）；未显式指定 `agent` 时 `SubtaskPart.agent` 对齐 `parentResolved.agent.name`；`handleSubtask` 保留同模型档位守卫；`shellImpl` 复用统一解析。原生 [task.ts](../packages/opencode/src/tool/task.ts) 的 `injectBackgroundResult` 省略 `agent`/`model`/`variant`，直接由 Server 按目标会话继承；`noReply: true` 通知不触发新生成。
 - **压缩与 `summarize` 契约**：`POST /session/{sessionID}/summarize`（[session.ts](../packages/opencode/src/server/routes/instance/httpapi/groups/session.ts)、[handlers/session.ts](../packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts)）保持路由与返回值，`providerID` 与 `modelID` 改为成对可选；均省略时按目标会话继承，仅传其一或类型非法在写入 marker/清理回滚前返回 `400`。[compaction.ts](../packages/opencode/src/session/compaction.ts) 在请求副本中保留同模型档位或切换至压缩 Agent 有效档位，并在 `replayMsg`/`continueMsg` 中保留 `sandboxMode` 与原快照。
 
+### Named Development Shells
+
+命名开发入口固定的 `WOPAL_HOME` 在 Setup 完成前也有效。使用这组启动参数的本地 Runtime 若没有明确的绝对 Home，则在准备 Runtime 前退出。原生 Shell 工具、会话命令和 PTY 使用宿主指定的 Home 和 DSH Home；Shell 插件或子进程参数中的环境覆盖不能更改这两个路径。支持的 Shell 以不读取用户启动配置的方式启动，`BASH_ENV` 和 `ENV` 不传给子进程。正式 CLI 和未注入固定 Home 标记的开发入口维持原来的 Shell 启动行为。
+
 ## PTY Lifecycle
 
 后端 PTY（[pty/index.ts](../packages/opencode/src/pty/index.ts)）使用 `Connected -> Grace -> Disposed` 模型，`DEFAULT_GRACE_MS = 10_000`。新建 PTY 开启 reaper 等待首个订阅者；最后一个 WebSocket 客户端断开后进入 10 秒宽限，期间重新订阅取消计时。显式 DELETE（Panel/Space 关闭）跳过宽限立即清理；Service 释放时以 SIGKILL 清理剩余 PTY。
@@ -78,6 +82,8 @@ Agent 在读取或修改项目文件前，必须先获取目标目录适用的�
 | --- | --- | --- | --- |
 | `metadata.loaded` 路径记录 | 会话消息 / 工具结果元数据 | Session 层 | 仅记录本条结果附带正文的文件路径用于索引定位，不作为正文仍可见的证明 |
 | 合成来源展示 Part | 会话消息（`ignored: true, synthetic: true`） | SessionPrompt | 仅作 UI 来源显示，不发往模型输入；按压缩边界及变更状态去重更新 |
+
+运行时相关包的自动化 `test:ci` 继续执行各自原有用例。统一验证入口为当前运行分配各包 JUnit 路径，具体见 [验证设计](DESIGN-testing-verification.md#nightly-ci-and-local-parity)；路径不改变运行时配置。
 
 ## Business Rules and Failure Boundaries
 

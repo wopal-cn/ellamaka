@@ -7,13 +7,14 @@
   "private": true,
   "scripts": {
     "test": "bun test",
-    "test:ci": "mkdir -p test-results/unit && bun test --timeout 30000 test/unit test/integration --reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/wopalspace}\" && bun test --timeout 30000 test/unit test/integration --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/wopalspace}\"/junit.xml",
     "test:unit": "bun test test/unit",
     "test:integration": "bun test test/integration",
     "typecheck": "tsgo --noEmit"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./space-assembly": "./src/space/assembly-view.ts"
   },
   "dependencies": {
     "effect": "catalog:",

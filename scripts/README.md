@@ -20,7 +20,9 @@
 | `release-desktop.sh`  | Desktop 一步发布                         |
 | `release-npm.sh`      | SDK / Plugin 独立 npm 发布（预览 / `--confirm` 正式发布） |
 | `withdraw-release.sh` | 整版撤回已发布版本                       |
-| `dev.sh`              | 本地开发服务器（tui / serve / desktop）  |
+| `dev.sh`              | 命名隔离开发环境（web / desktop / tui） |
+| `dev-legacy.sh`       | 原有开发组合（serve / attach / Scalar 等） |
+| `ci/verify.sh`        | 统一自动化验证入口 |
 | `desktop-debug.sh`    | 已安装 macOS Desktop 原生 CDP 调试与状态查询 |
 | `scalar-doc.ts`       | Scalar API 文档与调试                    |
 | `dsh-migrate-home.sh` | DSH home 布局一次性迁移                  |
@@ -99,10 +101,28 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 
 ## 开发
 
-### `dev.sh` — 本地开发服务器
+### `dev.sh` — 命名隔离开发环境
 
 ```bash
-./scripts/dev.sh <command> [options]
+./scripts/dev.sh --env local-check init
+./scripts/dev.sh --env local-check web --with-doc
+./scripts/dev.sh --env local-check web --backend-only
+./scripts/dev.sh --env local-check tui --attach [--cwd <dir>]
+./scripts/dev.sh --env local-check web --cdp-debug
+./scripts/dev.sh --env local-check status
+./scripts/dev.sh --env local-check stop all
+```
+
+默认环境为 `dev`。从本项目任一已注册工作树调用时，仍使用所属空间的同一环境目录。监听端口优先沿用旧版默认值并在冲突时自动顺延（Web：`4096`/`3000`/`4100`/`9222`；Desktop：`4097`/`5173`/`9222`）。`status` 和 `web`/`desktop` 启动提示默认输出可读摘要，需要 JSON 时加 `--json`。首次初始化需要 Gateway `dev` 的持久监听配置，不启动 Gateway 或复制密钥。它和正式版不共享 Home。命令、日志和候选本体的使用说明见 [项目开发调试技能](../.agents/skills/ellamaka-dev/SKILL.md)。
+
+### `ci/verify.sh` — 自动化验证
+
+用 `--list` 查看支持的包和分层，`gate` 执行静态门禁，`check --package <name> --layer <layer>` 选跑，`e2e` 跑端到端，`full` 跑全量自动化。`bun run ci:local` 保留为全量验证兼容入口。实际环境验收不在全量自动化内，详见 [验证设计](../docs/DESIGN-testing-verification.md)。
+
+### `dev-legacy.sh` — 原有开发组合
+
+```bash
+./scripts/dev-legacy.sh <command> [options]
 ```
 
 | 命令               | 说明                                 |
@@ -117,14 +137,14 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 常用选项：
 
 ```bash
-./scripts/dev.sh serve                  # 后端 + Workbench
-./scripts/dev.sh serve --with-doc       # 再加上 Scalar API 文档（4100，占用时自动顺延）
-./scripts/dev.sh serve --backend-only --with-doc   # 只起后端 + 文档
+./scripts/dev-legacy.sh serve                  # 后端 + Workbench
+./scripts/dev-legacy.sh serve --with-doc       # 再加上 Scalar API 文档（4100，占用时自动顺延）
+./scripts/dev-legacy.sh serve --backend-only --with-doc   # 只起后端 + 文档
 ```
 
 `--with-doc` 默认关闭。文档进程的端口固定从 4100 起、被占用时自动 bump，起停和状态都走同一套 ledger：`status` 会打印 `doc url`，`stop doc` / `restart doc` 单独管理。
 
-开发模式 channel 固定为 `local`（`ellamaka-local.db`）。`dev.sh desktop` 启动前会自动检查 Electron 二进制；若缺失或版本不匹配（如新建 worktree 仅执行了 `bun install`，因 Electron 44 已取消 `postinstall`），会自动执行 `node_modules/electron/install.js`（优先复用本机缓存）。
+开发模式 channel 固定为 `local`（`ellamaka-local.db`）。`dev-legacy.sh desktop` 启动前会自动检查 Electron 二进制；若缺失或版本不匹配（如新建 worktree 仅执行了 `bun install`，因 Electron 44 已取消 `postinstall`），会自动执行 `node_modules/electron/install.js`（优先复用本机缓存）。
 
 ### `desktop-debug.sh` — 已安装 Desktop 调试
 
@@ -142,7 +162,7 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 
 ### `scalar-doc.ts` — Scalar API 文档与调试
 
-日常开发直接用 `./scripts/dev.sh serve --with-doc`，不需要单独跑本脚本。需要脱离 dev.sh 独立调试时：
+日常开发直接用 `./scripts/dev-legacy.sh serve --with-doc`，不需要单独跑本脚本。需要脱离 dev-legacy.sh 独立调试时：
 
 ```bash
 bun run scripts/scalar-doc.ts              # 启动并打开浏览器
@@ -154,13 +174,14 @@ bun run scripts/scalar-doc.ts --no-open    # 无头环境：只起服务
 
 | 项           | 默认值                  | 覆盖方式      |
 | ------------ | ----------------------- | ------------- |
+| 监听主机     | `127.0.0.1`             | `SCALAR_HOST` |
 | 文档端口     | `4100`                  | `SCALAR_PORT` |
 | 代理目标     | `http://127.0.0.1:4096` | `SCALAR_API`  |
 | 自动开浏览器 | 开启                    | `--no-open`   |
 
 OpenAPI spec 在启动时直接从当前源码生成（`generatedOpenApi()`），不读取任何落盘快照，因此不会与代码漂移。需要导出 JSON 时直接取 `http://localhost:4100/api/doc.json`。
 
-"Try it out" 会把请求转发给后端，先用 `./scripts/dev.sh serve` 起服务；后端没起时 UI 和 spec 仍可正常浏览。页面里的 Server 固定为文档服务自身，所有请求经同源代理转发，因此不受后端 CORS 限制。
+"Try it out" 会把请求转发给后端，先用 `./scripts/dev-legacy.sh serve` 起服务；后端没起时 UI 和 spec 仍可正常浏览。页面里的 Server 固定为文档服务自身，所有请求经同源代理转发，因此不受后端 CORS 限制。
 
 ## 迁移
 
@@ -178,7 +199,7 @@ OpenAPI spec 在启动时直接从当前源码生成（`generatedOpenApi()`）�
 
 ### `lib/version.sh` — 版本解析
 
-被 `build.sh` / `dev.sh` / `release-cli.sh` / `release-desktop.sh` 等 source 的共享函数库：
+被 `build.sh` / `dev-legacy.sh` / `release-cli.sh` / `release-desktop.sh` 等 source 的共享函数库：
 
 - `resolve_build_version <product> <suffix>` — 解析构建版本（下一 patch + 后缀 + 时间戳）
 - `current_version <cli|desktop|deps>` — 版本源读取（产品锚点 package.json 是唯一版本源）
@@ -196,6 +217,6 @@ OpenAPI spec 在启动时直接从当前源码生成（`generatedOpenApi()`）�
 
 ## 推荐工作流
 
-- **日常开发**：`dev.sh serve` → 改代码 → `build.sh cli` 验证
+- **日常开发**：`dev.sh web` → 改代码 → `build.sh cli` 验证
 - **发布**：`release-cli.sh --rc` / `release-desktop.sh --beta`（一步制：推断 → bump → tag → push 触发 workflow）
 - **撤回**：`withdraw-release.sh <product>`

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path"
 import { homedir } from "node:os"
 
 import { getStore } from "./store"
+import { resolveElectronLogRoot } from "./dev-launch"
 
 const MAX_LOG_AGE_DAYS = 7
 const TAIL_LINES = 1000
@@ -134,7 +135,15 @@ export function tail(): string {
 }
 
 function initRunDirectory() {
-  root = join(app.getPath("userData"), "logs")
+  // Named development launches route Electron's own archives into
+  // <WOPAL_DEBUG_LOG_DIR>/electron so rotation only ever touches Electron
+  // files; Sidecar writes into <WOPAL_DEBUG_LOG_DIR> through Core's logger.
+  // Legacy dev carries no named-launch markers and keeps the userData path.
+  root = resolveElectronLogRoot({
+    isPackaged: app.isPackaged,
+    userData: app.getPath("userData"),
+    env: process.env,
+  })
   run = join(root, stamp())
   mkdirSync(run, { recursive: true })
 }

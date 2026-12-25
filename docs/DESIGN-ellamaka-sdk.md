@@ -99,6 +99,8 @@ Official App BFF 承载 UI 专用组合（Session Tree 导航、创建位置、�
 - SDK 产物是生成的无状态客户端与自包含 Worker 代码（`packages/sdk/js/dist/` + `openapi.json`），自身不携带任何持久化运行时数据库。
 - 本地 Worker 每次调用都接收显式宿主上下文（`HostContext: { wopalHome, directory? }`），不在调用方之间缓存被改写过的全局状态。
 
+SDK包的 `test:ci` 使用[验证入口分配的当次 JUnit 路径](DESIGN-testing-verification.md#nightly-ci-and-local-parity)；这不改变制品构建与发布验证边界。
+
 ## Business Rules and Failure Boundaries
 
 1. `@wopal/ellamaka-sdk` 是唯一的外部平台 SDK；根导入执行零运行时副作用。

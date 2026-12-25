@@ -27,15 +27,18 @@ import { normalizeForSnapshot, PATH_SEP } from "../../lib/snapshot"
 //      path widths produce different leading-whitespace counts (or even
 //      line-wraps onto a fresh line on Windows). `\s+` matches both forms.
 function normalize(text: string): string {
-  return normalizeForSnapshot(text, {
+  // yargs wraps a long default value across lines, sometimes inserting a line
+  // break inside the quoted path itself. Join newlines inside bracket clauses
+  // so path normalization sees the complete value.
+  const joined = text.replace(/\[[^\]]*\]/g, (clause) => clause.replace(/(\S)\r?\n\s+(\S)/g, "$1$2"))
+  return normalizeForSnapshot(joined, {
     pathReplacements: [
       // Mixed-case [A-Za-z0-9] because node's mkdtemp suffix is mixed-case
       // (the harness now uses FileSystem.makeTempDirectoryScoped under the
       // hood). A `[a-z0-9]+` regex would leave uppercase chars trailing.
       [new RegExp(`<TMPDIR>${PATH_SEP}oc-cli-[A-Za-z0-9]+`, "g"), "<HOME>"],
-      [/\s+(\[[^\]\r\n]+\])\s+(\[[^\]\r\n]+: "<HOME>"\])/g, " $1 $2"],
     ],
-  })
+  }).replace(/\s+(\[[^\]\r\n]+\])\s+(\[[^\]\r\n]+: "<HOME>"\])/g, " $1 $2")
 }
 
 // Top-level commands. Order matches what `opencode --help` prints today;

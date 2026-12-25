@@ -2,16 +2,17 @@ import { Effect } from "effect"
 import * as Stream from "effect/Stream"
 import { HttpServerResponse } from "effect/unstable/http"
 import * as Sse from "effect/unstable/encoding/Sse"
-import { HttpApiBuilder } from "effect/unstable/httpapi"
+import { HttpApi, HttpApiBuilder } from "effect/unstable/httpapi"
 import { type SetupGoal } from "@wopal/wopalspace"
 import { InstanceHttpApi, RootHttpApi } from "../api"
+import { WopalSpaceApi } from "../groups/wopal-space"
+import { SchemaErrorMiddleware } from "../middleware/schema-error"
 import { toApiError, type ApiError } from "../wopal-space-errors"
 import { Config } from "@/config/config"
 import { WopalSpaceHostService } from "@/wopal/wopal-space-host"
 import { SetupHostService } from "@/wopal/setup-host"
 import { createQueryHandlers } from "./wopal-space-query"
 import { completeDshSetup } from "@/workbench/dsh-mount-registry"
-import {} from "../groups/wopal-space"
 
 /** Run a synchronous domain operation as an Effect with public error mapping. */
 function attempt<A>(run: () => A): Effect.Effect<A, ApiError> {
@@ -27,7 +28,10 @@ function attemptAsync<A>(run: () => Promise<A>): Effect.Effect<A, ApiError> {
 // Ontology
 // ---------------------------------------------------------------------------
 
-export const wopalSpaceHandlers = HttpApiBuilder.group(RootHttpApi, "wopal-space", (handlers) =>
+export const wopalSpaceRootApi = HttpApi.make(RootHttpApi.identifier)
+  .addHttpApi(WopalSpaceApi)
+  .middleware(SchemaErrorMiddleware)
+export const wopalSpaceHandlers = HttpApiBuilder.group(wopalSpaceRootApi, "wopal-space", (handlers) =>
   Effect.gen(function* () {
     const host = yield* WopalSpaceHostService.Service
     const setup = yield* SetupHostService.Service

@@ -3,6 +3,7 @@ import { createServer, request as httpRequest, type Server } from "node:http"
 import { WebSocketServer, WebSocket } from "ws"
 import { DshWebColdReload } from "@wopal/ellamaka-cordis/runtime/web-cold-reload"
 import {
+  spawnDetachedWebChild,
   spawnWebChildContainer,
   webChildArgs,
   webChildProxyContainer,
@@ -296,6 +297,26 @@ describe("dsh:web child host builder", () => {
     expect(body).toBe("fake-child:/probe")
     await container.dispose?.()
     expect(await fake.exited).toBeDefined()
+  })
+
+  test("dispose asks the real detached child to release its resources over stdin", async () => {
+    if (process.platform === "win32") return
+    const script = `
+      let input = "";
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (chunk) => { input += chunk });
+      process.stdin.on("end", () => process.exit(input === "shutdown\\n" ? 0 : 2));
+      console.log(JSON.stringify({ ready: true, port: ${fakePort} }));
+    `
+    const child = spawnDetachedWebChild([process.execPath, "--no-env-file", "-e", script], {})
+    try {
+      const container = await spawnWebChildContainer({ spawn: () => child, port: 0, home: "/unused" })
+      await container.dispose?.()
+      expect(await child.exited).toBe(0)
+    } finally {
+      child.kill()
+      await child.exited
+    }
   })
 
   test("spawnWebChildContainer rejects when the child exits before the ready line", async () => {

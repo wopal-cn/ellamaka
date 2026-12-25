@@ -42,6 +42,8 @@ Keep these boundaries in mind when choosing an owner:
 - Capability discovery is not Agent execution authorization. Reading configuration or passively querying Workbench facts does not activate a directory Runtime.
 - The Ellamaka build that actually starts a Runtime prepares its own runtime resources. It does not scan or prewarm other installed products. ellamaka run remains native-only with DSH disabled.
 
+- For Ellamaka development-environment operation, debugging, or verification, load [ellamaka-dev](.agents/skills/ellamaka-dev/SKILL.md) and verify the target Home, Space, source checkout, and actual listeners.
+
 ## Development Commands
 
 | Scenario                   | Command                                                          | When                                              |
@@ -60,9 +62,11 @@ Keep these boundaries in mind when choosing an owner:
 | App boundary check         | bun run check:workbench-boundaries (from packages/ellamaka-app/) | Workbench changes                                 |
 | Desktop tests              | bun run test (from packages/ellamaka-desktop/)                   | Desktop main/renderer changes                     |
 | Development entry          | ./scripts/dev.sh help                                            | GUI, TUI, and Server integration                  |
-| Local CI replica (macOS)   | bun run ci:local                                                 | Local pre-flight for nightly CI                   |
+| Full local verification   | scripts/ci/verify.sh full                                                 | Local pre-flight for nightly CI                   |
 
 Run package-local tests from their owning package. Repository-root test commands are reserved for the explicit cross-package orchestration and repository-wide gates listed above; see package rules and script help for the full matrix and artifact checks.
+
+Select supported checks with `scripts/ci/verify.sh --list`. Use the owning package for individual files; `bun run ci:local` is the compatibility entry that prepares dependencies and Chromium.
 
 ## Quality Gates
 
@@ -86,7 +90,7 @@ Widen verification to the risk boundary instead of running the whole suite after
 | Several files inside one package                               | the package's `test:ci`, `bun run lint`, `bun run format:check`                                   |
 | Cross-package change or a changed type contract                | the above plus `bun run typecheck`                                                                |
 | Test harness, preload, gate script, CI config, or a dependency | `bun run check:test-isolation`, `bun run test:isolation-gate`                                     |
-| Before delivery, merge, or a multi-package change              | `bun run ci:local`                                                                                |
+| Before delivery, merge, or a multi-package change              | `scripts/ci/verify.sh full`                                                                                |
 
 ## Implementation Rules
 
@@ -157,20 +161,20 @@ The reasoning, the three isolation models, and the full rule-to-gate map live in
 
 ### Manual Verification Entry Points
 
-GUI, onboarding, and desktop-shell behavior verification entries. An agent can check Desktop through CDP; hand off only behavior that still needs human observation.
+Use an explicitly named environment for acceptance. Get actual endpoints and log paths through `./scripts/dev.sh --env <name> status` and `logs`.
 
-| Entry               | Command                                                   | Isolation                                                                                  |
-| ------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Desktop (regular)   | `./scripts/dev.sh desktop`                                | Uses the real environment; first run needs `--rebuild` to build the sidecar                |
-| Desktop (CDP)       | `./scripts/dev.sh desktop --rebuild --cdp-debug [port]`   | Uses the real environment; port 5173 and the selected CDP port must be free (default 9222) |
-| Workbench / backend | `./scripts/dev.sh serve`                                  | Port 4096; `--cdp-debug` opens 9222 CDP                                                    |
-| TUI                 | `./scripts/dev.sh tui`                                    | In-process backend by default                                                              |
-| Stop                | `./scripts/dev.sh stop <backend\|frontend\|desktop\|all>` | —                                                                                          |
+| Entry | Command |
+| --- | --- |
+| Desktop CDP | `./scripts/dev.sh --env <name> desktop --cdp-debug` |
+| Workbench | `./scripts/dev.sh --env <name> web` |
+| TUI | `./scripts/dev.sh --env <name> tui` |
+| Stop the selected environment | `./scripts/dev.sh --env <name> stop all` |
 
-- Desktop CDP: `agent-browser --session <name> connect <port>` connects to the Electron window for UI verification. Pass a custom port when 9222 is taken, e.g. `./scripts/dev.sh desktop --cdp-debug 9333` then `connect 9333`; only the selected port must be free.
+- Use an explicitly named environment under `.wopal-space/envs/ellamaka/` only with user authorization — that root holds user-managed environments (such as `dev`). Agents MUST NOT place unapproved temporary verification environments there, leave test environments behind, or modify/remove existing user environments without explicit authorization.
+- Automated tests (L1–L3) use OS temp directories (`$TMPDIR` / `os.tmpdir()`, cleaned by macOS on reboot or after idle age) or scoped temp fixtures and delete them in `finally`. Because `scripts/dev.sh` currently only manages environments under `.wopal-space/envs/ellamaka/`, obtain explicit authorization before creating a temporary `dev.sh` environment for L4 host verification (or reuse an authorized one), and remove it with `stop all` + `env remove <name> --confirm` after verification ends.
+- Connect with `agent-browser --session <name> connect <port>` using the recorded CDP port. The specialized `dev-legacy.sh` commands are not a substitute for isolated acceptance.
 - To verify an installed Desktop APP, agents must enable native CDP with `./scripts/desktop-debug.sh` and check the actual port with `./scripts/desktop-debug.sh status`; listen only on `127.0.0.1`, never kill unrelated port owners or quit a running APP without user authorization.
 - Agents debugging with agent-browser must use a separate named session; on success, failure, or cancellation, finish with `agent-browser --session <name> close` and verify that this session and its owned processes are cleaned up. Do not leave processes behind or close other sessions or unrelated processes.
-- Logs (dev runs): `.wopal-space/logs/dev/<scope>/ellamaka-dev-{tui,serve,sidecar}.log`. `<scope>` is the first 10 hex chars of the md5 of the repo/worktree root that owns `scripts/dev.sh` (symlinks resolved) — resolve it from `.wopal-space/logs/dev/registry`, or recompute as dev.sh does `printf '%s' "<root>" | md5 -q | cut -c1-10`. A worktree run logs into its base space's ledger.
 - A Plan's User Validation must reference this table and give a command the user can copy and run directly; generic wording such as "start the app" is not acceptable.
 
 ## Code Review Rules
