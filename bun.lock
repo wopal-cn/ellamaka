@@ -225,7 +225,7 @@
     },
     "packages/ellamaka-desktop": {
       "name": "@wopal/ellamaka-desktop",
-      "version": "2.1.1-beta.1",
+      "version": "2.1.1-beta.2",
       "dependencies": {
         "@lydell/node-pty": "catalog:",
         "@zip.js/zip.js": "2.7.62",
