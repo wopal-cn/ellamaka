@@ -76,6 +76,59 @@ function git(cwd: string, args: string[]) {
   return result.stdout.toString()
 }
 
+/**
+ * Run the pre-commit hook the way husky actually runs it: write the hook into the
+ * repository under test and execute it as a file with `sh -e <path>`, so `$0` is
+ * the hook path and `-e` is on. The earlier form, `sh -c "<hook text>"`, set `$0`
+ * to `sh`. The hook's own bash re-exec branch keys off `$0` being a real path, so
+ * under dash (Ubuntu's `/bin/sh`) that branch never fired and the hook bailed out
+ * with "this hook needs bash" — a failure that only appears on Linux CI, never on
+ * macOS where `/bin/sh` is bash.
+ *
+ * The host `sh` stays the default so the suite covers the shell a developer
+ * actually commits under; the dash-specific regression passes an explicit shell.
+ */
+function runHook(repo: string, extraEnv: Record<string, string> = {}, shell = "sh") {
+  const hookPath = join(repo, ".husky", "pre-commit")
+  mkdirSync(dirname(hookPath), { recursive: true })
+  writeFileSync(hookPath, hook, { mode: 0o755 })
+  return Bun.spawnSync({
+    cmd: [shell, "-e", hookPath],
+    cwd: repo,
+    env: { ...cleanGitEnv(), ...extraEnv },
+  })
+}
+
+/** Resolve a dash binary for the Linux `/bin/sh` regression; the test fails loudly if absent. */
+function dashShell(): string {
+  for (const candidate of [Bun.which("dash"), "/bin/dash", "/usr/bin/dash"]) {
+    if (candidate && existsSync(candidate)) return candidate
+  }
+  throw new Error("dash is required for the Linux /bin/sh pre-commit regression (install dash)")
+}
+
+function parseCalls(capture: string, callMarker: string): string[][] {
+  const tokens = capture.split("\0")
+  if (tokens[tokens.length - 1] === "") tokens.pop()
+  const calls: string[][] = []
+  for (const token of tokens) {
+    if (token === callMarker) {
+      calls.push([])
+      continue
+    }
+    const current = calls[calls.length - 1]
+    if (!current) throw new Error("the capture starts with an argument instead of a call marker")
+    current.push(token)
+  }
+  return calls
+}
+
+/** The hook made no `bun`/`bunx` call at all, so the capture file never appeared. */
+function readCalls(capture: string, callMarker: string): string[][] {
+  if (!existsSync(capture)) return []
+  return parseCalls(readFileSync(capture, "utf8"), callMarker)
+}
+
 describe("pre-commit hook", () => {
   test("does not run any test suite", () => {
     // Test suites moved to the nightly/manual CI workflow and the release
@@ -132,31 +185,15 @@ describe("pre-commit hook", () => {
     expect(git(repo, ["diff", "--cached", "--name-status"])).toContain("T\tlinked.ts")
 
     const scannerRan = join(repo, "gitleaks-ran")
-    const result = Bun.spawnSync({
-      cmd: ["sh", "-c", hook],
-      cwd: repo,
-      env: {
-        ...cleanGitEnv(),
-        PATH: `${bin}:${minimalPath}`,
-        ELLAMAKA_TEST_CAPTURE: capture,
-        CALL_MARKER: callMarker,
-        GITLEAKS_MARKER: scannerRan,
-      },
+    const result = runHook(repo, {
+      PATH: `${bin}:${minimalPath}`,
+      ELLAMAKA_TEST_CAPTURE: capture,
+      CALL_MARKER: callMarker,
+      GITLEAKS_MARKER: scannerRan,
     })
     expect(result.exitCode).toBe(0)
 
-    const tokens = readFileSync(capture, "utf8").split("\0")
-    if (tokens[tokens.length - 1] === "") tokens.pop()
-    const calls: string[][] = []
-    for (const token of tokens) {
-      if (token === callMarker) {
-        calls.push([])
-        continue
-      }
-      const current = calls[calls.length - 1]
-      if (!current) throw new Error("the capture starts with an argument instead of a call marker")
-      current.push(token)
-    }
+    const calls = parseCalls(readFileSync(capture, "utf8"), callMarker)
     // The type-changed file reaches lint. Before the fix it produced no calls
     // at all and the hook exited 0 without checking anything.
     expect(calls[0]).toEqual(["run", "lint:files", "--", "linked.ts"])
@@ -186,32 +223,16 @@ describe("pre-commit hook", () => {
     for (const file of files) writeFileSync(join(repo, file), "export {}\n")
     git(repo, ["init", "-q"])
     git(repo, ["add", "--", ...files])
-    const result = Bun.spawnSync({
-      cmd: ["sh", "-c", hook],
-      cwd: repo,
-      env: {
-        ...cleanGitEnv(),
-        PATH: `${bin}:${minimalPath}`,
-        ELLAMAKA_TEST_CAPTURE: capture,
-        CALL_MARKER: callMarker,
-      },
+    const result = runHook(repo, {
+      PATH: `${bin}:${minimalPath}`,
+      ELLAMAKA_TEST_CAPTURE: capture,
+      CALL_MARKER: callMarker,
     })
     expect(result.stderr.toString()).toBe("")
     expect(result.exitCode).toBe(0)
 
     // Split the capture back into one argv array per `bun` invocation.
-    const tokens = readFileSync(capture, "utf8").split("\0")
-    if (tokens[tokens.length - 1] === "") tokens.pop()
-    const calls: string[][] = []
-    for (const token of tokens) {
-      if (token === callMarker) {
-        calls.push([])
-        continue
-      }
-      const current = calls[calls.length - 1]
-      if (!current) throw new Error("the capture starts with an argument instead of a call marker")
-      current.push(token)
-    }
+    const calls = parseCalls(readFileSync(capture, "utf8"), callMarker)
 
     // Lint receives the staged files themselves, in order and unsplit.
     expect(calls[0]).toEqual(["run", "lint:files", "--", ...files])
@@ -282,19 +303,14 @@ describe("pre-commit hook", () => {
     writeFileSync(scopeList, resolved.map((file) => file + "\0").join(""))
 
     const scannerRan = join(repo, "gitleaks-ran")
-    const result = Bun.spawnSync({
-      cmd: ["sh", "-c", hook],
-      cwd: repo,
-      env: {
-        ...cleanGitEnv(),
-        PATH: `${bin}:${minimalPath}`,
-        ELLAMAKA_TEST_CAPTURE: bunCapture,
-        ELLAMAKA_PRETTIER_CAPTURE: prettierCapture,
-        ELLAMAKA_RESOLVER_STDIN: resolverStdin,
-        ELLAMAKA_SCOPE_LIST: scopeList,
-        CALL_MARKER: callMarker,
-        GITLEAKS_MARKER: scannerRan,
-      },
+    const result = runHook(repo, {
+      PATH: `${bin}:${minimalPath}`,
+      ELLAMAKA_TEST_CAPTURE: bunCapture,
+      ELLAMAKA_PRETTIER_CAPTURE: prettierCapture,
+      ELLAMAKA_RESOLVER_STDIN: resolverStdin,
+      ELLAMAKA_SCOPE_LIST: scopeList,
+      CALL_MARKER: callMarker,
+      GITLEAKS_MARKER: scannerRan,
     })
     expect(result.exitCode).toBe(0)
 
@@ -305,24 +321,13 @@ describe("pre-commit hook", () => {
     expect([...candidates].sort()).toEqual([...staged].sort())
 
     // And the argv prettier actually received.
-    const tokens = readFileSync(prettierCapture, "utf8").split("\0")
-    if (tokens[tokens.length - 1] === "") tokens.pop()
-    const calls: string[][] = []
-    for (const token of tokens) {
-      if (token === callMarker) {
-        calls.push([])
-        continue
-      }
-      const current = calls[calls.length - 1]
-      if (!current) throw new Error("the capture starts with an argument instead of a call marker")
-      current.push(token)
-    }
-    expect(calls).toEqual([["prettier", "--check", "--", ...resolved]])
+    const prettierCalls = parseCalls(readFileSync(prettierCapture, "utf8"), callMarker)
+    expect(prettierCalls).toEqual([["prettier", "--check", "--", ...resolved]])
     // Names containing spaces and the letter n survive whole; the upstream file
     // never reaches prettier.
-    expect(calls[0]).toContain("packages/with spaces/plugin.ts")
-    expect(calls[0]).toContain("packages/nname.ts")
-    expect(calls[0]).not.toContain("packages/opencode/src/upstream.ts")
+    expect(prettierCalls[0]).toContain("packages/with spaces/plugin.ts")
+    expect(prettierCalls[0]).toContain("packages/nname.ts")
+    expect(prettierCalls[0]).not.toContain("packages/opencode/src/upstream.ts")
     expect(existsSync(scannerRan)).toBe(true)
   })
 
@@ -368,20 +373,15 @@ describe("pre-commit hook", () => {
     writeFileSync(scopeList, "docs.md\0")
 
     const scannerRan = join(repo, "gitleaks-ran")
-    const result = Bun.spawnSync({
-      cmd: ["sh", "-c", hook],
-      cwd: repo,
-      env: {
-        ...cleanGitEnv(),
-        PATH: `${bin}:${minimalPath}`,
-        ELLAMAKA_TEST_CAPTURE: bunCapture,
-        ELLAMAKA_PRETTIER_CAPTURE: prettierCapture,
-        ELLAMAKA_RESOLVER_STDIN: resolverStdin,
-        ELLAMAKA_SCOPE_LIST: scopeList,
-        CALL_MARKER: callMarker,
-        GITLEAKS_MARKER: scannerRan,
-        PRETTIER_EXIT_CODE: "1",
-      },
+    const result = runHook(repo, {
+      PATH: `${bin}:${minimalPath}`,
+      ELLAMAKA_TEST_CAPTURE: bunCapture,
+      ELLAMAKA_PRETTIER_CAPTURE: prettierCapture,
+      ELLAMAKA_RESOLVER_STDIN: resolverStdin,
+      ELLAMAKA_SCOPE_LIST: scopeList,
+      CALL_MARKER: callMarker,
+      GITLEAKS_MARKER: scannerRan,
+      PRETTIER_EXIT_CODE: "1",
     })
     // A formatting failure on its own is enough to block the commit...
     expect(result.exitCode).not.toBe(0)
@@ -424,14 +424,76 @@ describe("pre-commit hook", () => {
     writeFileSync(join(repo, "broken.ts"), "export const x = 1\n")
     git(repo, ["init", "-q"])
     git(repo, ["add", "broken.ts"])
-    const result = Bun.spawnSync({
-      cmd: ["sh", "-c", hook],
-      cwd: repo,
-      env: { ...cleanGitEnv(), PATH: `${bin}:${minimalPath}`, GITLEAKS_MARKER: scannerRan },
-    })
+    const result = runHook(repo, { PATH: `${bin}:${minimalPath}`, GITLEAKS_MARKER: scannerRan })
     expect(existsSync(scannerRan)).toBe(true)
     // The failing checks still fail the commit.
     expect(result.exitCode).not.toBe(0)
+  })
+
+  test("runs the staged checks through dash as Linux /bin/sh does", () => {
+    // Regression for the Linux-only failure: `/bin/sh` there is dash, while
+    // macOS `/bin/sh` is bash. Executing the hook as a real file under dash
+    // proves the bash re-exec branch works in the POSIX shell CI uses.
+    const repo = mkdtempSync(join(scratch, "hook-dash-success-"))
+    const bin = join(repo, "test-bin")
+    const capture = join(repo, "bun-argv")
+    const scannerRan = join(repo, "gitleaks-ran")
+    const callMarker = "<call>"
+    mkdirSync(bin)
+    mkdirSync(join(repo, "scripts", "ci"), { recursive: true })
+    writeFileSync(
+      join(bin, "bun"),
+      [
+        "#!/bin/sh",
+        'printf \'%s\\0\' "$CALL_MARKER" >> "$ELLAMAKA_TEST_CAPTURE"',
+        'printf \'%s\\0\' "$@" >> "$ELLAMAKA_TEST_CAPTURE"',
+        'case "$*" in',
+        "  *format/files.ts*) cat >/dev/null; exit 0 ;;",
+        "esac",
+        "exit 0",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    )
+    writeFileSync(join(repo, "scripts", "ci", "run-gitleaks.sh"), 'touch "$GITLEAKS_MARKER"\nexit 0\n')
+    writeFileSync(join(repo, "thing.ts"), "export const value = 1\n")
+    git(repo, ["init", "-q"])
+    git(repo, ["add", "thing.ts"])
+
+    const result = runHook(
+      repo,
+      {
+        PATH: `${bin}:${minimalPath}`,
+        ELLAMAKA_TEST_CAPTURE: capture,
+        CALL_MARKER: callMarker,
+        GITLEAKS_MARKER: scannerRan,
+      },
+      dashShell(),
+    )
+    expect(result.exitCode).toBe(0)
+    // The success path actually ran the lint command on the staged file.
+    expect(parseCalls(readFileSync(capture, "utf8"), callMarker)).toEqual([
+      ["run", "lint:files", "--", "thing.ts"],
+      ["run", "packages/opencode/script/format/files.ts", "--intersect"],
+    ])
+    expect(existsSync(scannerRan)).toBe(true)
+  })
+
+  test("blocks the commit through dash when a check fails and still scans for secrets", () => {
+    const repo = mkdtempSync(join(scratch, "hook-dash-failure-"))
+    const bin = join(repo, "test-bin")
+    const scannerRan = join(repo, "gitleaks-ran")
+    mkdirSync(bin)
+    mkdirSync(join(repo, "scripts", "ci"), { recursive: true })
+    writeFileSync(join(bin, "bun"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+    writeFileSync(join(repo, "scripts", "ci", "run-gitleaks.sh"), 'touch "$GITLEAKS_MARKER"\nexit 0\n')
+    writeFileSync(join(repo, "broken.ts"), "export const x = 1\n")
+    git(repo, ["init", "-q"])
+    git(repo, ["add", "broken.ts"])
+
+    const result = runHook(repo, { PATH: `${bin}:${minimalPath}`, GITLEAKS_MARKER: scannerRan }, dashShell())
+    expect(result.exitCode).not.toBe(0)
+    expect(existsSync(scannerRan)).toBe(true)
   })
 })
 
@@ -449,28 +511,6 @@ describe("pre-commit test isolation gate", () => {
     baseline?: { version: number; entries: unknown[] }
     realGate?: boolean
     isolationExit?: number
-  }
-
-  function parseCalls(capture: string, callMarker: string): string[][] {
-    const tokens = capture.split("\0")
-    if (tokens[tokens.length - 1] === "") tokens.pop()
-    const calls: string[][] = []
-    for (const token of tokens) {
-      if (token === callMarker) {
-        calls.push([])
-        continue
-      }
-      const current = calls[calls.length - 1]
-      if (!current) throw new Error("the capture starts with an argument instead of a call marker")
-      current.push(token)
-    }
-    return calls
-  }
-
-  /** The hook made no `bun`/`bunx` call at all, so the capture file never appeared. */
-  function readCalls(capture: string, callMarker: string): string[][] {
-    if (!existsSync(capture)) return []
-    return parseCalls(readFileSync(capture, "utf8"), callMarker)
   }
 
   /**
@@ -517,6 +557,13 @@ describe("pre-commit test isolation gate", () => {
         join(repo, "packages", "opencode", "script", "test-isolation"),
         { recursive: true },
       )
+      // The scanner derives the opencode integration directories from the
+      // runner's own INTEGRATION_DIRS, so the fixture must carry that module
+      // alongside the gate or importing the scanner fails outright.
+      cpSync(
+        join(root, "packages", "opencode", "script", "run-tests.ts"),
+        join(repo, "packages", "opencode", "script", "run-tests.ts"),
+      )
       symlinkSync(join(root, "node_modules"), join(repo, "node_modules"), "dir")
       const baseline = options.baseline ?? { version: 1, entries: [] }
       mkdirSync(join(repo, ".ci"), { recursive: true })
@@ -560,19 +607,14 @@ describe("pre-commit test isolation gate", () => {
     // fails, so only run it when the staged set is non-empty.
     if (options.staged.length > 0) git(repo, ["add", "--", ...options.staged])
 
-    const result = Bun.spawnSync({
-      cmd: ["sh", "-c", hook],
-      cwd: repo,
-      env: {
-        ...cleanGitEnv(),
-        PATH: `${bin}:${minimalPath}`,
-        ELLAMAKA_TEST_CAPTURE: capture,
-        CALL_MARKER: callMarker,
-        ISOLATION_EXIT: String(options.isolationExit ?? 0),
-        REAL_GATE: options.realGate ? "1" : "0",
-        REAL_BUN: process.execPath,
-        GATE_SCRIPT: "./packages/opencode/script/test-isolation/check.ts",
-      },
+    const result = runHook(repo, {
+      PATH: `${bin}:${minimalPath}`,
+      ELLAMAKA_TEST_CAPTURE: capture,
+      CALL_MARKER: callMarker,
+      ISOLATION_EXIT: String(options.isolationExit ?? 0),
+      REAL_GATE: options.realGate ? "1" : "0",
+      REAL_BUN: process.execPath,
+      GATE_SCRIPT: "./packages/opencode/script/test-isolation/check.ts",
     })
     return {
       exitCode: result.exitCode,

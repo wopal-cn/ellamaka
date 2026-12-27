@@ -358,12 +358,6 @@
     },
     {
       "rule": "TISO002",
-      "file": "packages/ellamaka-core/test/util-log.test.ts",
-      "detail": "process.env.WOPAL_DEBUG_LOG_DIR",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
       "file": "packages/ellamaka-desktop/src/main/constants.test.ts",
       "detail": "process.env[...]",
       "count": 2
@@ -1032,12 +1026,6 @@
       "rule": "TISO003",
       "file": "packages/ellamaka-core/test/preparation.test.ts",
       "detail": "setTimeout(resolve, ms)",
-      "count": 1
-    },
-    {
-      "rule": "TISO003",
-      "file": "packages/ellamaka-core/test/util-log.test.ts",
-      "detail": "Bun.sleep(10)",
       "count": 1
     },
     {

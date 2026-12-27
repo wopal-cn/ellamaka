@@ -121,6 +121,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - 质量门禁是真实失败，不是打印：`bun run lint` 把每条诊断与 `.ci/oxlint-baseline.json` 逐键比较，出现新键、同键次数上升、已修复却未扣除（stale）或基线文件缺失都失败，详见 `docs/DESIGN-testing-verification.md`。基线只能收缩——修掉一条诊断后运行 `bun run lint:fix` 扣除，禁止手工抬高次数或新增条目。基线文件缺失时从记录它的提交恢复；只有 Git 历史上从未建立过基线的仓库才用 `bun run lint:init` 初始化——工作区或可访问历史中已有该文件时拒绝，浅克隆无法判断时同样拒绝（失败关闭）。迭代局部改动时用 `bun run lint:files <files>`。
 - 格式化由 `bun run format:check` 门禁，检查集合与 `bun run format` 写入的集合由 `packages/opencode/script/format/files.ts` 从 `git ls-files` 与 `.prettierignore` 推导。`packages/opencode`、`packages/ui`、生成代码当前不在全量格式化范围；`src/wopal/` 与 `src/workbench/` 只做 lint。需要格式化时运行 `bun run format`，不要手工排版。
 - 提交钩子对暂存文件运行同一套 lint 与格式化判定，并执行密钥扫描；任一项失败时其余检查仍会执行。钩子读工作区内容而非索引：部分暂存的文件可能按与提交内容不同的版本判定。该缺口是已接受的取舍，修复路径是显式运行 `bun run format` / `bun run lint:fix`，不接受改写索引的钩子。
+- 派生事实不存第二份。某包的集成测试文件在扫描时从其自身 `package.json` 的 `test:integration` 脚本读出（`deriveIntegrationFiles`），门禁不保留自己的清单来同步。需要让新文件的分层被识别时，把它加进它本来就该跑的脚本里，而不是另建一份平行清单。
 - 改 TypeScript 必须 typecheck 通过。包内测试从所属 package 运行；仓库根只运行上表明确列出的跨包编排或全仓门禁。
 
 ### Test Isolation Rules

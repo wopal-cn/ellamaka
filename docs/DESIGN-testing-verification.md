@@ -150,7 +150,7 @@ TISO009 检查所有含测试的包使用以下配置之一：
 | TISO101 | 测试间 process.env/cwd 泄漏 | home-preload 的 afterEach/afterAll 运行时检查 |
 | TISO102 | 临时目录/git worktree 污染真实仓库 | TMPDIR 隔离及 afterAll 残留 worktree 检查 |
 
-integration 分层由 opencode/script/run-tests.ts、ellamaka-cordis/package.json 或 `*-integration.test.ts(x)` / `*-e2e.test.ts(x)` 后缀动态决定，policy.test.ts 验证实际覆盖一致。前端还执行 check:test-order-isolation（正序、倒序、配对）。
+integration 分层由 opencode/script/run-tests.ts 的 `INTEGRATION_DIRS`、`-integration.test.ts(x)` / `-e2e.test.ts(x)` 后缀，以及各包 package.json 的 `test:integration` 脚本派生（`deriveIntegrationFiles`）共同决定，门禁不保留自己的复制品：opencode 目录根直接复用 runner 的常量，其他包的文件清单在扫描时从脚本派生。`--files` 局部模式与全量扫描使用同一套包级派生，同一文件的层判定不因入口而异。新增集成文件只需加进它将运行的脚本，扫描时自动归位；把它从脚本移除则立刻退回 unit 层并报出真实违规。前端还执行 check:test-order-isolation（正序、倒序、配对）。
 
 ## Shrink-Only Debt Baselines
 
@@ -165,7 +165,7 @@ integration 分层由 opencode/script/run-tests.ts、ellamaka-cordis/package.jso
 
 ### Pre-Commit Hook
 
-.husky/pre-commit 并行运行 lint、format、test isolation、gitleaks（兼容 macOS bash 3.2 与 Linux dash），不运行测试、不修改 Git index。
+.husky/pre-commit 并行运行 lint、format、test isolation、gitleaks（兼容 macOS bash 3.2 与 Linux dash），不运行产品测试、不修改 Git index。
 
 - 暂存/删除 bunfig.toml、preload、packages/opencode/script/test-isolation/**、代码 fixture 或删除/重命名测试时，执行全量隔离检查。
 - 普通暂存测试文件（*.test.*/*.spec.*）走快速 --files 检查，跳过全量 TISO007/TISO009；没有剩余文件时正常报告 skipped。
@@ -186,7 +186,7 @@ integration 分层由 opencode/script/run-tests.ts、ellamaka-cordis/package.jso
 | Lint 规则 | .oxlintrc.json | 仓库根配置 |
 | 格式配置 | 根 package.json prettier 与 .prettierignore | semi:false、printWidth:120，排除继承包及 Markdown |
 | CSS 规则 | packages/ellamaka-app/.stylelintrc.json | 前端 error 级 CSS 检查 |
-| 隔离分层与白名单 | packages/opencode/script/test-isolation/rules.ts | policy.test.ts 对照 run-tests.ts 及 cordis test:integration（含 sqlite-migration-integration.test.ts） |
+| 隔离分层 | packages/opencode/script/run-tests.ts（`INTEGRATION_DIRS`）、各包 package.json（`test:integration` 脚本）、文件后缀 | 门禁不存分层副本：opencode 目录根由 runner 常量派生，其余文件清单由包 manifest 在扫描时派生；派生损坏或与全量扫描不一致时，check:test-isolation 与 gate 自测会报出 |
 | 隔离测试 Home | 外部临时根下的 pkg-pid-随机目录 | packages/ellamaka-core/test/lib/home-preload.ts |
 | 环境变量 fixture | 各包 test/fixture/process-env.ts | opencode、ellamaka-core、ellamaka-cordis、ellamaka-release、ellamaka-desktop、sdk/js、wopal-gateway-client 的独占 scopedEnv |
 

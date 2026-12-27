@@ -355,3 +355,33 @@ test("--files requires at least one path", async () => {
     expect(result.output).toContain("--files requires at least one path")
   })
 })
+// A file's layer must not depend on which entry point asks. `--files` briefly
+// looked for the manifest in the file's own directory (`test/package.json`),
+// found nothing, and reported every derived integration file as unit — nine
+// false TISO004 violations that only appeared at commit time. Both entry points
+// now converge on the same package-level discovery; this locks that in.
+test("--files and the full scan reach the same layer verdict for a manifest-listed integration file", async () => {
+  const integrationTest = 'Bun.spawn(["bun", "worker.ts"])\n'
+  const files: Files = {
+    "packages/demo/package.json": JSON.stringify({
+      name: "@wopal/demo",
+      scripts: { "test:integration": "bun test test/derived.test.ts" },
+    }),
+    "packages/demo/test/derived.test.ts": integrationTest,
+    "packages/demo/test/unit.test.ts": integrationTest,
+  }
+  await withRepo(async (root) => {
+    const full = await runCheckCli([], root)
+    // Full scan: the manifest-listed file is integration (exempt), the plain
+    // unit file is not.
+    expect(full.output).toContain("TISO004  packages/demo/test/unit.test.ts")
+
+    const local = await runCheckCli(["--files", "packages/demo/test/derived.test.ts"], root)
+    expect(local.exitCode).toBe(0)
+    expect(local.output).not.toContain("TISO004")
+
+    const localUnit = await runCheckCli(["--files", "packages/demo/test/unit.test.ts"], root)
+    expect(localUnit.exitCode).toBe(1)
+    expect(localUnit.output).toContain("TISO004")
+  }, files)
+})

@@ -6,8 +6,7 @@ import { planning } from "../run-tests"
 import { planLayer, type ConcretePackage } from "../run-tests-root"
 import { insideGitRepository, resolveTempRoot } from "../../../ellamaka-core/test/lib/temp-root"
 import { loadRepositoryFiles } from "./check"
-import { INTEGRATION_FILES, INTEGRATION_ROOTS } from "./rules"
-import { scanRepository } from "./scan"
+import { deriveIntegrationFiles, scanRepository } from "./scan"
 
 const repoRoot = path.resolve(import.meta.dir, "..", "..", "..", "..")
 
@@ -15,40 +14,18 @@ function read(relative: string) {
   return readFileSync(path.join(repoRoot, relative), "utf8")
 }
 
-/** The string entries of an exported array literal in a source file. */
-function arrayItems(source: string, name: string): string[] {
-  const start = source.indexOf("export const " + name)
-  expect(start).toBeGreaterThan(-1)
-  const open = source.indexOf("[", start)
-  const close = source.indexOf("]", open)
-  const body = source.slice(open + 1, close)
-  return [...body.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? "")
+/** The cordis test files its `test:integration` script actually executes, derived. */
+function cordisIntegrationFiles(): string[] {
+  return deriveIntegrationFiles(read("packages/ellamaka-cordis/package.json"), "packages/ellamaka-cordis")
 }
 
-test("opencode integration directories still match the runner configuration", () => {
-  const dirs = arrayItems(read("packages/opencode/script/run-tests.ts"), "INTEGRATION_DIRS")
-  const prefix = "packages/opencode/test/"
-  const declared = INTEGRATION_ROOTS.filter((root) => root.startsWith(prefix)).map((root) => root.slice(prefix.length))
-  expect([...declared].sort()).toEqual([...dirs].sort())
-})
-
-test("cordis integration files still match its test:integration script", () => {
-  // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- The manifest is repository-owned and only scripts is read.
-  const manifest = JSON.parse(read("packages/ellamaka-cordis/package.json")) as { scripts: Record<string, string> }
-  const command = manifest.scripts["test:integration"] ?? ""
-  const pattern = /test\/[A-Za-z0-9_.-]+[.]test[.]ts/g
-  const files = [...command.matchAll(pattern)].map((match) => "packages/ellamaka-cordis/" + match[0])
-  const declared = INTEGRATION_FILES.filter((file) => file.startsWith("packages/ellamaka-cordis/"))
-  expect([...declared].sort()).toEqual([...new Set(files)].sort())
-})
-
-test("every listed integration file exists", () => {
-  for (const file of INTEGRATION_FILES) {
+test("every derived integration file exists", () => {
+  for (const file of cordisIntegrationFiles()) {
     expect(statSync(path.join(repoRoot, file)).isFile()).toBe(true)
   }
 })
 
-test("cordis excludes every declared integration file from its unit command", () => {
+test("cordis excludes every derived integration file from its unit command", () => {
   // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- Repository-owned manifest, only scripts is read.
   const manifest = JSON.parse(read("packages/ellamaka-cordis/package.json")) as { scripts: Record<string, string> }
   const command = manifest.scripts["test:unit"] ?? ""
@@ -56,9 +33,33 @@ test("cordis excludes every declared integration file from its unit command", ()
   expect(pattern).toBeDefined()
   const ignored = new Bun.Glob(pattern!)
   const prefix = "packages/ellamaka-cordis/"
-  for (const file of INTEGRATION_FILES.filter((file) => file.startsWith(prefix))) {
+  for (const file of cordisIntegrationFiles()) {
     expect(ignored.match(file.slice(prefix.length)), file).toBe(true)
   }
+})
+
+// The integration layer is derived from each package's test:integration script,
+// not from a hand-written copy. These two tests protect the derivation itself:
+// if it stops recognising a script form, files silently fall back to unit and the
+// scanner starts reporting live-I/O violations that are not real (or, worse, stops
+// exempting real integration files). An empty derivation is treated as a broken
+// parser, never as an empty script.
+test("the cordis test:integration script derives a non-empty file set", () => {
+  expect(cordisIntegrationFiles().length).toBeGreaterThan(0)
+})
+
+test("derivation ignores flags and reporter arguments", () => {
+  const command = [
+    "mkdir -p test-results/unit && bun test --timeout 30000",
+    '--path-ignore-patterns "**/{a,b}.test.ts"',
+    "--reporter=junit --reporter-outfile=test-results/unit/junit.xml",
+    "test/one.test.ts test/two.test.ts",
+  ].join(" ")
+  const manifest = JSON.stringify({ scripts: { "test:integration": command } })
+  expect(deriveIntegrationFiles(manifest, "packages/demo")).toEqual([
+    "packages/demo/test/one.test.ts",
+    "packages/demo/test/two.test.ts",
+  ])
 })
 
 test("package discovery covers every package with executable Bun tests across test/, src/, script/, and nested sdk/js", async () => {

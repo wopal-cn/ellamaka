@@ -60,7 +60,20 @@ DESKTOP_DIR_ABS="$root/packages/ellamaka-desktop"
 # stealing each other's records. A central registry maps each scope hash back
 # to its project root so global views can label buckets with real paths.
 LOGDIR="$space/.wopal-space/logs"
-DEV_SCOPE="$(printf '%s' "$root" | md5 -q | cut -c1-10)"
+# `md5` is macOS-only; Linux ships `md5sum`. Both produce the same digest, so
+# the scope hash is identical on either host. There is deliberately no
+# different-algorithm fallback: a non-md5 hash would silently point a worktree
+# at a different bucket and orphan its running instances' records. Missing both
+# tools is a hard failure with a clear message instead.
+if command -v md5 >/dev/null 2>&1; then
+  DEV_SCOPE="$(printf '%s' "$root" | md5 -q)"
+elif command -v md5sum >/dev/null 2>&1; then
+  DEV_SCOPE="$(printf '%s' "$root" | md5sum | cut -d' ' -f1)"
+else
+  echo "dev-legacy.sh: needs md5 (macOS) or md5sum (Linux) to locate this worktree's dev records" >&2
+  DEV_SCOPE=""
+fi
+DEV_SCOPE="${DEV_SCOPE:0:10}"
 DEV_DIR="$LOGDIR/dev/$DEV_SCOPE"
 DEV_REGISTRY="$LOGDIR/dev/registry"
 PIDFILE="$DEV_DIR/ellamaka-dev.pid"
@@ -70,7 +83,11 @@ DESKTOP_LOG="$DEV_DIR/ellamaka-dev-desktop.log"
 SIDECAR_LOG="$DEV_DIR/ellamaka-dev-sidecar.log"
 DOC_LOG="$DEV_DIR/ellamaka-dev-doc.log"
 PLUGIN_DEBUG_LOG="$LOGDIR/wopal-plugins-debug.log"
-SELF_PGID="$(ps -o pgid= -p "$$" | tr -d '[:space:]')"
+# Tolerate a ps failure at source time: under `set -e` a failing substitution
+# aborts the whole script, which made every source-only test fail in a sandbox
+# that denies ps. An empty value means "unknown"; group_running then refuses to
+# signal rather than allowing `$pgid != ""` to exempt every group.
+SELF_PGID="$(ps -o pgid= -p "$$" 2>/dev/null | tr -d '[:space:]' || true)"
 # Per-bucket project root used by is_service_process to judge cross-worktree
 # records against their own paths. Empty means "the current $root".
 SCOPE_ROOT=""
@@ -279,6 +296,7 @@ require_dsh_manifest_fresh() {
 
 group_running() {
   local pgid="$1" pid state
+  [ -n "$SELF_PGID" ] || return 1
   [[ "$pgid" =~ ^[1-9][0-9]*$ ]] && [ "$pgid" != "$SELF_PGID" ] || return 1
   while IFS= read -r pid; do
     state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d '[:space:]')"

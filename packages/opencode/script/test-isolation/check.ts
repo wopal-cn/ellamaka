@@ -25,6 +25,7 @@ import { readdir, readFile, writeFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { RULES, type RuleId } from "./rules"
 import {
+  deriveIntegrationFiles,
   isTestFile,
   scanRepository,
   scanSource,
@@ -349,6 +350,20 @@ async function runFiles(root: string, argv: string[]): Promise<CheckCliResult> {
   }
 
   const trackedFiles = await collectTrackedFiles(root)
+  // The local mode must reach the same layer verdict as the full scan, so it
+  // derives integration files from each owning package's manifest with the same
+  // helper and the same package discovery the full scan uses. Looking only in
+  // the file's own directory would read `test/package.json`, which does not
+  // exist, and silently classify every derived integration file as unit.
+  const integrationFiles = new Set<string>()
+  const packageDirs = [...trackedFiles]
+    .filter((file) => file === "package.json" || file.endsWith("/package.json"))
+    .map((file) => (file === "package.json" ? "." : file.slice(0, -"/package.json".length)))
+  for (const pkgDir of packageDirs) {
+    const manifestPath = pkgDir === "." ? "package.json" : pkgDir + "/package.json"
+    const manifestText = await readFile(path.join(root, manifestPath), "utf8").catch(() => undefined)
+    for (const file of deriveIntegrationFiles(manifestText, pkgDir)) integrationFiles.add(file)
+  }
   const violations: Violation[] = []
   const scanned: string[] = []
   for (const candidate of requested) {
@@ -359,7 +374,7 @@ async function runFiles(root: string, argv: string[]): Promise<CheckCliResult> {
     const content = await readFile(path.join(root, relative), "utf8").catch(() => undefined)
     if (content === undefined) continue
     scanned.push(relative)
-    for (const violation of scanSource(relative, content, { root, trackedFiles })) {
+    for (const violation of scanSource(relative, content, { root, trackedFiles, integrationFiles })) {
       if (FILE_LEVEL_RULES.has(violation.rule)) violations.push(violation)
     }
   }

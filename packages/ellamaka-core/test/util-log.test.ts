@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs"
 import path from "path"
 import os from "os"
 import { Log } from "@wopal/ellamaka-core/util/log"
+import { scopedEnv } from "./fixture/process-env"
 
 describe("safe log value formatting", () => {
   test("summarizes transport errors without serializing request or response bodies", () => {
@@ -79,25 +80,49 @@ describe("trace category registry", () => {
 })
 
 describe("trace level and category filtering", () => {
-  async function capture(run: () => void) {
+  /**
+   * Captures one trace probe through the process-wide file stream: await a
+   * leading INFO sentinel so `ensureFile()` has initialized the stream, run the
+   * probe, then await the closing INFO sentinel, which is queued after every
+   * probe record. A missing sentinel or timeout fails instead of returning `""`.
+   */
+  async function capture(run: () => void, timeoutMs = 5000) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "log-trace-"))
-    await Log.init({ print: false, dev: true, devFile: "trace.log", role: "serve", level: "INFO" })
-    const previousDir = process.env.WOPAL_DEBUG_LOG_DIR
-    process.env.WOPAL_DEBUG_LOG_DIR = dir
+    using _env = scopedEnv({ WOPAL_DEBUG_LOG_DIR: dir })
+    const file = path.join(dir, "trace.log")
+    const startMarker = "probe-start"
+    const endMarker = "probe-end"
+    const deadline = performance.now() + timeoutMs
+    const waitForLine = async (marker: string) => {
+      for (;;) {
+        const content = await fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return undefined
+          throw error
+        })
+        if (content?.includes(` ${marker}\n`)) return content
+        if (performance.now() > deadline) {
+          throw new Error(`timed out waiting for log marker ${marker}`)
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      }
+    }
     try {
       await Log.init({ print: false, dev: true, devFile: "trace.log", role: "serve", level: "INFO" })
+      const log = Log.create({ service: "trace-probe" })
+      log.info(startMarker)
+      await waitForLine(startMarker)
       run()
-      // Writes are fire-and-forget; wait for the stream to flush.
-      for (let attempt = 0; attempt < 50; attempt++) {
-        const content = await fs.readFile(path.join(dir, "trace.log"), "utf8").catch(() => "")
-        if (content.length > 0) return content
-        await Bun.sleep(10)
+      // Every probe level admits INFO, so the closing sentinel is emitted
+      // under the probe's own state and marks the end of its records.
+      log.info(endMarker)
+      const content = await waitForLine(endMarker)
+      if (content.indexOf(endMarker) <= content.indexOf(startMarker)) {
+        throw new Error(`log sentinels are out of order: ${JSON.stringify({ startMarker, endMarker })}`)
       }
-      return ""
+      return content
     } finally {
-      if (previousDir === undefined) delete process.env.WOPAL_DEBUG_LOG_DIR
-      else process.env.WOPAL_DEBUG_LOG_DIR = previousDir
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+      Log.setLevel("INFO")
+      await fs.rm(dir, { recursive: true, force: true })
     }
   }
 

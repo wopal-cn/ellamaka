@@ -174,13 +174,20 @@ describe("HttpApi instance context middleware", () => {
 
   it.live("falls back to the raw directory when URI decoding fails", () =>
     Effect.gen(function* () {
+      // Use a real directory inside the temp git fixture: a missing directory
+      // makes the file watcher reject and allows project discovery to walk up
+      // into the real checkout.
+      const root = yield* tmpdirScoped({ git: true })
+      const dir = path.join(root, "%E0%A4%A")
+      yield* Effect.promise(() => mkdir(dir, { recursive: true }))
       yield* serveProbe()
 
-      const response = yield* HttpClient.get("/probe?directory=%25E0%25A4%25A")
+      const response = yield* HttpClient.get(`/probe?directory=${encodeURIComponent(dir)}`)
 
       expect(response.status).toBe(200)
       expect(yield* response.json).toMatchObject({
-        directory: path.join(process.cwd(), "%E0%A4%A"),
+        directory: dir,
+        worktree: root,
       })
     }),
   )

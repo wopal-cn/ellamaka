@@ -199,12 +199,28 @@ test("TISO004 keeps a package test directory that the runner treats as unit", ()
   ).toEqual(["TISO004"])
 })
 
-test("TISO004 honors a file that the runner lists as integration", () => {
-  const violations = scan(
+test("TISO004 honors a file the derived integration set covers", () => {
+  // The layer comes from the integration set derived from the package's
+  // test:integration script, not from any hand-written list. dsh-web.test.ts has
+  // no -integration suffix, so this only passes because the caller supplies the
+  // derived set — exactly what scanRepository does with the real manifest.
+  const file = "packages/ellamaka-cordis/test/dsh-web.test.ts"
+  const violations = scanSource(file, ['Bun.spawn(["bun", "worker.ts"])'].join("\n"), {
+    ...options,
+    integrationFiles: new Set([file]),
+  })
+  expect(violations).toEqual([])
+})
+
+test("TISO004 still reports when the file is absent from the derived set", () => {
+  // A file that the script no longer runs must fall back to unit, so the
+  // derivation cannot exempt a test that stopped being integration.
+  const violations = scanSource(
     "packages/ellamaka-cordis/test/dsh-web.test.ts",
     ['Bun.spawn(["bun", "worker.ts"])'].join("\n"),
+    { ...options, integrationFiles: new Set() },
   )
-  expect(violations).toEqual([])
+  expect(violations.map((violation) => violation.rule)).toEqual(["TISO004"])
 })
 
 test("TISO005 reports only, skip and todo", () => {

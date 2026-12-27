@@ -9,13 +9,8 @@
 
 import path from "node:path"
 import ts from "typescript"
-import {
-  ALLOWED_MODULE_REPLACERS,
-  INTEGRATION_FILES,
-  INTEGRATION_ROOTS,
-  TISO010_WHITELIST,
-  type RuleId,
-} from "./rules"
+import { INTEGRATION_DIRS } from "../run-tests"
+import { ALLOWED_MODULE_REPLACERS, TISO010_WHITELIST, type RuleId } from "./rules"
 
 export type Violation = {
   rule: RuleId
@@ -33,6 +28,14 @@ export type ScannerOptions = {
    * non-existent paths never trigger false positives.
    */
   trackedFiles?: ReadonlySet<string>
+  /**
+   * Package-relative test files each package runs as integration, derived from
+   * its package.json `test:integration` script. A file listed here is integration
+   * even when its name carries no `-integration` suffix. This is derived, never
+   * hand-written: the manifest is the one source of truth, so there is nothing to
+   * keep in sync and nothing to drift.
+   */
+  integrationFiles?: ReadonlySet<string>
 }
 
 const TEST_FILE = /\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/
@@ -41,11 +44,46 @@ export function isTestFile(relative: string) {
   return TEST_FILE.test(relative)
 }
 
-export function isIntegrationLayer(relative: string) {
+/**
+ * The opencode test directories the runner treats as integration, as
+ * repository-relative prefixes. Derived from the runner's own INTEGRATION_DIRS
+ * so the gate never keeps a second copy of that list.
+ */
+const OPENCODE_INTEGRATION_ROOTS = INTEGRATION_DIRS.map((name) => `packages/opencode/test/${name}`)
+
+export function isIntegrationLayer(relative: string, integrationFiles?: ReadonlySet<string>) {
   if (/-integration\.test\.(?:ts|tsx)$/.test(relative)) return true
   if (/-e2e\.test\.(?:ts|tsx)$/.test(relative)) return true
-  if (INTEGRATION_FILES.includes(relative)) return true
-  return INTEGRATION_ROOTS.some((root) => relative.startsWith(root + "/"))
+  if (integrationFiles?.has(relative)) return true
+  return OPENCODE_INTEGRATION_ROOTS.some((root) => relative.startsWith(root + "/"))
+}
+
+/**
+ * The integration test files a package declares in its `test:integration`
+ * script, resolved to package-relative paths. Only runnable `.test.ts` paths are
+ * matched, so flags (`--path-ignore-patterns`, `--timeout`) and reporter
+ * arguments are ignored. A package that runs a directory or `bun test` alone
+ * contributes nothing here; its layout is expressed through the opencode
+ * directory roots derived from the runner or the filename suffix instead.
+ */
+export function deriveIntegrationFiles(manifestText: string | undefined, packageDir: string): string[] {
+  if (!manifestText) return []
+  let command: string | undefined
+  try {
+    // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- The manifest is repository-owned; only scripts is read.
+    const manifest = JSON.parse(manifestText) as { scripts?: Record<string, string> }
+    command = manifest.scripts?.["test:integration"]
+  } catch {
+    return []
+  }
+  if (!command) return []
+  const files = new Set<string>()
+  for (const match of command.matchAll(/(?:^|\s)((?:src|script|test)\/[A-Za-z0-9_./-]+\.test\.ts)(?=\s|$)/g)) {
+    const relative = match[1]
+    if (!relative) continue
+    files.add(packageDir === "." ? relative : path.posix.join(packageDir, relative))
+  }
+  return [...files]
 }
 
 /**
@@ -1287,7 +1325,7 @@ function collectProductSourceMatching(
 export function scanSource(relative: string, sourceText: string, options: ScannerOptions): Violation[] {
   const violations: Violation[] = []
   if (!isTestFile(relative)) return violations
-  const isIntegration = isIntegrationLayer(relative)
+  const isIntegration = isIntegrationLayer(relative, options.integrationFiles)
   const canReplaceModules = mayReplaceModules(relative)
 
   const source = ts.createSourceFile(relative, sourceText, ts.ScriptTarget.Latest, true)
@@ -2586,10 +2624,19 @@ export function scanRepository(
   const testFiles = allPaths.filter((p) => isTestFile(p))
   const violations: Violation[] = []
 
+  // Integration file sets derived from each package's test:integration script.
+  // The manifest is the only source of truth, so a package that lists files
+  // individually needs no entry in the gate's own rules.
+  const derivedIntegration = new Set<string>()
+  for (const pkgDir of packageDirs) {
+    const manifestPath = pkgDir === "." ? "package.json" : pkgDir + "/package.json"
+    for (const file of deriveIntegrationFiles(fs.files.get(manifestPath), pkgDir)) derivedIntegration.add(file)
+  }
+
   const trackedFiles = fs.trackedFiles
   for (const file of testFiles) {
     const content = fs.files.get(file) ?? ""
-    violations.push(...scanSource(file, content, { root, trackedFiles }))
+    violations.push(...scanSource(file, content, { root, trackedFiles, integrationFiles: derivedIntegration }))
   }
 
   const byPackage = new Map<string, string[]>()
