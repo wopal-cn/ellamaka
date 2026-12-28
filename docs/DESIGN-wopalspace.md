@@ -115,7 +115,7 @@
 | `plan.list` / `.view` | `GET .../plans` & `.../plans/view` | 查询注册项目与 .wopal 中直接存放及 done/ 下的 wopal-plan/v1 文档；非该格式的文件在列表跳过，详情拒绝 |
 | `proposal.list` / `.view` | `GET .../proposals` & `.../proposals/view` | 只读查询项目、本体、产品 Proposal，提供 commit/content 来源版本；显式分支仅接受已验证隔离 worktree；先按候选路径确认身份再解析，损坏兄弟文档不能隐藏重复身份；默认/全部产品查询保留成功项并逐 scope 返回 failures；显式项目、本体或 productId scope 返回稳定错误 |
 
-三个写入操作 `df.create`、`df.update`、`df.remove` 使用 Graph 专属排他锁，重新读取并比较整个 revision，验证完整候选快照后原子替换文件。忙锁返回 `DF_LOCK_BUSY`，不强占。相同 revision 的冲突返回 `DF_REVISION_CONFLICT`。 `df.status` 仅读取快照；四个操作都不执行 Git、评审、Issue 或文档修改。
+三个写入操作 `df.create`、`df.update`、`df.remove` 使用 Graph 专属排他锁，重新读取并比较整个 revision，验证完整候选快照后原子替换文件。忙锁返回 `DF_LOCK_BUSY`，不强占。相同 revision 的冲突返回 `DF_REVISION_CONFLICT`。 `df.status` 仅读取完整快照。读取遇到并发原子替换、首次路径解析未命中时，重新解析随后看到的普通文件，仍拒绝悬空或越界链接。四个操作都不执行 Git、评审、Issue 或文档修改。
 
 六个关联查询每次读取一份 Flow Graph 快照，附加 activeDeliveries（非 done 节点）与 graphStatus；Graph 损坏仍返回实体结果，并报告 graphStatus:corrupted 及 graphError。组合归 Server 边界，Issue/Plan/Proposal 领域不依赖 DF。
 

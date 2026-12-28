@@ -89,18 +89,22 @@ export function createFlowService(options: { root: string; space: string }) {
       real = realpathSync(target)
     } catch (error) {
       if (!isCode(error, "ENOENT")) return issue("DF_REFERENCE_INVALID", "Graph location is not accessible")
-      // `realpath` also fails for a dangling symlink. Such an entry must be
-      // rejected: a write would replace the link itself, which is a boundary
-      // violation even though the link target does not exist yet.
-      let present = false
+      // On a concurrent atomic replacement, realpath may miss the old
+      // entry while lstat already sees the new regular file. Only a symlink
+      // can be dangling; resolve a newly observed entry before using it.
+      let entry: ReturnType<typeof lstatSync>
       try {
-        lstatSync(target)
-        present = true
-      } catch {
-        present = false
+        entry = lstatSync(target)
+      } catch (statError) {
+        if (isCode(statError, "ENOENT")) return
+        return issue("DF_REFERENCE_INVALID", "Graph location is not accessible")
       }
-      if (present) return issue("DF_REFERENCE_INVALID", "Graph location is a dangling link")
-      return
+      if (entry.isSymbolicLink()) return issue("DF_REFERENCE_INVALID", "Graph location is a dangling link")
+      try {
+        real = realpathSync(target)
+      } catch {
+        return issue("DF_REFERENCE_INVALID", "Graph location is not accessible")
+      }
     }
     if (!within(root, real)) issue("DF_REFERENCE_INVALID", "Graph location escapes Space")
   }

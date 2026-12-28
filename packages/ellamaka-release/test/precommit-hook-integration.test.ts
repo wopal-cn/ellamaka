@@ -187,11 +187,12 @@ describe("pre-commit hook", () => {
     const scannerRan = join(repo, "gitleaks-ran")
     const result = runHook(repo, {
       PATH: `${bin}:${minimalPath}`,
+      TMPDIR: repo,
       ELLAMAKA_TEST_CAPTURE: capture,
       CALL_MARKER: callMarker,
       GITLEAKS_MARKER: scannerRan,
     })
-    expect(result.exitCode).toBe(0)
+    expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0)
 
     const calls = parseCalls(readFileSync(capture, "utf8"), callMarker)
     // The type-changed file reaches lint. Before the fix it produced no calls

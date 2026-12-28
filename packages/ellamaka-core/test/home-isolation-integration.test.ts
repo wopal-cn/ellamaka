@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
@@ -205,7 +205,7 @@ describe("ellamaka-core Home isolation base", () => {
     const homeBoundPkgs = packages.filter((p) => p.homeBindings.length > 0)
     expect(homeBoundPkgs.length).toBeGreaterThanOrEqual(2)
 
-    const workTmp = temporaryDirectory("all-home-pkgs-verify-")
+    const workTmp = mkdtempSync(path.join(os.tmpdir(), "all-home-pkgs-verify-"))
 
     try {
       for (const pkg of homeBoundPkgs) {
@@ -228,24 +228,26 @@ describe("ellamaka-core Home isolation base", () => {
             ].join("\n"),
           )
 
-          const run = spawnSync(process.execPath, ["test", probeFile], {
+          const run = Bun.spawn([process.execPath, "test", probeFile], {
             cwd: pkgAbs,
-            env: {
-              ...process.env,
-              WOPAL_HOME: sentinel,
-            },
-            encoding: "utf8",
-            timeout: 60_000,
+            env: { ...process.env, TMPDIR: workTmp, WOPAL_HOME: sentinel },
+            stdout: "pipe",
+            stderr: "pipe",
+            timeout: 10_000,
           })
-
-          expect(run.status, pkg.packageDir).toBe(0)
+          const [status, stdout, stderr] = await Promise.all([
+            run.exited,
+            new Response(run.stdout).text(),
+            new Response(run.stderr).text(),
+          ])
+          const combined = stdout + "\n" + stderr
+          expect(status, `${pkg.packageDir}: ${combined}`).toBe(0)
           expect(existsSync(sentinel), pkg.packageDir).toBe(false)
-          const combined = (run.stdout ?? "") + "\n" + (run.stderr ?? "")
           const line = combined.split(/\r?\n/).find((l) => l.startsWith("PKG_ISOLATED_HOME="))
           expect(line, pkg.packageDir).toBeDefined()
           const isolatedHome = line!.slice("PKG_ISOLATED_HOME=".length).trim()
           expect(isolatedHome, pkg.packageDir).not.toBe(sentinel)
-          expect(isolatedHome.startsWith(os.tmpdir()), pkg.packageDir).toBe(true)
+          expect(path.dirname(isolatedHome) === workTmp, pkg.packageDir).toBe(true)
           expect(existsSync(isolatedHome), pkg.packageDir).toBe(false)
         } finally {
           rmSync(probeFile, { force: true })
