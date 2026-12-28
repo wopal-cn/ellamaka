@@ -1,10 +1,12 @@
 # Ellamaka SDK Local 传输支持纯内存 Worker 启动
 
-Status: proposed
+Status: approved
 
 - **Class**: feature
 - **Created**: 2026-12-28
-- **Review**: REVISE — 2026-12-28
+- **Approved**: 2026-12-28 — Sam
+- **Delivery**: direct
+- **Review**: PASS — 2026-12-28
 - **Verification**: PENDING
 
 ## Problem
@@ -113,18 +115,6 @@ export interface EllamakaLocalOptions {
 4. **文档同步与发布核验**（Docs gate / Release，`projects/ellamaka`，Agent / 发布执行）：
    - 收尾迁移时同步 `DESIGN-ellamaka-sdk.md` 与 SDK README，并通过 `verify-docset.py` 校验。
    - 发版前执行 `smoke` 校验打包产物，发版至 npm 后执行 `verify:published` 确认已发布精确版本可被干净消费者与纯内存 SEA 探针正常消费（发布时动作，不阻塞实现审查）。
-
-## Review
-
-- **Verdict**: REVISE
-
-评审范围：main 工作区当前局部修订稿（HEAD 07465867a0），仅复核上轮 W2 及发布检查时点；复用前轮已通过的 Node 三模式可行性证据。
-
-### Warning
-
-- **W2（P4，防落盘已解决，仅剩时点措辞不一致）：** AC2（L108）已完整覆盖独立只读真实 SEA 查询、实际执行身份的 HOME/WOPAL_HOME/二进制目录/cwd/平台有效临时目录写入阻断或等效 OS 观测、逐路径临时写出再删除反例自证，并保留可写业务 fixture。AC3/4（L110–115）正确规定 smoke 为发布前打包检查、verify:published 为发布后精确 registry 安装产物检查；但 Design Basis（L23）仍写“发布后 smoke.ts”。现行 .github/workflows/publish-ellamaka-npm.yml:101–120 在发布步骤前调用 verify-npm.ts，后者直接调用 npm/smoke 的 verifyNpmCleanInstall（packages/ellamaka-release/src/cli/verify-npm.ts:3,25）。仅需将 Design Basis 的“发布后 smoke.ts”改为“发布前 smoke.ts”，与 AC3/4 一致；无需改变设计或新增验证。
-
-其余上一轮结论沿用，不重跑可行性探针。本次为设计复审，尚未执行最终产物验收或 npm 发布。
 
 ## References
 
