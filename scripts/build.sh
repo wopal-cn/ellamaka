@@ -531,12 +531,21 @@ function build_desktop() {
   if [ -t 2 ]; then printf "\r\033[K" >&2; fi
   report_diagnostics "$pkg_out" 1 "$VERBOSE"
   rm -f "$pkg_out" "$pkg_err"
-  APP_PATH=$(find "$DESKTOP_DIR/dist" -name "${APP_NAME}.app" -type d -maxdepth 3 2>/dev/null | head -1)
-  if [[ -z "$APP_PATH" ]]; then
-    printf "  2/%d  package       ✗ .app not found\n" "$total" >&2
+  # electron-builder names the output directory by architecture (mac-arm64,
+  # mac-x64, mac). A broad `find | head -1` can pick a stale bundle from an
+  # earlier build of the other architecture, so resolve the directory for the
+  # arch we just built instead. Local mac builds always target the host arch.
+  local host_arch out_dir
+  host_arch="$(uname -m)"
+  [[ "$host_arch" == "x86_64" ]] && host_arch="x64"
+  out_dir="${DESKTOP_DIR}/dist/mac-${host_arch}"
+  [[ -d "$out_dir" ]] || out_dir="${DESKTOP_DIR}/dist/mac"
+  APP_PATH="${out_dir}/${APP_NAME}.app"
+  if [[ ! -d "$APP_PATH" ]]; then
+    printf "  2/%d  package       ✗ .app not found in %s\n" "$total" "$out_dir" >&2
     exit 1
   fi
-  printf "  2/%d  package       ✓ %s\n" "$total" "${APP_PATH##*/}" >&2
+  printf "  2/%d  package       ✓ %s (%s)\n" "$total" "${APP_PATH##*/}" "$host_arch" >&2
 
   if $INSTALL; then
     if [ -t 2 ]; then printf "  3/%d  install       copying...\r" "$total" >&2; fi
