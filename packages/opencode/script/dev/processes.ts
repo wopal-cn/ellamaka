@@ -1,5 +1,6 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs"
 import { spawn as spawnChild, type ChildProcess } from "node:child_process"
+import { setTimeout as delay } from "node:timers/promises"
 
 export type ProcessRecord = { role: string; pid: number; startIdentity: string; group?: number }
 export type Listener = { role: string; host: "127.0.0.1"; port: number }
@@ -98,7 +99,22 @@ export async function confirmListener(listener: Listener, owner: ProcessRecord, 
   throw new Error(`${listener.role} did not become ready on port ${listener.port}`)
 }
 
-export async function launchProcess(role: string, spec: CommandSpec, foreground = false) {
+type LaunchedProcess = { record: ProcessRecord; exited: Promise<number> }
+
+export function launchProcess(
+  role: string,
+  spec: CommandSpec,
+  foreground: true,
+  readProcessTable?: typeof processTable,
+): Promise<{ record?: ProcessRecord; exited: Promise<number> }>
+export function launchProcess(role: string, spec: CommandSpec): Promise<LaunchedProcess>
+export function launchProcess(role: string, spec: CommandSpec, foreground: false): Promise<LaunchedProcess>
+export async function launchProcess(
+  role: string,
+  spec: CommandSpec,
+  foreground = false,
+  readProcessTable = processTable,
+) {
   const fd = foreground ? undefined : openSync(spec.log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600)
   let child: ChildProcess
   try {
@@ -123,11 +139,22 @@ export async function launchProcess(role: string, spec: CommandSpec, foreground 
       child.once("error", reject)
     })
     const pid = child.pid!
-    const row = processTable().get(pid)
+    const row = readProcessTable().get(pid)
     if (row && !row.zombie && (foreground || row.group === pid)) {
       const record: ProcessRecord = { role, pid, startIdentity: row.identity, ...(foreground ? {} : { group: pid }) }
       if (!foreground) child.unref()
       return { record, exited }
+    }
+    if (foreground && !startupError && (!row || row.zombie)) {
+      // The foreground child may finish before the first process snapshot.
+      // The owned child handle, not the process table, supplies its exit code.
+      const deadline = new AbortController()
+      try {
+        const exitCode = await Promise.race([exited, delay(1_000, undefined, { signal: deadline.signal })])
+        if (exitCode !== undefined && !startupError) return { exited: Promise.resolve(exitCode) }
+      } finally {
+        deadline.abort()
+      }
     }
     throw startupError ?? new Error(`Cannot confirm the ${role} startup identity`)
   } catch (error) {

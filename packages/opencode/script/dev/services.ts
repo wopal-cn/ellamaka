@@ -151,15 +151,19 @@ function runtime(paths: EnvironmentPaths, record: Registration, service: "web" |
   return { argv: [bun, ...args], cwd, env, log: logPath(paths, service, service === "web" ? "backend" : "tui") }
 }
 
-async function recordProcess(paths: EnvironmentPaths, record: Registration, role: string, spec: CommandSpec, foreground = false) {
-  const child = await launchProcess(role, spec, foreground)
-  record.processes.push(child.record)
+async function registerProcess(paths: EnvironmentPaths, record: Registration, owner: ProcessRecord) {
+  record.processes.push(owner)
   try {
     publish(paths, record)
   } catch (error) {
-    await stopProcess(child.record)
+    await stopProcess(owner)
     throw error
   }
+}
+
+async function recordProcess(paths: EnvironmentPaths, record: Registration, role: string, spec: CommandSpec) {
+  const child = await launchProcess(role, spec)
+  await registerProcess(paths, record, child.record)
   return child
 }
 
@@ -336,7 +340,9 @@ export async function startServiceLocked(
     } else if (service === "desktop") {
       await desktop(paths, record, async (spec) => (await recordProcess(paths, record, "desktop", spec)).record)
     } else {
-      exited = (await recordProcess(paths, record, "tui", runtime(paths, record, "tui", attachUrl), true)).exited
+      const child = await launchProcess("tui", runtime(paths, record, "tui", attachUrl), true)
+      if (child.record) await registerProcess(paths, record, child.record)
+      exited = child.exited
     }
     record.operation = null
     publish(paths, record)

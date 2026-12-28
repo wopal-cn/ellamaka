@@ -75,6 +75,21 @@ test("launch failures, gone owners, listener reservations, and aborted confirmat
   }
 })
 
+test("a foreground child that exits before registration preserves its actual exit code", async () => {
+  using temp = fixture()
+  await ensureEnvironmentDirectories(temp.paths)
+  for (const code of [0, 7]) {
+    const child = await launchProcess("tui", {
+      argv: [process.execPath, "--no-env-file", "-e", `process.exit(${code})`],
+      cwd: temp.space,
+      env: childEnvironment(temp.paths, "tui"),
+      log: join(temp.paths.logs, "tui", "fixture.log"),
+    }, true, () => new Map())
+    expect(child.record).toBeUndefined()
+    expect(await child.exited).toBe(code)
+  }
+})
+
 test("a surviving process group member is unknown, is refused, and is cleaned independently", async () => {
   using temp = fixture()
   await ensureEnvironmentDirectories(temp.paths)
