@@ -1,6 +1,6 @@
 # Ellamaka SDK Local 传输支持纯内存 Worker 启动
 
-Status: approved
+Status: implemented
 
 - **Class**: feature
 - **Created**: 2026-12-28
@@ -30,7 +30,7 @@ Status: approved
   - 对既有 `workerPath?: URL`（含单独拷贝并重命名 `dist/local/worker.js` 后执行）与无参默认调用保持 100% 向后兼容，按独立 SemVer **MINOR** 版本（`2.2.0` → `2.3.0`）发布。
   - 本提案仅授权修改 `projects/ellamaka` 仓库。
 
-## Proposal
+## Decision
 
 ### 范围与边界
 
@@ -97,52 +97,13 @@ export interface EllamakaLocalOptions {
 - **MINOR 期间保留双自包含产物（`worker.cjs` + `worker.js`），不以 1 行转发垫片破坏既有契约**：现有 README 已将 `dist/local/worker.js` 承诺为可单文件独立拷贝重定位的资产（下游 `wopal-cli/scripts/build-sea.mjs` 即只拷贝该单文件并重命名为 `worker.mjs`）。1 行转发垫片在单文件重定位后会因找不到相邻 `worker.cjs` 而直接失效，与 MINOR 向后兼容承诺冲突。因此在 `2.3.0` MINOR 中接受双份产物（npm tarball 增量约 1.5 MB gzip / ~5.7 MB 未压缩），保持 100% 兼容；待未来 MAJOR 版本再统一废弃 `dist/local/worker.js`。
 - **保留 Worker 线程隔离，不改为宿主进程内直调**：直调需要全面审计 WopalSpace 内部所有 `process.env.WOPAL_HOME` 与 Effect 全局上下文假设；保留 Worker 线程只增约十几行代码、不破坏并发隔离契约，即可实现 Worker 源码纯内存执行、不写盘。
 
-## Acceptance criteria
+## Consequences
 
-1. **纯 CJS 静态门禁、Node 三模式实测与参数边界测试**（Static + Unit / Integration，`projects/ellamaka/packages/sdk/js`，Agent 执行；新增/扩展 local Worker 测试用例）：
-   - 对完整真实产物 `dist/local/worker.cjs` 执行静态与语法门禁：`node --check dist/local/worker.cjs` 通过；静态扫描确认零 `import.meta` 出现且零构建机绝对路径（不含当前仓根/用户路径）。
-   - 在 **Node 运行时**（而非仅 Bun）下对完整真实 `dist/local/worker.cjs` 分别验证三种加载模式：① 文件模式（无参默认与显式 `workerPath` 指向 `worker.cjs`）、② 内存模式（读取源码传入 `workerCode` 经 `eval: true` 启动）、③ 真实 SEA 模式（见 AC2），均真实完成 `space` / `df` / `plan` / `proposal` / `issue` 核心请求、`AbortSignal` 取消、错误传递与 `dispose()`，并将可复现命令与结果纳入验证证据。
-   - 同时传 `workerPath` 与 `workerCode`、或传空/纯空白 `workerCode` 时，在创建 Worker 前即明确 reject。
-   - **旧单文件重定位真实回归**：从实际打包生成的 npm tarball（`npm pack` / `bun pm pack`）中**仅提取 `dist/local/worker.js`** 复制到全新隔离空目录并重命名为 `worker.mjs`，通过 `createEllamakaLocalClient({ workerPath })` 在 Node 下真实完成领域请求与 `dispose()`。
-2. **零 sidecar SEA 端到端探针与防落盘验证**（Packaging / SEA，`projects/ellamaka/packages/sdk/js`，Agent 执行；更新 `script/verify-local.ts`）：
-   - `verify:local` 构建的 SEA 探针通过 `sea-config.json` 的 `assets` 内嵌 `dist/local/worker.cjs`，运行时通过 `node:sea` `getAsset` 读取并传入 `workerCode`。
-   - 仅将单个 SEA 可执行文件复制到不含任何 `local/` sidecar 的空目录运行，仍通过全部既有运行时探针断言（含创建、三类查询、`df.status`、`space.list`、移除）并干净退出，且包 manifest 无未发布私有运行时依赖。
-   - **全路径防短暂落盘验证（含反例自证）**：保留现有可写 fixture 的业务变更探针（不把正常业务写入视为违约），并新增**独立的只读真实 SEA 查询探针**（不写业务状态）：针对实际执行身份，对全部相关路径——`HOME`、`WOPAL_HOME`、异地 SEA 二进制所在目录、`cwd` 及平台有效临时目录（Unix `TMPDIR`，Windows `TEMP`/`TMP`）——验证写入阻断实际生效（或采用等效 OS 文件写入观测），确认 Worker 源码不落盘、不创建或读取外置 `worker.*` 或缓存文件；并以**临时写出再删除的反例**（在可写校验对比下向上述路径写出临时文件后删除即退出）证明该门禁必然失败，而非仅检查 `chmod` 或结束时目录快照；明确区分正常领域业务写入与 Bun 探针自身运行时缓存。
-3. **发布校验入口对齐与全量检查**（Build / Release Smoke，`projects/ellamaka/packages/sdk/js` & `projects/ellamaka/packages/ellamaka-release`，Agent 执行）：
-   - 更新 `packages/sdk/js/script/verify-published.ts`：在干净临时目录安装指定精确 registry 版本后，基于**已安装的 registry 产物**（而非本地源码重建）同时执行 `consumer-probe.ts` 与纯内存 SEA 探针。
-   - 更新 `packages/ellamaka-release/src/npm/smoke.ts`（发布前打包检查）：校验发布包中同时存在 `dist/local/worker.cjs` 与 `dist/local/worker.js`。
-   - `typecheck`、`test:ci`、`build` 与 `verify:local` 全部通过。
-4. **文档同步与发布核验**（Docs gate / Release，`projects/ellamaka`，Agent / 发布执行）：
-   - 收尾迁移时同步 `DESIGN-ellamaka-sdk.md` 与 SDK README，并通过 `verify-docset.py` 校验。
-   - 发版前执行 `smoke` 校验打包产物，发版至 npm 后执行 `verify:published` 确认已发布精确版本可被干净消费者与纯内存 SEA 探针正常消费（发布时动作，不阻塞实现审查）。
-
-## Review and Verification
-
-- **Verdict**: PASS
-- **Reviewed commit**: `fa8e92aea810984f6a782dd37fdef3b75d9f3210`
-- **Reviewed range**: 第四轮复审 `1f08f4040ed6f13e29c0dad43c9d3d9ba995562e..fa8e92aea810984f6a782dd37fdef3b75d9f3210`，总交付基线 `aba919ffbdec7f6557806a03562044fb67a9cab4`；`aa977b3a45` 仅归档第三轮评审记录；候选 HEAD 与 Flow Graph `a49fd79c-11db-4b13-8aab-05c03242c6a7` reviewCommit 一致，validating。
-- **Findings**: 0 Blocker / 0 Warning
-
-| Dimension | Actual scope | Status |
-| --- | --- | --- |
-| Code correctness | B-03 的启动、取消、后续请求、退出期限及正常路径回归 | 通过 |
-| Code quality | FIFO 释放、Worker 超时终止、外层子进程期限、嵌套 finally 与环境恢复 | 通过 |
-| Delivery quality | B-03 正反例、文档门禁及已授权验收范围 | 通过；完整 SEA 采用实施方证据，发布阶段验证待执行 |
-
-### 问题关闭
-
-- B-03 已关闭。启动通知、取消响应、取消后查询分别具备 4 秒失败期限，dispose 具备 2 秒期限并在异常时终止本次观测到的 Worker；Node/SEA 子进程具有 45 秒外层超时保护。集成测试的 FIFO、Worker、临时目录及环境恢复通过有界等待与嵌套 finally 收敛，dispose 后断言不再阻断清理。本轮没有修改 SDK 产品代码和取消契约。
-- B-01、B-02、W-02 继承前轮独立评审关闭结论。本轮 SDK 构建、三种 Node 启动模式、集成测试及取消行为继续通过。
-- W-01 继承第三轮用户明确接受的验收范围：本期 macOS/Linux 完整验证，Windows 原生验证入口失败关闭，待 Windows CI 建立后补齐；不等同于 Windows 产品功能已实测。原 AC2 正文不由评审 Agent 修改。
-
-### Verification results
-
-- 独立核对分支、HEAD、基线、Graph reviewCommit/status，读取完整增量差异（两验证代码文件及上轮评审记录），`git diff --check aba919ff..fa8e92ae` 通过。
-- 独立执行 `bun run check:test-isolation`（814 文件，0 新增/0 过期）、SDK `bun run build`、`node --check dist/local/worker.cjs`、`bun --no-env-file test --timeout 30000`（29 pass / 0 fail，116 expect，8 文件）、`verify-docset.py docs --main DESIGN.md --strict --check-sync --base aba919ffbdec7f6557806a03562044fb67a9cab4` PASS。
-- 独立以重新构建的 dist 副本、外部临时消费者 manifest 和真实 consumer-probe（local）运行实际 runNodeProbe 的 default/workerPath/workerCode 三模式，均通过。非实际 npm tarball 或 SEA 运行。
-- 独立使用真实 Node、隔离 fixture 和临时生成探针复验三组故障注入：① 原受控 gh stub 提前失败、无启动通知，0.44 秒自行退出，inFlightAborted=false，assertRuntimeProbe 拒绝；② 仅丢弃 998 请求，6.50 秒以 exit 1 自行退出，报告启动超时及 dispose 超时；③ 受控 gh 真实进入 FIFO 门控后丢弃 abort 消息，5.17 秒以 exit 1 自行退出，报告取消响应超时。三个进程组均为空，无需触发独立 watchdog；本次临时目录已清理。③ 首次独立诊断夹具的 shell 转义错误导致提前退出，不作为有效反例，纠正夹具后重新执行得到上述结果。不修改候选源码、不访问真实 GitHub。
-- 实施方报告同候选完整 verify:local（真实 tarball 五模式、macOS sandbox-exec 六目录防写与反例）、lint:files、prettier、SDK typecheck、test:ci、pre-commit 前置检查通过；本轮独立复验 SDK build/test/isolation 和文档及三组反例，未独立重复完整 SEA 与其余门禁。既往 MCP 沙箱内 sandbox-exec 受限，不为重复验证擅自提权。之前 3 项 gitleaks 外部下载 403 本轮未复验，不能记为通过。npm 发布及 verify:published 尚未执行，属于发布阶段动作。
-- 结论为实施评审 PASS，不代用户验收、不推进 Graph、不提交、不合并、不发布。仅写回本提案评审记录。
+- `@wopal/ellamaka-sdk@2.3.0`（tag `ellamaka-npm-v2.3.0-sdk`，run `52315235105`，landed commit `248451bc1f`）已发布至 `https://registry.npmjs.org/`，并通过 `verify:published -- --version 2.3.0`（干净消费者探针 + 零 sidecar SEA 探针、`sandbox-exec` 只读防写）。
+- 发布包按 MINOR 兼容策略同时保留自包含纯 CJS `dist/local/worker.cjs`（零 `import.meta`、零构建机绝对路径、通过 `node --check`）与自包含可重定位 ESM `dist/local/worker.js`（单文件拷贝重命名 `worker.mjs` 回归通过），解压增量约 5.96 MB（tarball 约 2.66 MB）；待未来 MAJOR 再统一废弃 `dist/local/worker.js`。
+- 本期 `sea-probe.ts` 完整只读阻断与 FIFO 取消验证范围覆盖 macOS/Linux；Windows 原生只读 SEA 验证入口保持显式失败关闭（待后续建立 Windows CI 时补齐验证夹具）。
+- 下游 `projects/wopal-cli` 可精确锁定 `@wopal/ellamaka-sdk@2.3.0` 并通过其独立提案迁移至单文件 SEA 纯内存 `workerCode` 模式。
+- 现行 [Ellamaka SDK 设计](../../../DESIGN-ellamaka-sdk.md)、[分发设计](../../../DESIGN-distribution.md) 与 `packages/sdk/js/README.md` 已同步更新。
 
 ## References
 
