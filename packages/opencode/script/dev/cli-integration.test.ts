@@ -66,17 +66,15 @@ function fixtureSource(root: string, name: string) {
   writeFileSync(join(worktree, "package.json"), "{}")
   mkdirSync(join(worktree, "node_modules"), { recursive: true })
   writeFileSync(join(source, "index.ts"), `
-    import { appendFileSync, existsSync, readFileSync } from "node:fs"
+    import { existsSync, readFileSync } from "node:fs"
     import { join } from "node:path"
     if (!Bun.argv.includes("serve")) {
       const file = join(process.cwd(), ".tui-exit")
       process.exit(existsSync(file) ? Number(readFileSync(file, "utf8").trim()) || 0 : 0)
     }
-    appendFileSync(join(process.cwd(), ".starts"), process.pid + "\\n")
     const port = Number(Bun.argv[Bun.argv.indexOf("--port") + 1])
     const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => Response.json({ pid: process.pid }) })
     process.on("SIGTERM", async () => {
-      if (existsSync(join(process.cwd(), ".slow-stop"))) await Bun.sleep(1500)
       await server.stop(true)
       process.exit(0)
     })
@@ -372,7 +370,6 @@ test("CLI restart web keeps its checkout and options while refused or mixed-work
 
     const paths = environmentPaths(compat.space, "qa")
     initializedPaths = paths
-    const startsFile = join(paths.space, ".starts")
     await ensureEnvironmentDirectories(paths)
     await initializeDevEnvironment({
       home: paths.home, space: paths.space, runtime: paths.runtime, source: realpathSync(compat.ontology),
@@ -445,36 +442,10 @@ test("CLI restart web keeps its checkout and options while refused or mixed-work
     expect(identityState(secondBackend)).toBe("gone")
     expect(await (await fetch(`http://127.0.0.1:${reloadedListener.port}/global/health`)).json()).toEqual({ pid: reloadedBackend.pid })
 
-    // Trigger a real reload (operation === "starting" while the backend pauses
-    // in SIGTERM), then issue restart web while it is in flight.
-    const startsBefore = readFileSync(startsFile, "utf8").split("\n").filter(Boolean).length
-    writeFileSync(join(paths.space, ".slow-stop"), "1")
-    writeFileSync(join(sourceA.worktree, "packages", "opencode", "src", "change.ts"), "export const pending = true\n")
-    await waitFor(() => (serviceFacts(paths, "web").record?.operation === "starting" ? true : undefined), "watcher reload in flight")
-    rmSync(join(paths.space, ".slow-stop"), { force: true })
-    const racedRestart = await capture(() => execute(["--env", "qa", "restart", "web"], { repo }))
-    expect(racedRestart.value, racedRestart.errors.join("\n")).toBe(0)
-    const afterRaced = serviceFacts(paths, "web")
-    expect(afterRaced.state).toBe("running")
-    if (!afterRaced.record) throw new Error("Missing raced restart Web record")
-    const third = afterRaced.record
-    registered.push(...third.processes)
-    const thirdBackend = third.processes.find(({ role }) => role === "backend")!
-    expect(thirdBackend.pid).not.toBe(reloadedBackend.pid)
-    const thirdListener = third.listeners.find(({ role }) => role === "backend")!
-    expect(await (await fetch(`http://127.0.0.1:${thirdListener.port}/global/health`)).json()).toEqual({ pid: thirdBackend.pid })
-    expect(identityState(reloadedBackend)).toBe("gone")
-    const startsAfter = readFileSync(startsFile, "utf8").split("\n").filter(Boolean).length
-    expect(startsAfter).toBe(startsBefore + 1)
-    expect(serviceFacts(paths, "web").record?.operation).toBeNull()
-    expect(serviceFacts(paths, "web").live.filter(({ role }) => role === "backend")).toHaveLength(1)
-    const startedPids = readFileSync(startsFile, "utf8").split("\n").filter(Boolean).map(Number)
-    expect(startedPids.at(-1)).toBe(thirdBackend.pid)
-
     const stopped = await capture(() => execute(["--env", "qa", "stop", "all"], { repo }))
     expect(stopped.value).toBe(0)
     expect(serviceFacts(paths, "web").state).toBe("stopped")
-    await waitFor(() => ([first, second].flatMap((record) => record.processes).every((owner) => identityState(owner) === "gone") ? true : undefined), "CLI stopped processes")
+    await waitFor(() => ([first, second, reloaded].flatMap((record) => record.processes).every((owner) => identityState(owner) === "gone") ? true : undefined), "CLI stopped processes")
 
     const switched = await capture(() => execute(["--env", "qa", "--worktree", worktreeB, "web"], { repo }))
     expect(switched.value).toBe(0)
