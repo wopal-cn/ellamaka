@@ -41,7 +41,7 @@ beforeAll(async () => {
   // EEXIST-tolerant write; the plugins healer finds no user profiles yet),
   // and each owns its own cordis context — so they boot concurrently.
   ;[web, tools] = await Promise.all([
-    bootDshWeb({ home, port: 4097, disablePtcRuntime: true }),
+    bootDshWeb({ home, port: 0, disablePtcRuntime: true }),
     bootDshTools({ home, port: 0 }),
   ])
   updates = 0
@@ -112,39 +112,10 @@ async function waitForCount(probe: () => number, want: number, timeoutMs = 15_00
 }
 
 /**
- * Wait for `probe()` to equal `want`, retrying `touch` while it does not.
- * Under FSEvents a watcher can miss a single event while several watchers
- * observe the same files; the composition write is idempotent, so re-writing
- * it re-arms the watch without changing the outcome.
- */
-async function waitForWithRetry(
-  probe: () => string | undefined,
-  want: string | undefined,
-  touch: () => Promise<void>,
-  timeoutMs = 15_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    if (probe() === want) return
-    if (Date.now() > deadline) {
-      throw new Error(`waitForWithRetry(${JSON.stringify(want)}) timed out; last: ${JSON.stringify(probe())}`)
-    }
-    await touch()
-    await new Promise((resolve) => setTimeout(resolve, 300))
-  }
-}
-
-/**
  * Install the fixture plugin into BOTH profiles' manifests + node_modules.
  * Order mirrors the installer contract: the ENTITY lands first, the MANIFEST
  * declaration last — the manifest change is the trigger event, so a replay
  * never observes a half-copied entity.
- *
- * Idempotent: `appendBundle` dedupes the bundle row and the entity copy is
- * replace-by-rewrite, so re-installing an installed fixture rewrites the
- * watched files with IDENTICAL content — the service hashes content (not
- * mtime) and short-circuits. This is what lets a chained case re-assert its
- * install baseline without perturbing the shared replay counters.
  */
 async function installFixture(home: string): Promise<void> {
   for (const profile of ["web", "ellamaka-tools"]) {
@@ -179,16 +150,8 @@ describe("dsh plugin runtime service (profile composition files, event driven)",
     // fixture installed and mounted on BOTH containers, watcher settled.
     // CLI-side semantics: a pure disk operation on the composition files.
     await installFixture(home)
-    await waitForWithRetry(
-      () => marker(webCtxOf(web)),
-      "mounted",
-      () => installFixture(home),
-    )
-    await waitForWithRetry(
-      () => marker(tools.ctx),
-      "mounted",
-      () => installFixture(home),
-    )
+    await waitFor(() => marker(webCtxOf(web)), "mounted")
+    await waitFor(() => marker(tools.ctx), "mounted")
     expect(updates).toBeGreaterThanOrEqual(2)
   }, 90_000)
 
@@ -221,11 +184,7 @@ describe("dsh plugin runtime service (profile composition files, event driven)",
     // Chain contract: entry = fixture mounted everywhere (cases 1-2); exit =
     // composition emptied (fixture uninstalled), service alive and settled.
     await installFixture(home)
-    await waitForWithRetry(
-      () => marker(webCtxOf(web)),
-      "mounted",
-      () => installFixture(home),
-    )
+    await waitFor(() => marker(webCtxOf(web)), "mounted")
 
     // Extension bundles may now be skipped. An invalid user patch remains a
     // hard composition error and fails before mutating the running container.
@@ -270,16 +229,8 @@ describe("dsh plugin runtime service (profile composition files, event driven)",
     // exit = fixture remounted on tools, web's manifest row removed and web
     // unmounted (case 5 rebuilds its own web baseline).
     await installFixture(home)
-    await waitForWithRetry(
-      () => marker(webCtxOf(web)),
-      "mounted",
-      () => installFixture(home),
-    )
-    await waitForWithRetry(
-      () => marker(tools.ctx),
-      "mounted",
-      () => installFixture(home),
-    )
+    await waitFor(() => marker(webCtxOf(web)), "mounted")
+    await waitFor(() => marker(tools.ctx), "mounted")
 
     // Remove the manifest bundle row for WEB only (disable semantics).
     const removeRow = () =>
@@ -289,7 +240,7 @@ describe("dsh plugin runtime service (profile composition files, event driven)",
         profileSection.bundles = ((profileSection.bundles ?? []) as string[]).filter((b) => b !== "fixture-dsh-plugin")
       })
     await removeRow()
-    await waitForWithRetry(() => marker(webCtxOf(web)), undefined, removeRow)
+    await waitFor(() => marker(webCtxOf(web)), undefined)
     expect(marker(tools.ctx)).toBe("mounted")
   }, 90_000)
 
@@ -298,11 +249,7 @@ describe("dsh plugin runtime service (profile composition files, event driven)",
     // the web install baseline (real change -> replay) so the include entry
     // carries the fixture row again, then inspect the stack.
     await installFixture(home)
-    await waitForWithRetry(
-      () => marker(webCtxOf(web)),
-      "mounted",
-      () => installFixture(home),
-    )
+    await waitFor(() => marker(webCtxOf(web)), "mounted")
     // The include config still carries the FULL stack after a replay:
     // official bundle rows (bare names) AND the Bridge-composed plugin row
     // (explicit dsh-plugin: id, resolved to an absolute file:// URL).
@@ -338,23 +285,19 @@ describe("dsh plugin runtime service (profile composition files, event driven)",
     const disableRow = () => writeFileSync(patchPath, "- id: dsh-plugin:fixture-dsh-plugin\n  disabled: true\n")
     const clearRows = () => writeFileSync(patchPath, "[]\n")
     await installFixture(home)
-    await waitForWithRetry(
-      () => marker(webCtxOf(web)),
-      "mounted",
-      () => installFixture(home),
-    )
+    await waitFor(() => marker(webCtxOf(web)), "mounted")
     // The tools profile has no disable row — it stays mounted.
     expect(marker(tools.ctx)).toBe("mounted")
 
     // Disable via the user patch layer: the loader disposes the fiber.
     disableRow()
-    await waitForWithRetry(() => marker(webCtxOf(web)), undefined, disableRow)
+    await waitFor(() => marker(webCtxOf(web)), undefined)
     // The tools profile has no disable row — it stays mounted.
     expect(marker(tools.ctx)).toBe("mounted")
 
     // Enable = removing the row: the loader must restart the fiber.
     clearRows()
-    await waitForWithRetry(() => marker(webCtxOf(web)), "mounted", clearRows)
+    await waitFor(() => marker(webCtxOf(web)), "mounted")
   }, 90_000)
 
   test("an unchanged composition short-circuits (no further include updates)", async () => {

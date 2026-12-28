@@ -947,12 +947,6 @@
     {
       "rule": "TISO003",
       "file": "packages/ellamaka-cordis/test/plugins-runtime.test.ts",
-      "detail": "setTimeout(resolve, 300)",
-      "count": 1
-    },
-    {
-      "rule": "TISO003",
-      "file": "packages/ellamaka-cordis/test/plugins-runtime.test.ts",
       "detail": "setTimeout(resolve, 500)",
       "count": 1
     },

@@ -1438,6 +1438,19 @@ function isInsideWorkspaceWriteRoot(path: string): boolean {
   })
 }
 
+function sandboxDenialFixture() {
+  // CI can put HOME below /tmp, which is intentionally writable in the sandbox.
+  const parent = ["/var/tmp", homedir()].find(
+    (directory) => existsSync(directory) && !isInsideWorkspaceWriteRoot(directory) && testDirectoryWritable(directory),
+  )
+  if (!parent) throw new Error("sandbox test requires a host-writable directory outside sandbox writable roots")
+  const directory = mkdtempSync(join(parent, "dsh-tools-denied-"))
+  return {
+    target: join(directory, "must-not-exist.txt"),
+    [Symbol.dispose]: () => rmSync(directory, { recursive: true, force: true }),
+  }
+}
+
 /**
  * The tool-container profile: a dedicated dsh profile for ellamaka's direct
  * tool adoption. It initializes a user-editable profile entry whose patch
@@ -1628,12 +1641,14 @@ describe("dsh tools profile", () => {
       expect(mismatch.isError).toBe(true)
       expect(mismatch.error?.info?.code).toBe("FS_EDIT_NOT_FOUND")
 
+      using outside = sandboxDenialFixture()
       const denied = await execute("write", {
-        file_path: join(homedir(), `.dsh-tools-denied-${Date.now()}.txt`),
+        file_path: outside.target,
         content: "denied",
       })
       expect(denied.isError).toBe(true)
       expect(denied.error?.info?.code).toBe("FS_SANDBOX_DENIED")
+      expect(existsSync(outside.target)).toBe(false)
     } finally {
       await host.dispose()
       await ctx.fiber.dispose()
@@ -1746,13 +1761,15 @@ describe("dsh tools profile", () => {
       expect(readFileSync(join(workspace, "unseen.txt"), "utf-8")).toBe("after")
       expect((await execute({ command: "view", path: "relative.txt" })).isError).toBe(true)
 
+      using outside = sandboxDenialFixture()
       const denied = await execute({
         command: "create",
-        path: join(homedir(), `.dsh-tools-editor-denied-${Date.now()}.txt`),
+        path: outside.target,
         file_text: "denied",
       })
       expect(denied.isError).toBe(true)
       expect(denied.error?.info?.code).toBe("FS_SANDBOX_DENIED")
+      expect(existsSync(outside.target)).toBe(false)
     } finally {
       await host.dispose()
       await ctx.fiber.dispose()

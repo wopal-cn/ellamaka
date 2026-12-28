@@ -467,12 +467,6 @@
       "count": 1
     },
     {
-      "file": "packages/ellamaka-cordis/src/plugins/runtime.ts",
-      "rule": "eslint(no-unused-vars)",
-      "message": "Type 'FSWatcher' is imported but never used.",
-      "count": 1
-    },
-    {
       "file": "packages/ellamaka-cordis/src/runtime/materializer.ts",
       "rule": "eslint(preserve-caught-error)",
       "message": "There is no cause error attached to this new thrown error.",

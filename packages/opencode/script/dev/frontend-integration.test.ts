@@ -114,16 +114,26 @@ test("invalid frontend arguments and missing selected-checkout dependencies exit
   using temp = fixture()
   await ensureEnvironmentDirectories(temp.paths)
   const frontend = fixtureSource(temp.root, "source-c")
+  const missingDependencies = join(temp.root, "missing-checkout")
+  mkdirSync(missingDependencies)
+  writeFileSync(join(missingDependencies, "package.json"), "{}\n")
   const env = childEnvironment(temp.paths, "web")
-  for (const argv of [
-    [process.execPath, "--no-env-file", "--no-install", join(import.meta.dir, "frontend.ts")],
-    [process.execPath, "--no-env-file", "--no-install", join(import.meta.dir, "frontend.ts"), frontend, "0"],
-    [process.execPath, "--no-env-file", "--no-install", join(import.meta.dir, "frontend.ts"), frontend, "99999"],
-    [process.execPath, "--no-env-file", "--no-install", join(import.meta.dir, "frontend.ts"), join(temp.root, "missing-checkout"), "12345"],
-  ]) {
-    const child = await launchProcess("frontend", { argv: argv as [string, ...string[]], cwd: temp.space, env, log: join(temp.paths.logs, "web", "frontend.log") })
-    expect(await child.exited).not.toBe(0)
-    expect(identityState(child.record)).toBe("gone")
+  const invalidArguments = "Missing isolated Web frontend arguments"
+  for (const [args, diagnostic] of [
+    [[], invalidArguments],
+    [[frontend, "0"], invalidArguments],
+    [[frontend, "99999"], invalidArguments],
+    [[missingDependencies, "12345"], /Cannot find package ['"]vite['"]/],
+  ] as const) {
+    // A rejected command can exit before a process table snapshot. It never
+    // becomes a managed service; observe the owned child handle directly.
+    const child = Bun.spawnSync(
+      [process.execPath, "--no-env-file", "--no-install", join(import.meta.dir, "frontend.ts"), ...args],
+      { cwd: temp.space, env, timeout: 10_000, stdout: "pipe", stderr: "pipe" },
+    )
+    expect(child.exitCode, child.stderr.toString()).toBe(1)
+    expect(child.stderr.toString()).toMatch(diagnostic)
+    expect(child.stdout.toString()).not.toContain("[frontend] listening")
   }
   expect(existsSync(join(frontend, "node_modules", "vite"))).toBe(true)
 })

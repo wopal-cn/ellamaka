@@ -44,12 +44,34 @@ test("actual Web inventory has metadata for every global and shipped preset row 
     expect(titles).toBeGreaterThan(50)
     const manager = host.ctx.get("pluginManager") as {
       listBundles(): Promise<
-        { name: string; installed?: boolean; meta?: { title?: unknown; error?: string }; error?: unknown }[]
+        {
+          name: string
+          installed?: boolean
+          enabled?: boolean
+          meta?: { title?: unknown; error?: string }
+          error?: { code?: string; platforms?: string[] }
+        }[]
       >
     }
     const bundles = await manager.listBundles()
     expect(bundles.length).toBeGreaterThan(4)
-    expect(bundles.filter((bundle) => bundle.meta?.error || bundle.error)).toEqual([])
+    // A discoverable but unavailable bundle is valid inventory, not a metadata failure.
+    const platformErrors = bundles.filter((bundle) => bundle.error?.code === "unsupported-platform")
+    if (process.platform === "linux") {
+      expect(platformErrors).toEqual([
+        expect.objectContaining({
+          name: "@deepseek-ai/dsh-cua-bundle",
+          installed: false,
+          enabled: false,
+          error: { code: "unsupported-platform", platforms: ["darwin", "win32"] },
+        }),
+      ])
+    } else {
+      expect(platformErrors).toEqual([])
+    }
+    expect(
+      bundles.filter((bundle) => bundle.meta?.error || (bundle.error && !platformErrors.includes(bundle))),
+    ).toEqual([])
     // RC.3 exposes official-but-not-installed market candidates in its inventory.
     // Metadata is mandatory for actual shipped/installed bundles, not missing items.
     expect(

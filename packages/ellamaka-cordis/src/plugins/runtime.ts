@@ -1,5 +1,4 @@
-import { watch, type FSWatcher } from "chokidar"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import { composeFullPatchStack, profileDirOf, readUserPatchLayer, type DshPluginStackContext } from "./compose.js"
 
@@ -9,8 +8,8 @@ import { composeFullPatchStack, profileDirOf, readUserPatchLayer, type DshPlugin
  *
  * Trigger contract (event driven, Plan Task 5): the watched set is each
  * container's profile composition files — `package.json` (the manifest
- * truth source) and `cordis.patch.yml` (the user patch layer). chokidar
- * events fire a replay; the CONTENT of the watched files is hashed
+ * truth source) and `cordis.patch.yml` (the user patch layer). Directory
+ * events detect replacements of either file and schedule a replay; the CONTENT of the watched files is hashed
  * (mtime is unreliable: an idempotent write must not replay, P9 lesson) and
  * only a hash change replays.
  *
@@ -161,7 +160,7 @@ export function startDshPluginService(options: DshPluginServiceOptions): DshPlug
       lastObservation: undefined,
     }
   })
-  const allWatched = units.flatMap((unit) => unit.files)
+  const profileDirs = new Set(units.map(({ container }) => profileDirOf(options.home, container.profile)))
 
   /** Read one watched file's content (`undefined` when absent). */
   function readContent(file: string): string | undefined {
@@ -338,24 +337,40 @@ export function startDshPluginService(options: DshPluginServiceOptions): DshPlug
 
   // Adopt each unit's startup state so an idempotent boot never replays.
   for (const unit of units) unit.lastHash = currentHash(unit)
-  const watcher = watch(allWatched, {
-    ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 25 },
-  })
-  watcher.on("error", (error) => {
-    logger.error("plugin composition watcher failed", { error: error instanceof Error ? error.message : String(error) })
-  })
-  watcher.on("all", () => {
+  const watchers: FSWatcher[] = []
+  let scheduled: ReturnType<typeof setTimeout> | undefined
+  function scheduleReplay() {
     if (stopped) return
-    void runReplay(true).then(drainPending)
-  })
+    clearTimeout(scheduled)
+    // Coalesce the rename/write burst before reading the full composition.
+    scheduled = setTimeout(() => void runReplay(true).then(drainPending), 100)
+  }
+  const watcherError = (error: unknown) => {
+    logger.error("plugin composition watcher failed", { error: error instanceof Error ? error.message : String(error) })
+  }
+  for (const dir of profileDirs) {
+    try {
+      // Manifest writes atomically replace the file. Watching the directory
+      // keeps notifications attached to the name rather than the old inode.
+      const watcher = watch(dir, (_event, name) => {
+        if (name === null || name === "package.json" || name === "cordis.patch.yml") scheduleReplay()
+      })
+      watcher.on("error", watcherError)
+      watchers.push(watcher)
+    } catch (error) {
+      watcherError(error)
+    }
+  }
+  // Catch a change between the baseline read and registering the watchers.
+  scheduleReplay()
 
   return {
     replay: acknowledge,
     stop: async () => {
       if (stopped) return
       stopped = true
-      await watcher.close()
+      clearTimeout(scheduled)
+      for (const watcher of watchers) watcher.close()
       // Await at most one in-flight replay so callers observe settled state.
       while (replaying) {
         await new Promise((resolve) => setTimeout(resolve, 10))
