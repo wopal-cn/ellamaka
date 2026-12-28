@@ -1,22 +1,13 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-
-function spaceTemp(): string {
-  let directory = import.meta.dir
-  while (dirname(directory) !== directory) {
-    const candidate = join(directory, ".wopal-space", ".tmp")
-    if (existsSync(candidate)) return candidate
-    directory = dirname(directory)
-  }
-  throw new Error("workspace .wopal-space/.tmp is required for the integration fixture")
-}
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 
 test.each(["ws", "http"] as const)(
   "DSH desktop %s proxy handles upstream TCP reset without crashing Main",
   async (mode) => {
-    const directory = mkdtempSync(join(spaceTemp(), "dsh-proxy-reset-"))
+    const directory = mkdtempSync(join(tmpdir(), "dsh-proxy-reset-"))
     try {
       const build = await Bun.build({
         entrypoints: [resolve(import.meta.dir, "dsh-proxy.ts")],
@@ -40,7 +31,7 @@ test.each(["ws", "http"] as const)(
 )
 
 test("DSH desktop proxy preserves WebSocket permessage-deflate negotiation and compressed stream frames", async () => {
-  const directory = mkdtempSync(join(spaceTemp(), "dsh-proxy-deflate-"))
+  const directory = mkdtempSync(join(tmpdir(), "dsh-proxy-deflate-"))
   try {
     const build = await Bun.build({
       entrypoints: [resolve(import.meta.dir, "dsh-proxy.ts")],
