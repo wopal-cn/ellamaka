@@ -162,32 +162,54 @@ describe("release.sh manifest_url", () => {
   }, 120_000)
 })
 
+function withReleaseTags<T>(run: (root: string) => T): T {
+  const root = mkdtempSync(join(tmpdir(), "ellamaka-release-tags-"))
+  try {
+    const result = runBashRaw(`
+      set -euo pipefail
+      ${exportLines({ TAG_FIXTURE: root })}
+      unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+      git -C "$TAG_FIXTURE" init -q
+      git -C "$TAG_FIXTURE" -c user.name=Fixture -c user.email=fixture@example.test \
+        -c commit.gpgsign=false -c core.hooksPath=/dev/null commit --allow-empty -qm fixture
+      for version in 2.0.0 2.1.0 2.1.0-beta.1 2.1.0-beta.2; do
+        git -C "$TAG_FIXTURE" -c tag.gpgSign=false tag "ellamaka-desktop-v$version"
+      done
+    `)
+    expect(result.code, result.stderr).toBe(0)
+    return run(root)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
 describe("release.sh cross-channel oracle", () => {
   test("beta records stay visible to highest_released_tag while a stable release runs", () => {
-    // 发布 desktop stable 时（环境 CHANNEL=stable），beta 记录必须仍按 beta 根
-    // 查询（best-effort curl 桩：beta 根 200，stable 根 404）。串根缺陷会查
-    // stable 根 → 全部 404 → 输出空。
-    const out = runLib(
-      `
-        curl() { case "$*" in *"/beta/"*) printf 200 ;; *) printf 404 ;; esac; }
-        highest_released_tag ellamaka-desktop beta
-      `,
-      { PRODUCT: "ellamaka-desktop", CHANNEL: "stable" },
+    const out = withReleaseTags((root) =>
+      runLib(
+        `
+          export REPO_ROOT="$TAG_FIXTURE"
+          curl() { case "$*" in *"/beta/v2.1.0-beta.1/"*) printf 200 ;; *) printf 404 ;; esac; }
+          highest_released_tag ellamaka-desktop beta
+        `,
+        { PRODUCT: "ellamaka-desktop", CHANNEL: "stable", TAG_FIXTURE: root },
+      ),
     )
-    expect(out).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/)
+    expect(out).toBe("2.1.0-beta.1")
   })
 
   test("stable records stay visible to highest_released_tag while a beta release runs", () => {
-    // 发布 desktop beta 时（环境 CHANNEL=beta），stable 记录必须仍按 stable 根
-    // 查询。串根缺陷会查 beta 根 → 看不到已发 stable → 输出空。
-    const out = runLib(
-      `
-        curl() { case "$*" in *"/beta/"*) printf 404 ;; *) printf 200 ;; esac; }
-        highest_released_tag ellamaka-desktop stable
-      `,
-      { PRODUCT: "ellamaka-desktop", CHANNEL: "beta" },
+    const out = withReleaseTags((root) =>
+      runLib(
+        `
+          export REPO_ROOT="$TAG_FIXTURE"
+          curl() { case "$*" in *"/ellamaka-desktop/v2.0.0/"*) printf 200 ;; *) printf 404 ;; esac; }
+          highest_released_tag ellamaka-desktop stable
+        `,
+        { PRODUCT: "ellamaka-desktop", CHANNEL: "beta", TAG_FIXTURE: root },
+      ),
     )
-    expect(out).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(out).toBe("2.0.0")
   })
 })
 
