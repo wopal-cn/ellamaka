@@ -1,7 +1,7 @@
 # DESIGN — Testing and Verification
 
 > **Status**: Active
-> **Updated**: 2026-12-23
+> **Updated**: 2026-12-28
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -128,7 +128,7 @@ App `test:e2e` 每次创建自己的临时根、Vite 监听和受控 mock 原点
 
 TISO009 检查所有含测试的包使用以下配置之一：
 
-- home-preload：opencode、ellamaka-core、ellamaka-desktop 经 [test].preload，在业务模块导入前调用共享 packages/ellamaka-core/test/lib/home-preload.ts。它将 TMPDIR 放在 Git 仓外，回收已退出 PID 的临时根，分配独立 WOPAL_HOME、清除继承 Git 环境，快照 process.env/cwd 并在 afterEach/afterAll 检查与恢复泄漏（仅输出变化键名、不输出值），退出时清理临时根与 SQLite 句柄。
+- home-preload：opencode、ellamaka-core、ellamaka-desktop、ellamaka-cordis 经 [test].preload，在业务模块导入前调用共享 packages/ellamaka-core/test/lib/home-preload.ts。它每次运行在 Git 仓外创建一个带所有权标记的 run 临时根（`ellamaka-test-run-*`），TMPDIR 指向它，任何测试/夹具/子进程写进临时目录的内容都在这个根内，正常结束时由 `afterAll` 整体删除。若运行被强制杀死，下一次运行只回收带有效 PID 标记且确认进程已退出的根；标记缺失、无效或进程状态不明的根保留。它在根内分配独立 WOPAL_HOME、清除继承 Git 环境，快照 process.env/cwd 并在 afterEach/afterAll 检查与恢复泄漏（仅输出变化键名、不输出值），退出时同步清理 Home 与 run 根。
 - no-global-paths：其余测试包及可达 helper 禁止读取真实 Global.Path.* 或使用默认真实 Home layer；通过 Global.layerWith(...) 或 mock 注入。
 
 运行时哨兵验证：WOPAL_HOME 指向不存在的空路径时，全部包测试必须通过，且不创建或修改该路径。
@@ -147,6 +147,7 @@ TISO009 检查所有含测试的包使用以下配置之一：
 | TISO008 | 无控制的 test.concurrent/describe.concurrent | AST，cliIt.concurrent 独立进程 helper 例外 |
 | TISO009 | 使用全局路径但 Home preload 时序不合法 | scan.ts 静态导入图与 bunfig.toml；必须在导入 Global/src 前顶层无条件设置 WOPAL_HOME（或 await 共享安装器），指向进程唯一 os.tmpdir() 路径，拒绝真实 Home、固定路径或 fallback；afterAll 必须 fs.rm/rmSync 清理 |
 | TISO010 | 读产品 .ts/.js/.css/.sh 源文件后用 toContain/toMatch 冒充行为测试 | 静态源文件读取与字符串断言追踪，零基线；无法解析路径、Function/VM/子进程/TSC API 执行、fixtures/及测试文件不强制阻断 |
+| TISO011 | 测试调用 mkdtemp/mkdtempSync 创建目录却未清理 | AST：同一测试文件内无 rm/rmSync/rmdir/rmdirSync 调用；零基线，包测试经 `test/lib/temp-dir.ts` 的 ownedTempDir 创建并 `afterAll(cleanupOwnedTempDirs)` 清理 |
 | TISO101 | 测试间 process.env/cwd 泄漏 | home-preload 的 afterEach/afterAll 运行时检查 |
 | TISO102 | 临时目录/git worktree 污染真实仓库 | TMPDIR 隔离及 afterAll 残留 worktree 检查 |
 

@@ -1,6 +1,5 @@
-import { expect, test } from "bun:test"
-import { mkdtemp, writeFile, readFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { expect, test, afterAll } from "bun:test"
+import { writeFile, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { type ToolContext, type ToolDefinition } from "@wopal/ellamaka-plugin"
 import { validateJsonSchemaValue } from "@deepseek-ai/dsh-tools"
@@ -8,11 +7,14 @@ import { bootDshTools } from "../src/dsh-web"
 import { dshAdapter } from "../src/dsh-adapter/index"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
 import { scopedEnv } from "./fixture/process-env"
+import { ownedTempDirAsync, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 test("built-in adapter preserves installed schemas and runs the real session-free tool profile", async () => {
   using _environment = scopedEnv({ ELLAMAKA_DSH_TOOLS: undefined })
-  const home = await mkdtemp(join(tmpdir(), "ellamaka-adapter-home-"))
-  const workspace = await mkdtemp(join(tmpdir(), "ellamaka-adapter-workspace-"))
+  const home = await ownedTempDirAsync("ellamaka-adapter-home-")
+  const workspace = await ownedTempDirAsync("ellamaka-adapter-workspace-")
   prepareDshProfiles(home)
   const host = await bootDshTools({ home, port: 0 })
   const globals = globalThis as Record<string, unknown>

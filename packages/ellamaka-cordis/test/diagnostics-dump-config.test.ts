@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { isScalar, parseDocument, visit } from "yaml"
 import {
@@ -14,9 +13,12 @@ import {
 } from "../src/diagnostics/dump-config"
 import { healPluginsModuleFallback, profileDirOf } from "../src/plugins/compose"
 import { appendBundle, withProfileManifestWrite } from "../src/plugins/profile-manifest"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function tempHome(): string {
-  return mkdtempSync(join(tmpdir(), "dsh-dump-config-"))
+  return ownedTempDir("dsh-dump-config-")
 }
 
 async function installedPlugin(home: string, name: string, version = "1.0.0"): Promise<void> {

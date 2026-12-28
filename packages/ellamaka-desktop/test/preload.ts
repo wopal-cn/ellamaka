@@ -5,11 +5,10 @@ import path from "node:path"
 import { installHomePreload, guardProcessState } from "../../ellamaka-core/test/lib/home-preload"
 
 // The shared base owns every isolation primitive: a temp root outside each git
-// checkout, TMPDIR redirection, marked-Home reaping, exit/afterAll cleanup, git
+// checkout, TMPDIR redirection, abandoned-root reaping, exit/afterAll cleanup, git
 // locator stripping, and the TISO101 guard. Desktop only adds its own env setup.
 const { home } = await installHomePreload({
   homePrefix: "ellamaka-desktop-test-data-",
-  ownerMarker: ".ellamaka-desktop-test-owner",
 })
 
 // Keep Desktop tests off the developer's real Space/plugin logs the same way

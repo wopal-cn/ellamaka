@@ -627,6 +627,46 @@ function isBunOwner(callee: ts.PropertyAccessExpression) {
   return ts.isIdentifier(callee.expression) && callee.expression.text === "Bun"
 }
 
+// ---------------------------------------------------------------------------
+// TISO011 — a mkdtemp directory the test never removes
+//
+// A test that calls mkdtemp/mkdtempSync owns the directory it creates. The
+// run-owned TMPDIR root reclaims it at run end, but while the run is alive the
+// directory is still the test's resource; removing it in the test that created
+// it keeps the run's footprint proportional to what is actually live, and keeps
+// the test honest about the files it wrote. The signal is intentionally coarse
+// (any rm/rmSync/rmdir/rmdirSync in the same file satisfies it): cleanup may sit
+// in a finally block, a helper, or a dispose hook, and a finer data-flow check
+// would report the compliant shapes too.
+// ---------------------------------------------------------------------------
+
+const TMPDIR_CREATE_CALLEES = new Set(["mkdtemp", "mkdtempSync"])
+const TMPDIR_REMOVE_CALLEES = new Set(["rm", "rmSync", "rmdir", "rmdirSync"])
+
+/** The bare name of a callee, whether called as `mkdtemp(...)` or `fs.mkdtemp(...)`. */
+function calleeName(node: ts.CallExpression): string | undefined {
+  const callee = node.expression
+  if (ts.isIdentifier(callee)) return callee.text
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text
+  return undefined
+}
+
+function createsTempDirAndNeverRemoves(source: ts.SourceFile): ts.CallExpression | undefined {
+  let creates: ts.CallExpression | undefined
+  let removes = false
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const name = calleeName(node)
+      if (name && TMPDIR_REMOVE_CALLEES.has(name)) removes = true
+      if (!creates && name && TMPDIR_CREATE_CALLEES.has(name)) creates = node
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  if (!creates || removes) return undefined
+  return creates
+}
+
 /**
  * The shared path a write targets, if any.
  *
@@ -1427,6 +1467,13 @@ export function scanSource(relative: string, sourceText: string, options: Scanne
 
   visit(source)
   violations.push(...collectProductSourceMatching(relative, source, lineOf, options.trackedFiles))
+
+  // TISO011 - a mkdtemp directory this test never removes.
+  const leakedTempDir = createsTempDirAndNeverRemoves(source)
+  if (leakedTempDir) {
+    report("TISO011", leakedTempDir, (calleeName(leakedTempDir) ?? "mkdtemp") + "(...)")
+  }
+
   return violations
 }
 

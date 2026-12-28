@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { writeFileSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { createDshRuntimeApi, type DshRuntimeApi } from "./loader"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 /**
  * Build a temporary mock dsh closure with the six official runtime packages,
@@ -12,7 +14,7 @@ import { createDshRuntimeApi, type DshRuntimeApi } from "./loader"
  * shared `node_modules` ancestry — mirroring a real materialised closure.
  */
 function makeMockClosure(): { anchor: string; markers: Record<string, string> } {
-  const root = mkdtempSync(join(tmpdir(), "dsh-loader-"))
+  const root = ownedTempDir("dsh-loader-")
   const scoped = join(root, "node_modules", "@deepseek-ai")
   mkdirSync(scoped, { recursive: true })
 
@@ -79,7 +81,7 @@ describe("createDshRuntimeApi", () => {
   })
 
   test("throws with the module name and anchor when a closure module is missing", () => {
-    const root = mkdtempSync(join(tmpdir(), "dsh-loader-missing-"))
+    const root = ownedTempDir("dsh-loader-missing-")
     const scoped = join(root, "node_modules", "@deepseek-ai")
     mkdirSync(scoped, { recursive: true })
     // Only the anchor exists; cordis and friends are absent.
@@ -93,7 +95,7 @@ describe("createDshRuntimeApi", () => {
   })
 
   test("throws when the anchor itself is invalid", () => {
-    const root = mkdtempSync(join(tmpdir(), "dsh-loader-bad-anchor-"))
+    const root = ownedTempDir("dsh-loader-bad-anchor-")
     expect(() => createDshRuntimeApi(join(root, "no-such", "package.json"))).toThrow(join(root, "no-such"))
   })
 })

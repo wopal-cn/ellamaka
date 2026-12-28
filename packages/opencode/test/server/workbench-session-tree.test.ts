@@ -1,11 +1,14 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtemp, mkdir, realpath, symlink } from "fs/promises"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdir, realpath, symlink } from "fs/promises"
 import os from "os"
 import path from "path"
 import {
   buildWorkbenchSessionTree,
   resolveSpaceDirectory,
 } from "../../src/workbench/session-tree"
+import { ownedTempDirAsync, cleanupOwnedTempDirs } from "../../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 describe("Workbench session tree", () => {
   test("uses canonical paths, longest matching scope, and external worktree ownership", () => {
@@ -100,9 +103,9 @@ describe("Workbench session tree", () => {
   })
 
   test("rejects absolute, traversal, and symlink escape targets before provisioning", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "workbench-space-"))
+    const root = await ownedTempDirAsync("workbench-space-")
     const child = `${root}/child`
-    const outside = await mkdtemp(path.join(os.tmpdir(), "workbench-outside-"))
+    const outside = await ownedTempDirAsync("workbench-outside-")
     await mkdir(child)
     await Bun.write(`${root}/marker`, "root")
     await Bun.write(`${child}/.keep`, "child")

@@ -6,12 +6,11 @@ import fs from "node:fs/promises"
 import { installHomePreload, guardProcessState } from "../../ellamaka-core/test/lib/home-preload"
 
 // Every process-isolation primitive lives in the shared base module: a temp root
-// outside every git checkout, TMPDIR redirection, marked-Home reaping for killed
+// outside every git checkout, TMPDIR redirection, abandoned-root reaping for killed
 // runs, exit and afterAll cleanup, git locator stripping, and the TISO101 guard.
 // opencode adds only its own bootstrap and the TISO102 worktree backstop.
 const { home } = await installHomePreload({
   homePrefix: "opencode-test-data-",
-  ownerMarker: ".opencode-test-owner",
   checkOrphanedWorktrees: true,
   beforeCleanup: async () => {
     // Windows keeps SQLite WAL handles alive until GC finalizers run; the shared

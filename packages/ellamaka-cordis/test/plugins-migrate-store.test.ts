@@ -1,13 +1,15 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { migratePluginStore } from "../src/plugins/migrate-store"
 import { profileDirOf } from "../src/plugins/compose"
 import { readProfileManifest } from "../src/plugins/profile-manifest"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function tempRoot(): string {
-  return mkdtempSync(join(tmpdir(), "dsh-migrate-store-"))
+  return ownedTempDir("dsh-migrate-store-")
 }
 
 /** Seed the legacy store document (`plugins/installed.json`). */

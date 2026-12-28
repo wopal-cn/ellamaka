@@ -1,10 +1,13 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtempSync, existsSync, readFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { existsSync, readFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join } from "node:path"
 import { Context } from "@deepseek-ai/cordis"
 import { mountDshWeb, mountDshTools } from "../src/dsh-web"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 /**
  * dsh runtime isolation (DESIGN-dsh.md#dependency-closure-and-runtime-ownership): every dsh engine runtime byte
@@ -23,7 +26,7 @@ describe("dsh runtime isolation", () => {
     // the context.
     const prevDshHome = process.env.DSH_HOME
     delete process.env.DSH_HOME
-    const home = mkdtempSync(join(tmpdir(), "dsh-isolate-env-"))
+    const home = ownedTempDir("dsh-isolate-env-")
     const ctx = new Context()
     let host: Awaited<ReturnType<typeof mountDshWeb>> | undefined
     try {
@@ -38,7 +41,7 @@ describe("dsh runtime isolation", () => {
   }, 30_000)
 
   test("settings persist to the owned profile patch, not ~/.dsh", async () => {
-    const home = mkdtempSync(join(tmpdir(), "dsh-isolate-settings-"))
+    const home = ownedTempDir("dsh-isolate-settings-")
     const ctx = new Context()
     prepareDshProfiles(home)
     const host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true })
@@ -69,7 +72,7 @@ describe("dsh runtime isolation", () => {
   }, 30_000)
 
   test("tools profile still overrides ctx dshHomePath to home/", async () => {
-    const home = mkdtempSync(join(tmpdir(), "dsh-isolate-tools-"))
+    const home = ownedTempDir("dsh-isolate-tools-")
     const ctx = new Context()
     prepareDshProfiles(home)
     const host = await mountDshTools(ctx, { home, port: 0 })
@@ -87,7 +90,7 @@ describe("dsh runtime isolation", () => {
   }, 30_000)
 
   test("ctx dshHomePath override resolves storages/sessions under home/", async () => {
-    const home = mkdtempSync(join(tmpdir(), "dsh-isolate-dshhomepath-"))
+    const home = ownedTempDir("dsh-isolate-dshhomepath-")
     const ctx = new Context()
     prepareDshProfiles(home)
     const host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true })
@@ -110,7 +113,7 @@ describe("dsh runtime isolation", () => {
     // consistently across the home dir AND the profile pathing (healProfilesModule
     // fallback / loadProfile), never ~/.dsh.
     const prevWopalHome = process.env.WOPAL_HOME
-    const wopalHome = mkdtempSync(join(tmpdir(), "dsh-iso-omitted-home-"))
+    const wopalHome = ownedTempDir("dsh-iso-omitted-home-")
     process.env.WOPAL_HOME = wopalHome
     const ctx = new Context()
     let host: { dispose(): Promise<void> } | undefined
@@ -137,7 +140,7 @@ describe("dsh runtime isolation", () => {
     // `~/.dsh` when DSH_HOME is unset. Since we must not set DSH_HOME, the
     // adapter is disabled — so no DeepSeek model call or image upload can
     // write to the user's default ~/.dsh.
-    const home = mkdtempSync(join(tmpdir(), "dsh-isolate-llm-deepseek-"))
+    const home = ownedTempDir("dsh-isolate-llm-deepseek-")
     const ctx = new Context()
     prepareDshProfiles(home)
     const host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true })
@@ -162,7 +165,7 @@ describe("dsh runtime isolation", () => {
     // inherited DSH_TELEMETRY_MODE env, so it must be disabled regardless.
     const prevMode = process.env.DSH_TELEMETRY_MODE
     process.env.DSH_TELEMETRY_MODE = "FULL"
-    const home = mkdtempSync(join(tmpdir(), "dsh-isolate-telemetry-"))
+    const home = ownedTempDir("dsh-isolate-telemetry-")
     const ctx = new Context()
     prepareDshProfiles(home)
     const host = await mountDshWeb(ctx, { home, port: 4097, disablePtcRuntime: true })

@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { afterEach, describe, expect, test, afterAll } from "bun:test"
 import { join } from "node:path"
 import { connect } from "node:net"
 import { once } from "node:events"
@@ -18,6 +16,9 @@ import {
   resolveInstallAnchor,
 } from "@wopal/ellamaka-cordis/runtime"
 import { createDshRuntimeApi } from "@wopal/ellamaka-cordis/runtime/loader"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 void Log.init({ print: false })
 
@@ -89,7 +90,7 @@ async function mountDsh(listener: Awaited<ReturnType<typeof startListener>>) {
         "outside the agent sandbox, e.g. `bun run ci:local`.",
     )
   }
-  const wopalHome = mkdtempSync(join(tmpdir(), "dsh-single-port-"))
+  const wopalHome = ownedTempDir("dsh-single-port-")
   const anchor = seedDshClosure(wopalHome)
   const manifest = DEFAULT_DSH_RUNTIME_MANIFEST
   const status = await initializeDshRuntime({

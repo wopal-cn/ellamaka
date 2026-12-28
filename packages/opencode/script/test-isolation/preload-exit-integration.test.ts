@@ -17,42 +17,51 @@ async function testProcess(root: string, filename: string, source: string) {
   })
 }
 
-test("preload removes its isolated test Home when the runner exits before afterAll", async () => {
+test("preload removes its run root when the runner exits before afterAll", async () => {
   const root = await mkdtemp(path.join(resolveTempRoot(), "preload-exit-"))
   try {
-    const child = await testProcess(root, "early-exit.test.ts", "process.exit(23)\n")
+    const child = await testProcess(
+      root,
+      "early-exit.test.ts",
+      [
+        'import { existsSync } from "node:fs"',
+        'import path from "node:path"',
+        'const tmp = process.env.TMPDIR ?? ""',
+        'process.exit(path.basename(tmp).startsWith("ellamaka-test-run-") && existsSync(tmp) ? 23 : 24)',
+      ].join("\n"),
+    )
     expect(child.status, child.stderr || child.error?.message).toBe(23)
-    const leftover = (await readdir(root)).filter((name) => name.startsWith("opencode-test-data-"))
+    const leftover = (await readdir(root)).filter((name) => name.startsWith("ellamaka-test-run-"))
     expect(leftover).toEqual([])
   } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
 
-test("next preload reaps only marked test Homes abandoned by SIGKILL", async () => {
+test("next preload reaps only marked run roots abandoned by SIGKILL", async () => {
   const root = await mkdtemp(path.join(resolveTempRoot(), "preload-kill-"))
   try {
     const killed = await testProcess(root, "killed.test.ts", 'process.kill(process.pid, "SIGKILL")\n')
     expect(killed.signal, killed.stderr || killed.error?.message).toBe("SIGKILL")
-    const abandoned = (await readdir(root)).filter((name) => name.startsWith("opencode-test-data-"))
+    const abandoned = (await readdir(root)).filter((name) => name.startsWith("ellamaka-test-run-"))
     expect(abandoned).toHaveLength(1)
 
-    // A similarly named directory without an ownership marker is not ours.
-    const foreign = path.join(root, "opencode-test-data-999999-foreign")
+    // A directory that only shares the run-root prefix is not ours.
+    const foreign = path.join(root, "ellamaka-test-run-999999-foreign")
     await mkdir(foreign)
     await writeFile(path.join(foreign, "keep"), "untouched")
 
-    // A correctly marked Home belonging to a still-running PID is also owned
+    // A correctly marked run root owned by a still-running PID is also owned
     // by someone else, even if it is in the same temporary root.
-    const activeName = `opencode-test-data-${process.pid}-AbCd12`
+    const activeName = `ellamaka-test-run-${process.pid}-AbCd12`
     const active = path.join(root, activeName)
     await mkdir(active)
-    await writeFile(path.join(active, ".opencode-test-owner"), activeName)
+    await writeFile(path.join(active, ".ellamaka-test-run-owner"), String(process.pid))
 
     const next = await testProcess(root, "next.test.ts", "process.exit(23)\n")
     expect(next.status, next.stderr || next.error?.message).toBe(23)
-    const homes = (await readdir(root)).filter((name) => name.startsWith("opencode-test-data-"))
-    expect(homes.sort()).toEqual([path.basename(foreign), activeName].sort())
+    const roots = (await readdir(root)).filter((name) => name.startsWith("ellamaka-test-run-"))
+    expect(roots.sort()).toEqual([path.basename(foreign), activeName].sort())
   } finally {
     await rm(root, { recursive: true, force: true })
   }

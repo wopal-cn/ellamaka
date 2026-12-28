@@ -1,12 +1,14 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { load, resolve } from "./source-ts-loader"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function testRoot(name: string) {
-  return mkdtempSync(join(tmpdir(), `${name}-`))
+  return ownedTempDir(`${name}-`)
 }
 
 function nextResolve(specifier: string) {

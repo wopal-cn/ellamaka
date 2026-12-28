@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { composeFullPatchStack } from "../src/plugins/compose"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 /**
  * Official-bundle-semantics fixtures: a user plugin declaring the FULL
@@ -82,7 +84,7 @@ describe("full patch stack: official bundle semantics (no Bridge-owned plugin tr
 describe("user bundle name resolution (B1 拆雷, official layers)", () => {
   test("bare names inside official insert blocks resolve to file:// URLs; official layers and file:// names stay untouched", async () => {
     const { resolveUserBundleNames } = await import("../src/plugins/compose")
-    const home = mkdtempSync(join(tmpdir(), "dsh-compose-resolve-"))
+    const home = ownedTempDir("dsh-compose-resolve-")
     // A fake profile with an installed entity the bare name can resolve to.
     const profileDir = join(home, "home", "profiles", "web", "node_modules", "my-plugin")
     mkdirSync(profileDir, { recursive: true })

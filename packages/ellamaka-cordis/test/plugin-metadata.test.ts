@@ -1,11 +1,13 @@
-import { expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { expect, test, afterAll } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { readProfilePluginMeta } from "../src/plugins/plugin-metadata"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "dsh-package-meta-"))
+  const root = ownedTempDir("dsh-package-meta-")
   const dir = join(root, "profile")
   const packageDir = join(dir, "node_modules/meta-fixture")
   mkdirSync(join(packageDir, "locale"), { recursive: true })

@@ -56,7 +56,7 @@ describe("ellamaka-core Home isolation base", () => {
       expect(passHomeLine).toBeDefined()
       const passIsolatedHome = passHomeLine!.slice("ISOLATED_HOME=".length).trim()
       expect(passIsolatedHome).not.toBe(passSentinel)
-      expect(passIsolatedHome.startsWith(path.join(os.tmpdir(), "ellamaka-core-test-data-"))).toBe(true)
+      expect(path.basename(passIsolatedHome).startsWith("ellamaka-core-test-data-")).toBe(true)
       // Must be cleaned up after process exit
       expect(existsSync(passIsolatedHome)).toBe(false)
 
@@ -188,7 +188,7 @@ describe("ellamaka-core Home isolation base", () => {
       expect(homeLine).toBeDefined()
       const isolatedHome = homeLine!.slice("OPENCODE_ISOLATED_HOME=".length).trim()
       expect(isolatedHome).not.toBe(sentinel)
-      expect(isolatedHome.startsWith(path.join(os.tmpdir(), "opencode-test-data-"))).toBe(true)
+      expect(path.basename(isolatedHome).startsWith("opencode-test-data-")).toBe(true)
       expect(existsSync(isolatedHome)).toBe(false)
     } finally {
       rmSync(passProbe, { force: true })

@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test, afterAll } from "bun:test"
 import { request as httpRequest } from "node:http"
 import { createServer, type Server } from "node:http"
 import { join } from "node:path"
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
 import { runWebChildIfRequested, parseWebChildArgs, webChildReadyLine } from "../src/runtime/web-child"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
 import { prepareDshHome } from "../src/runtime/home-guard"
 import { DEFAULT_DSH_RUNTIME_MANIFEST } from "../src/runtime/manager"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 /**
  * The `dsh:web` child-process boundary (DESIGN.md#unified-reload--lifecycle,
@@ -71,7 +72,7 @@ describe("dsh:web child process boundary", () => {
   })
 
   test("child boots the web profile on a real port and serves HTTP until shutdown", async () => {
-    const wopalHome = mkdtempSync(join(tmpdir(), "web-child-"))
+    const wopalHome = ownedTempDir("web-child-")
     const home = join(wopalHome, "dsh")
     // A managed Home (managed marker + current.json) so the child's shared
     // Home lease acquisition succeeds — the child does not prepare.
@@ -147,7 +148,7 @@ describe("dsh:web child process boundary", () => {
   }, 90_000)
 
   test("child shuts down gracefully on the stdin shutdown line", async () => {
-    const wopalHome = mkdtempSync(join(tmpdir(), "web-child-"))
+    const wopalHome = ownedTempDir("web-child-")
     const home = join(wopalHome, "dsh")
     const prepared = await prepareDshHome({ wopalHome, closureVersion: DEFAULT_DSH_RUNTIME_MANIFEST.closureVersion })
     expect(prepared.ok).toBe(true)
@@ -194,7 +195,7 @@ describe("dsh:web child process boundary", () => {
   }, 90_000)
 
   test("child exits gracefully when the parent-side stdin closes (orphan guard)", async () => {
-    const wopalHome = mkdtempSync(join(tmpdir(), "web-child-orphan-"))
+    const wopalHome = ownedTempDir("web-child-orphan-")
     const home = join(wopalHome, "dsh")
     const prepared = await prepareDshHome({ wopalHome, closureVersion: DEFAULT_DSH_RUNTIME_MANIFEST.closureVersion })
     expect(prepared.ok).toBe(true)

@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveInstallCommand, type InstallCommandProbe } from "../src/plugins/install-command"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 /**
  * The install-command contract shared by every host that mounts the dsh web
@@ -106,7 +109,7 @@ describe("resolveInstallCommand", () => {
     // Desktop's utility process: execPath is Electron's helper, argv[1] is the
     // sidecar bundle. Neither can run `dsh plugin`, so a legacy install under
     // WOPAL_HOME/bin is the only usable launcher.
-    const home = mkdtempSync(join(tmpdir(), "ellamaka-install-cmd-"))
+    const home = ownedTempDir("ellamaka-install-cmd-")
     const binDir = join(home, "bin")
     mkdirSync(binDir, { recursive: true })
     const engine = join(binDir, process.platform === "win32" ? "ellamaka.exe" : "ellamaka")
@@ -144,7 +147,7 @@ describe("resolveInstallCommand", () => {
     // `[bun, <the caller's file>]`, which is never a launcher. A host that set
     // allowEngineFallback has already declared its argv unusable, so it must
     // reach the engine binary regardless of which runtime executes it.
-    const home = mkdtempSync(join(tmpdir(), "ellamaka-install-cmd-"))
+    const home = ownedTempDir("ellamaka-install-cmd-")
     const binDir = join(home, "bin")
     mkdirSync(binDir, { recursive: true })
     const engine = join(binDir, process.platform === "win32" ? "ellamaka.exe" : "ellamaka")
@@ -166,7 +169,7 @@ describe("resolveInstallCommand", () => {
     // The CLI host must answer from its own process alone: a stale
     // WOPAL_HOME/bin/ellamaka from an older install would otherwise win over
     // the binary that is actually running.
-    const home = mkdtempSync(join(tmpdir(), "ellamaka-install-cmd-"))
+    const home = ownedTempDir("ellamaka-install-cmd-")
     const binDir = join(home, "bin")
     mkdirSync(binDir, { recursive: true })
     writeFileSync(join(binDir, "ellamaka"), "#!/bin/sh\n", "utf-8")

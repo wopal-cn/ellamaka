@@ -1,13 +1,15 @@
-import { expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { expect, test, afterAll } from "bun:test"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { prepareDshHome } from "../src/runtime/home-guard"
 import { DEFAULT_DSH_RUNTIME_MANIFEST } from "../src/runtime/manager"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 test("a broken required Web service exits nonzero rather than reporting a successful shutdown", async () => {
-  const wopalHome = mkdtempSync(join(tmpdir(), "web-child-invalid-core-"))
+  const wopalHome = ownedTempDir("web-child-invalid-core-")
   const home = join(wopalHome, "dsh")
   const prepared = await prepareDshHome({ wopalHome, closureVersion: DEFAULT_DSH_RUNTIME_MANIFEST.closureVersion })
   expect(prepared.ok).toBe(true)

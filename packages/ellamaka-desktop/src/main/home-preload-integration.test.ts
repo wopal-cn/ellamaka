@@ -93,41 +93,50 @@ describe("ellamaka-desktop home-preload runtime contract", () => {
     }
   })
 
-  test("an explicit process.exit still reclaims the isolated Home", () => {
+  test("an explicit process.exit still reclaims the run root", () => {
     const root = probeRoot("desktop-exit-")
     try {
-      const run = runProbe(root, "early-exit.test.ts", "process.exit(23)\n")
+      const run = runProbe(
+        root,
+        "early-exit.test.ts",
+        [
+          'import { existsSync } from "node:fs"',
+          'import path from "node:path"',
+          'const tmp = process.env.TMPDIR ?? ""',
+          'process.exit(path.basename(tmp).startsWith("ellamaka-test-run-") && existsSync(tmp) ? 23 : 24)',
+        ].join("\n"),
+      )
       expect(run.status, run.output).toBe(23)
-      const leftover = existsSync(root) ? readdirSync(root) : []
-      expect(leftover.filter((name) => name.startsWith(homePrefix))).toEqual([])
+      expect(readdirSync(root).filter((name) => name.startsWith("ellamaka-test-run-"))).toEqual([])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
 
-  test("a SIGKILLed run leaves one marked Home that the next run reaps; foreign and live Homes survive", async () => {
+  test("a SIGKILLed run leaves one marked run root that the next run reaps; foreign and live roots survive", async () => {
     const root = probeRoot("desktop-kill-")
     try {
       const killed = runProbe(root, "killed.test.ts", 'process.kill(process.pid, "SIGKILL")\n')
       expect(killed.signal, killed.output).toBe("SIGKILL")
-      const abandoned = (await readdir(root)).filter((name) => name.startsWith(homePrefix))
+      const abandoned = (await readdir(root)).filter((name) => name.startsWith("ellamaka-test-run-"))
       expect(abandoned).toHaveLength(1)
 
-      // A directory that only shares the prefix is not ours.
-      const foreign = path.join(root, `${homePrefix}999999-foreign`)
+      // A directory that only shares the run-root prefix is not ours.
+      const foreign = path.join(root, "ellamaka-test-run-999999-foreign")
       mkdirSync(foreign)
       writeFileSync(path.join(foreign, "keep"), "untouched")
 
-      // A correctly marked Home owned by a still-running PID is also not ours.
-      const activeName = `${homePrefix}${process.pid}-AbCd12`
+      // A correctly marked run root owned by a still-running PID is also owned
+      // by someone else, even if it is in the same temp directory.
+      const activeName = `ellamaka-test-run-${process.pid}-AbCd12`
       const active = path.join(root, activeName)
       mkdirSync(active)
-      writeFileSync(path.join(active, ".ellamaka-desktop-test-owner"), activeName)
+      writeFileSync(path.join(active, ".ellamaka-test-run-owner"), String(process.pid))
 
       const next = runProbe(root, "next.test.ts", "process.exit(23)\n")
       expect(next.status, next.output).toBe(23)
-      const homes = (await readdir(root)).filter((name) => name.startsWith(homePrefix))
-      expect(homes.toSorted((a, b) => a.localeCompare(b))).toEqual(
+      const roots = (await readdir(root)).filter((name) => name.startsWith("ellamaka-test-run-"))
+      expect(roots.toSorted((a, b) => a.localeCompare(b))).toEqual(
         [path.basename(foreign), activeName].toSorted((a, b) => a.localeCompare(b)),
       )
     } finally {

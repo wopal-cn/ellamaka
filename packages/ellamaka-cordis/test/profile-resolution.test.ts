@@ -1,12 +1,14 @@
-import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { resolveProfileModule } from "../src/plugins/profile-resolution"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "dsh-profile-resolution-")))
+  const root = realpathSync(ownedTempDir("dsh-profile-resolution-"))
   const anchor = join(root, "closure/node_modules/@deepseek-ai/dsh/package.json")
   const dir = join(root, "home/profiles/web")
   mkdirSync(join(root, "closure/node_modules/@deepseek-ai/dsh"), { recursive: true })

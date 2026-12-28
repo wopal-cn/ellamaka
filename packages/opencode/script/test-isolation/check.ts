@@ -311,6 +311,7 @@ const FILE_LEVEL_RULES: ReadonlySet<RuleId> = new Set([
   "TISO006",
   "TISO008",
   "TISO010",
+  "TISO011",
 ])
 
 /** Resolve a caller-supplied path to a repository-relative POSIX path. */

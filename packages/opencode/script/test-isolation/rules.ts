@@ -17,6 +17,7 @@ export type RuleId =
   | "TISO008" // ordinary test enables in-process concurrent execution
   | "TISO009" // package test or helper uses Global / Home-bound layer without a valid Home preload
   | "TISO010" // test reads repository product source and matches it textually instead of exercising behavior
+  | "TISO011" // test creates a mkdtemp directory and never removes it
 
 export type Rule = {
   id: RuleId
@@ -104,6 +105,14 @@ export const RULES: Record<RuleId, Rule> = {
       "into a pure function or seam and call it directly, or read only a non-source contract file " +
       "(.yml / .json / .md). Executing the read script (Function / VM / subprocess) or handing it to an AST " +
       "analyzer is not a textual assertion and stays allowed.",
+  },
+  TISO011: {
+    id: "TISO011",
+    title: "test creates a mkdtemp directory and never removes it",
+    message:
+      "A mkdtemp/mkdtempSync directory is a resource the test owns: remove it in a finally block (or afterAll) so " +
+      "a passing or failing test leaves nothing behind. The run-owned TMPDIR root reclaims leaks at run end, but " +
+      "the test still owns its own directory while the run is alive — remove it where it is created.",
   },
 }
 

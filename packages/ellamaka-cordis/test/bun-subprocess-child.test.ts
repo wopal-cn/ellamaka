@@ -1,10 +1,12 @@
-import { beforeAll, describe, expect, test } from "bun:test"
+import { beforeAll, describe, expect, test, afterAll } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = join(here, "fixtures", "bun-subprocess-child-probe.ts")
@@ -29,7 +31,7 @@ function evidence(stdout: string, prefix: string) {
 }
 
 beforeAll(async () => {
-  const root = mkdtempSync(join(tmpdir(), "ellamaka runner #"))
+  const root = ownedTempDir("ellamaka runner #")
   executable = join(root, "bootstrap")
   runner = join(root, "node_modules", "@deepseek-ai", "dsh-subprocess-local", "lib", "runner.js")
   mkdirSync(dirname(runner), { recursive: true })
@@ -144,7 +146,7 @@ describe("compiled Bun subprocess child bootstrap", () => {
   })
 
   test("preserves official launch-request validation before any native execution", () => {
-    const root = mkdtempSync(join(tmpdir(), "ellamaka-invalid-launch-"))
+    const root = ownedTempDir("ellamaka-invalid-launch-")
     const request = join(root, "launch-request.json")
     writeFileSync(request, "{}", { mode: 0o600 })
     const result = run([officialRunner, "--", "must-not-execute"], request)

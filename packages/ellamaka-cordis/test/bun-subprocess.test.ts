@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -72,21 +72,26 @@ describe("Bun private runner arguments", () => {
   })
 
   test("compiled Bun preserves exactly one private delimiter", async () => {
-    const outfile = join(mkdtempSync(join(tmpdir(), "ellamaka-runner-argv-")), "probe")
-    const result = await Bun.build({
-      entrypoints: [fixture],
-      target: "bun",
-      compile: {
-        outfile,
-        autoloadBunfig: false,
-        autoloadDotenv: false,
-        autoloadTsconfig: true,
-        autoloadPackageJson: true,
-      },
-    })
-    expect(result.success).toBe(true)
-    if (!result.success) throw new Error(result.logs.map((entry) => entry.message).join("\n"))
-    expectRunnerArgs(outfile, targetArgv)
+    const root = mkdtempSync(join(tmpdir(), "ellamaka-runner-argv-"))
+    try {
+      const outfile = join(root, "probe")
+      const result = await Bun.build({
+        entrypoints: [fixture],
+        target: "bun",
+        compile: {
+          outfile,
+          autoloadBunfig: false,
+          autoloadDotenv: false,
+          autoloadTsconfig: true,
+          autoloadPackageJson: true,
+        },
+      })
+      expect(result.success).toBe(true)
+      if (!result.success) throw new Error(result.logs.map((entry) => entry.message).join("\n"))
+      expectRunnerArgs(outfile, targetArgv)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test("rejects absent or ambiguous upstream scope argument seams", () => {

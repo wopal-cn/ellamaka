@@ -1,13 +1,15 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { bootDshTools, bootDshWeb } from "../src/dsh-web"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 describe("rc.2 profile assembly", () => {
   test("tools supplies every adopted provider without Session or model lifecycle", async () => {
-    const home = mkdtempSync(join(tmpdir(), "dsh-rc2-tools-"))
+    const home = ownedTempDir("dsh-rc2-tools-")
     prepareDshProfiles(home)
     const host = await bootDshTools({ home, port: 0 })
     try {
@@ -27,7 +29,7 @@ describe("rc.2 profile assembly", () => {
     }
   }, 30000)
   test("Bun web uses profileContext, config HMR and healthy native presets", async () => {
-    const home = mkdtempSync(join(tmpdir(), "dsh-rc2-web-"))
+    const home = ownedTempDir("dsh-rc2-web-")
     prepareDshProfiles(home)
     const host = await bootDshWeb({
       home,
@@ -63,7 +65,7 @@ describe("rc.2 profile assembly", () => {
 })
 
 test("legacy settings stay intact and cannot start a partial Web import", async () => {
-  const home = mkdtempSync(join(tmpdir(), "dsh-legacy-guard-"))
+  const home = ownedTempDir("dsh-legacy-guard-")
   mkdirSync(join(home, "home"))
   const legacy = join(home, "home/settings.yaml")
   writeFileSync(legacy, "fixture-section: preserved\n")

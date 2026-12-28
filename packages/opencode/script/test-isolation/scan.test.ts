@@ -469,6 +469,43 @@ test("the violation key identifies one violation precisely", () => {
 // TISO010 — reading repository product source into a text-matching assertion
 // ---------------------------------------------------------------------------
 
+test("TISO011 reports a mkdtemp directory the file never removes", () => {
+  const sync = scan(
+    "packages/ellamaka-app/src/example.test.ts",
+    ['import { mkdtempSync } from "node:fs"', 'const root = mkdtempSync("/tmp/x-")'].join("\n"),
+  ).filter((violation) => violation.rule === "TISO011")
+  expect(sync).toHaveLength(1)
+  expect(sync[0]?.detail).toBe("mkdtempSync(...)")
+
+  const async = scan(
+    "packages/ellamaka-app/src/example.test.ts",
+    ['import { mkdtemp } from "node:fs/promises"', "await mkdtemp('/tmp/x-')"].join("\n"),
+  ).filter((violation) => violation.rule === "TISO011")
+  expect(async).toHaveLength(1)
+  expect(async[0]?.detail).toBe("mkdtemp(...)")
+})
+
+test("TISO011 accepts a mkdtemp directory the file removes", () => {
+  const violations = scan(
+    "packages/ellamaka-app/src/example.test.ts",
+    [
+      'import { mkdtempSync, rmSync } from "node:fs"',
+      'const root = mkdtempSync("/tmp/x-")',
+      "rmSync(root, { recursive: true, force: true })",
+    ].join("\n"),
+  )
+  expect(violations.filter((violation) => violation.rule === "TISO011")).toEqual([])
+})
+
+test("TISO011 reports fs.mkdtempSync without a capture (member-callee form)", () => {
+  const violations = scan(
+    "packages/ellamaka-app/src/example.test.ts",
+    ['import * as fs from "node:fs"', 'const root = fs.mkdtempSync("/tmp/x-")'].join("\n"),
+  ).filter((violation) => violation.rule === "TISO011")
+  expect(violations).toHaveLength(1)
+  expect(violations[0]?.detail).toBe("mkdtempSync(...)")
+})
+
 test("TISO010 reports Bun.file(new URL(...)) feeding a toContain assertion", () => {
   const violations = scan(
     "packages/ellamaka-app/src/example.test.ts",

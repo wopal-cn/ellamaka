@@ -1,14 +1,16 @@
 import { NodeFileSystem } from "@effect/platform-node"
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { Cause, Effect, Exit, Scope, Stream } from "effect"
 import { Headers, HttpBody, HttpClient, HttpClientRequest } from "effect/unstable/http"
 import * as fs from "node:fs"
-import * as os from "node:os"
 import * as path from "node:path"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
 import { HttpRecorder } from "../src"
 import { redactedErrorRequest } from "../src/effect"
 import * as matching from "../src/matching"
 import type { Interaction } from "../src/schema"
+
+afterAll(cleanupOwnedTempDirs)
 
 const seedCassetteDirectory = (directory: string, name: string, interactions: ReadonlyArray<Interaction>) =>
   Effect.runPromise(
@@ -42,9 +44,7 @@ const runRecorder = <A, E>(effect: Effect.Effect<A, E, HttpRecorder.Cassette.Ser
   Effect.runPromise(
     Effect.scoped(
       effect.pipe(
-        Effect.provide(
-          HttpRecorder.Cassette.fileSystem({ directory: fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-")) }),
-        ),
+        Effect.provide(HttpRecorder.Cassette.fileSystem({ directory: ownedTempDir("http-recorder-") })),
         Effect.provide(NodeFileSystem.layer),
       ),
     ),
@@ -266,7 +266,7 @@ describe("http-recorder", () => {
   })
 
   test("auto mode replays when the cassette exists", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-auto-"))
+    const directory = ownedTempDir("http-recorder-auto-")
     await seedCassetteDirectory(directory, "auto-replay", [
       {
         transport: "http",
@@ -289,7 +289,7 @@ describe("http-recorder", () => {
   })
 
   test("auto mode forces replay when CI=true even if cassette is missing", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-auto-ci-"))
+    const directory = ownedTempDir("http-recorder-auto-ci-")
     const previous = process.env.CI
     process.env.CI = "true"
     try {
@@ -326,7 +326,7 @@ describe("http-recorder", () => {
   })
 
   test("auto mode records to disk when the cassette is missing", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-auto-record-"))
+    const directory = ownedTempDir("http-recorder-auto-record-")
     using server = Bun.serve({
       port: 0,
       fetch: () => new Response('{"reply":"recorded"}', { headers: { "content-type": "application/json" } }),
@@ -347,7 +347,7 @@ describe("http-recorder", () => {
   test("passthrough mode bypasses the recorder entirely", async () => {
     using server = Bun.serve({ port: 0, fetch: () => new Response("from-upstream") })
     const url = `http://127.0.0.1:${server.port}/path`
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-passthrough-"))
+    const directory = ownedTempDir("http-recorder-passthrough-")
 
     const result = await runWith("passthrough-noop", { directory, mode: "passthrough" }, post(url, {}))
     expect(result).toBe("from-upstream")
@@ -357,7 +357,7 @@ describe("http-recorder", () => {
   test("UnsafeCassetteError fails the request when a recording would write a known secret", async () => {
     using server = Bun.serve({ port: 0, fetch: () => new Response("Bearer abcdefghijklmnopqrstuvwxyz1234") })
     const url = `http://127.0.0.1:${server.port}/leaky`
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-unsafe-"))
+    const directory = ownedTempDir("http-recorder-unsafe-")
 
     const exit = await Effect.runPromise(
       Effect.exit(
@@ -372,7 +372,7 @@ describe("http-recorder", () => {
   })
 
   test("Cassette.list enumerates recorded cassette names", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "http-recorder-list-"))
+    const directory = ownedTempDir("http-recorder-list-")
     await seedCassetteDirectory(directory, "alpha/one", [
       {
         transport: "http",

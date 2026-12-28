@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { isBuiltinDshAdapter } from "../src/builtin-plugins"
 import { collectPluginDependencies } from "../src/plugin-dependencies"
+import { ownedTempDirAsync, cleanupOwnedTempDirs } from "./lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 describe("built-in adapter takeover before dependency installation", () => {
   test("recognizes canonical and versioned names without import or installation", async () => {
@@ -22,7 +24,7 @@ describe("built-in adapter takeover before dependency installation", () => {
   })
 
   test("reads renamed package identity without executing its entry or collecting its dependencies", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "ellamaka-builtin-"))
+    const root = await ownedTempDirAsync("ellamaka-builtin-")
     const dir = path.join(root, "plugins", "renamed")
     await mkdir(dir, { recursive: true })
     await writeFile(

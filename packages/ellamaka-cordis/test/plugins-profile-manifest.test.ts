@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   PLUGINS_LOCK_FILENAME,
@@ -12,9 +11,12 @@ import {
   withProfileManifestWrite,
   withPluginsLock,
 } from "../src/plugins/profile-manifest"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function tempRoot(): string {
-  return mkdtempSync(join(tmpdir(), "dsh-profile-manifest-"))
+  return ownedTempDir("dsh-profile-manifest-")
 }
 
 /** Seed a profile manifest with official shape (2-space JSON + newline). */

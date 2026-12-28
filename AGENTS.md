@@ -151,6 +151,10 @@ The reasoning, the three isolation models, and the full rule-to-gate map live in
   touched baselined code must migrate to the compliant pattern, and renaming an env key/API does not transfer the
   old allowance. Run `bun run check:test-isolation -- --fix` only after there are zero new violations; it may only
   remove stale debt, never record new debt.
+- A test that creates a directory with `mkdtemp`/`mkdtempSync` owns it and must remove it in the same file
+  (TISO011). Use `packages/ellamaka-core/test/lib/temp-dir.ts`: `ownedTempDir(prefix)` creates the directory and
+  `afterAll(cleanupOwnedTempDirs)` at module top level removes everything the file created. The per-run TMPDIR
+  root reclaims strays at run end, but the test still owns its directory while the run is alive.
 - Gate a probe in the same place you act on it. When a test decides between branches by testing an
   environment (writability, mount, sandbox root), the real operation must use that same directory or
   resource, so a symlink, mount, or overlay cannot make the decision and the action disagree. Sandbox

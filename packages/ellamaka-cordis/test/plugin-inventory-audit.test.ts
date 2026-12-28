@@ -1,13 +1,13 @@
-import { expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { expect, test, afterAll } from "bun:test"
 import { createRequire } from "node:module"
 import { bootDshWeb } from "../src/dsh-web"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 test("actual Web inventory has metadata for every global and shipped preset row without Node internals", async () => {
-  const home = mkdtempSync(join(tmpdir(), "dsh-inventory-audit-"))
+  const home = ownedTempDir("dsh-inventory-audit-")
   prepareDshProfiles(home)
   const host = await bootDshWeb({ home, port: 0, disablePtcRuntime: true })
   try {

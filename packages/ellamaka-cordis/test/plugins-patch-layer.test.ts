@@ -1,11 +1,13 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { describe, expect, test, afterAll } from "bun:test"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { disableRow, enableRow, readUserPatchState } from "../src/plugins/patch-layer"
+import { ownedTempDir, cleanupOwnedTempDirs } from "../../ellamaka-core/test/lib/temp-dir"
+
+afterAll(cleanupOwnedTempDirs)
 
 function tempRoot(): string {
-  return mkdtempSync(join(tmpdir(), "dsh-patch-layer-"))
+  return ownedTempDir("dsh-patch-layer-")
 }
 
 function patchPathOf(root: string): string {
