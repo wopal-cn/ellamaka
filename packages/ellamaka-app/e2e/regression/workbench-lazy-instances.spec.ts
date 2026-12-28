@@ -629,6 +629,30 @@ for (const interruption of ["reselect original", "select another", "remove query
     await page.routeWebSocket(`**/pty/${ptyID}/connect?*`, () => {
       connected = true
     })
+    // The route mock returns a finite event body. For this connected-client
+    // scenario keep the stream open after delivering that body, instead of
+    // triggering resync while the user is confirming the replacement.
+    await page.addInitScript(() => {
+      const fetchResponse = window.fetch.bind(window)
+      window.fetch = async (input, init) => {
+        const response = await fetchResponse(input, init)
+        if (!response.headers.get("content-type")?.startsWith("text/event-stream") || !response.body) return response
+        const reader = response.body.getReader()
+        let ended = false
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              if (ended) return
+              const part = await reader.read()
+              if (part.done) ended = true
+              else controller.enqueue(part.value)
+            },
+            cancel: () => reader.cancel(),
+          }),
+          { status: response.status, headers: response.headers },
+        )
+      }
+    })
     await page.goto("/workbench")
     const assistant = page.getByRole("tab", { name: "ASSISTANT", exact: true })
     const alpha = page.getByRole("tab", { name: "ALPHA", exact: true })

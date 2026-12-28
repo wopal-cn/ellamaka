@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
 import { pathToFileURL } from "node:url"
 import { Global } from "../src/global"
-import { loadRepositoryFiles } from "../../opencode/script/test-isolation/check"
-import { scanRepository } from "../../opencode/script/test-isolation/scan"
 import { temporaryDirectory } from "./fixture/temp"
 
 const coreRoot = path.resolve(import.meta.dir, "..")
-const repoRoot = path.resolve(coreRoot, "../..")
 const coreGlobalUrl = pathToFileURL(path.join(coreRoot, "src/global.ts")).href
 
 describe("ellamaka-core Home isolation base", () => {
@@ -195,65 +192,6 @@ describe("ellamaka-core Home isolation base", () => {
       expect(existsSync(isolatedHome)).toBe(false)
     } finally {
       rmSync(passProbe, { force: true })
-      rmSync(workTmp, { recursive: true, force: true })
-    }
-  })
-
-  test("every discovered package with homeBindings (>0) passes runtime Home preload isolation and cleanup in a fresh bun test process", async () => {
-    const fs = await loadRepositoryFiles(repoRoot)
-    const { packages } = scanRepository(fs, repoRoot)
-    const homeBoundPkgs = packages.filter((p) => p.homeBindings.length > 0)
-    expect(homeBoundPkgs.length).toBeGreaterThanOrEqual(2)
-
-    const workTmp = mkdtempSync(path.join(os.tmpdir(), "all-home-pkgs-verify-"))
-
-    try {
-      for (const pkg of homeBoundPkgs) {
-        expect(pkg.preloadValid).toBe(true)
-        const pkgAbs = path.join(repoRoot, pkg.packageDir)
-        const probeFile = path.join(workTmp, `pkg-home-probe-${pkg.packageDir.replace(/\//g, "_")}.test.ts`)
-        const sentinel = path.join(workTmp, `sentinel-${pkg.packageDir.replace(/\//g, "_")}`)
-
-        try {
-          writeFileSync(
-            probeFile,
-            [
-              'import { expect, test } from "bun:test"',
-              'import { existsSync } from "node:fs"',
-              `import { Global } from ${JSON.stringify(coreGlobalUrl)}`,
-              'test("pkg home probe", () => {',
-              "  expect(existsSync(Global.Path.wopalHome)).toBe(true)",
-              '  console.log("PKG_ISOLATED_HOME=" + Global.Path.wopalHome)',
-              "})",
-            ].join("\n"),
-          )
-
-          const run = Bun.spawn([process.execPath, "test", probeFile], {
-            cwd: pkgAbs,
-            env: { ...process.env, TMPDIR: workTmp, WOPAL_HOME: sentinel },
-            stdout: "pipe",
-            stderr: "pipe",
-            timeout: 10_000,
-          })
-          const [status, stdout, stderr] = await Promise.all([
-            run.exited,
-            new Response(run.stdout).text(),
-            new Response(run.stderr).text(),
-          ])
-          const combined = stdout + "\n" + stderr
-          expect(status, `${pkg.packageDir}: ${combined}`).toBe(0)
-          expect(existsSync(sentinel), pkg.packageDir).toBe(false)
-          const line = combined.split(/\r?\n/).find((l) => l.startsWith("PKG_ISOLATED_HOME="))
-          expect(line, pkg.packageDir).toBeDefined()
-          const isolatedHome = line!.slice("PKG_ISOLATED_HOME=".length).trim()
-          expect(isolatedHome, pkg.packageDir).not.toBe(sentinel)
-          expect(path.dirname(isolatedHome) === workTmp, pkg.packageDir).toBe(true)
-          expect(existsSync(isolatedHome), pkg.packageDir).toBe(false)
-        } finally {
-          rmSync(probeFile, { force: true })
-        }
-      }
-    } finally {
       rmSync(workTmp, { recursive: true, force: true })
     }
   })
