@@ -34,6 +34,7 @@ void mock.module("electron", () => ({
     setApplicationMenu: () => {},
   },
   dialog: {
+    showMessageBox: () => Promise.resolve({ response: 1, checkboxChecked: false }),
     showOpenDialog: () => Promise.resolve({ canceled: false, filePaths: [] }),
     showSaveDialog: () => Promise.resolve({ canceled: false, filePath: "" }),
   },

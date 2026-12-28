@@ -1,6 +1,12 @@
-import { describe, expect, test } from "bun:test"
-import { BrowserWindow } from "electron"
-import { ensureQuitConfirmationWindowVisible, shouldConfirmQuit, stopSidecarThenQuit } from "./quit-guard"
+import { describe, expect, mock, spyOn, test } from "bun:test"
+import { BrowserWindow, dialog } from "electron"
+import {
+  ensureQuitConfirmationWindowVisible,
+  interceptWindowClose,
+  resetQuitGuard,
+  shouldConfirmQuit,
+  stopSidecarThenQuit,
+} from "./quit-guard"
 import type { SidecarRuntimeState } from "../preload/types"
 
 function makeState(status: SidecarRuntimeState["status"]): SidecarRuntimeState {
@@ -172,30 +178,39 @@ describe("quit guard", () => {
       expect(events).toEqual([])
     })
 
-    test("on non-macOS, close is intercepted and prompts confirmation before quitting", async () => {
-      const mod = await import("./quit-guard")
+    test("closing the window hides it on macOS and keeps it open when quit is canceled elsewhere", async () => {
       const closeListeners: Array<(e: { preventDefault: () => void }) => void> = []
-      let prevented = false
-
+      const preventDefault = mock(() => {})
+      const hide = mock(() => {})
+      const destroy = mock(() => {})
+      const stopSidecar = mock(async () => {})
+      const confirm = spyOn(dialog, "showMessageBox")
       const fakeWindow = Object.assign(new BrowserWindow(), {
         on: (event: string, fn: (e: { preventDefault: () => void }) => void) => {
           if (event === "close") closeListeners.push(fn)
         },
-        hide: () => {},
+        hide,
+        destroy,
         isDestroyed: () => false,
+        isVisible: () => true,
       })
 
-      mod.interceptWindowClose(fakeWindow)
-      expect(closeListeners).toHaveLength(1)
-
-      const listener = closeListeners[0]
-      listener({
-        preventDefault: () => {
-          prevented = true
-        },
-      })
-
-      expect(prevented).toBe(true)
+      resetQuitGuard()
+      try {
+        interceptWindowClose(fakeWindow, { getSidecarState: () => makeState("ready"), stopSidecar })
+        expect(closeListeners).toHaveLength(1)
+        closeListeners[0]!({ preventDefault })
+        // Let the canceled dialog's promise settle before restoring the mock.
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        expect(preventDefault).toHaveBeenCalledTimes(1)
+        expect(hide).toHaveBeenCalledTimes(process.platform === "darwin" ? 1 : 0)
+        expect(confirm).toHaveBeenCalledTimes(process.platform === "darwin" ? 0 : 1)
+        expect(stopSidecar).not.toHaveBeenCalled()
+        expect(destroy).not.toHaveBeenCalled()
+      } finally {
+        confirm.mockRestore()
+        resetQuitGuard()
+      }
     })
   })
 })
