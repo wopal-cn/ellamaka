@@ -7,8 +7,10 @@ export type EllamakaLocalClient = { readonly wopalSpace: { readonly ontology: On
 export interface EllamakaLocalOptions {
   wopalHome?: string
   directory?: string
-  /** Absolute Worker asset location for launchers that relocate the artifact, including SEA consumers. */
+  /** Absolute Worker asset URL for launchers that load the Worker from disk. */
   workerPath?: URL
+  /** Self-contained CommonJS Worker source executed in memory with eval: true. */
+  workerCode?: string
 }
 export interface EllamakaLocal {
   client: EllamakaLocalClient
@@ -43,12 +45,20 @@ function unsupported(pathname: string): Response | undefined {
 }
 
 export async function createEllamakaLocalClient(options: EllamakaLocalOptions = {}): Promise<EllamakaLocal> {
-  const worker = new Worker(options.workerPath ?? new URL("./local/worker.js", import.meta.url), {
-    workerData: {
-      wopalHome: options.wopalHome ?? process.env.WOPAL_HOME ?? "",
-      directory: options.directory ?? process.cwd(),
-    },
-  })
+  if (options.workerPath !== undefined && options.workerCode !== undefined) {
+    throw new Error("createEllamakaLocalClient accepts either workerPath or workerCode, not both")
+  }
+  if (options.workerCode !== undefined && options.workerCode.trim().length === 0) {
+    throw new Error("workerCode must be a non-empty CommonJS Worker source string")
+  }
+  const workerData = {
+    wopalHome: options.wopalHome ?? process.env.WOPAL_HOME ?? "",
+    directory: options.directory ?? process.cwd(),
+  }
+  const worker =
+    options.workerCode !== undefined
+      ? new Worker(options.workerCode, { eval: true, workerData })
+      : new Worker(options.workerPath ?? new URL("./local/worker.cjs", import.meta.url), { workerData })
   let nextID = 0
   let closed = false
   let resolveReady!: () => void

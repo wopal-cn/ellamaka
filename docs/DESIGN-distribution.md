@@ -1,7 +1,7 @@
 # Ellamaka — Distribution
 
 > **Status**: Active
-> **Updated**: 2026-12-23
+> **Updated**: 2026-12-28
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -126,7 +126,7 @@ Schema v2（`packages/ellamaka-release/src/manifest.ts`、identity.ts）为 CLI/
 
 ### Registry Probes and Release Outcome
 
-发布计划逐包查询 registry，确认 `<name>@<version>` 是否已存在。存在性探针与发布后 tarball 下载均强制在线重新验证（--prefer-online），因为 npm 本地缓存可能滞后，不能把刚发布版本误判为不存在。发布后检查用一次性私有缓存安装，并断言安装后的 manifest 版本与请求一致。
+发布计划逐包查询 registry，确认 `<name>@<version>` 是否已存在。存在性探针与发布后 tarball 下载均强制在线重新验证（--prefer-online），因为 npm 本地缓存可能滞后，不能把刚发布版本误判为不存在。发布前干净安装冒烟（`packages/ellamaka-release/src/npm/smoke.ts`）同时核验 `@wopal/ellamaka-sdk` 打包产物包含 `dist/local/worker.cjs` 与兼容保留的 `dist/local/worker.js`。发布后检查用一次性私有缓存安装，并断言安装后的 manifest 版本与请求一致。
 
 `release-npm.sh --no-watch` 只跳过等待。如果触发的工作流已经结束，实际 conclusion 决定退出码；仍在运行时只报告发布结果尚未验证，并提供 gh run watch 命令，不声称已经发布到 registry。
 

@@ -10,9 +10,15 @@ const passed = {
   proposalVersion: "content",
   issued: 1,
   issueTitle: "Controlled issue",
+  issueError: "ISSUE_REMOTE_FAILED",
   matched: true,
   spaces: 1,
+  ontologies: 1,
+  setupRejected: "LOCAL_OPERATION_UNSUPPORTED",
+  preAborted: true,
+  inFlightAborted: true,
   removed: 0,
+  disposedRejected: "LocalClientDisposed",
 }
 const verdict = (value: Record<string, unknown>) => JSON.stringify(value)
 
@@ -36,6 +42,17 @@ describe("runtime verdict", () => {
 
   test("rejects an unreadable proposal version", () => {
     expect(() => assertRuntimeProbe("probe", verdict({ ...passed, proposalVersion: null }))).toThrow(/source version/)
+  })
+
+  test("rejects missing abort or dispose assertions", () => {
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, preAborted: false }))).toThrow(/pre-aborted/)
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, inFlightAborted: false }))).toThrow(/in-flight abort/)
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, disposedRejected: null }))).toThrow(/after dispose/)
+  })
+
+  test("rejects missing error propagation assertions", () => {
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, setupRejected: null }))).toThrow(/Setup/)
+    expect(() => assertRuntimeProbe("probe", verdict({ ...passed, issueError: null }))).toThrow(/GitHub error/)
   })
 
   test("rejects output that is not a verdict at all", () => {

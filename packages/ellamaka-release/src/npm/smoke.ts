@@ -92,10 +92,13 @@ function assertPluginPinsReleasedSdk(
     )
 }
 
-/** The published SDK must carry the self-contained Worker asset it launches. */
+/** The published SDK must carry both self-contained Worker assets (`worker.cjs` and legacy `worker.js`). */
 function assertWorkerAsset(installDir: string): void {
-  const worker = join(installDir, "node_modules", SDK, "dist", "local", "worker.js")
-  if (!existsSync(worker)) throw new Error("published SDK is missing the local Worker asset at " + worker)
+  const localDir = join(installDir, "node_modules", SDK, "dist", "local")
+  for (const file of ["worker.cjs", "worker.js"]) {
+    const worker = join(localDir, file)
+    if (!existsSync(worker)) throw new Error("published SDK is missing the local Worker asset at " + worker)
+  }
 }
 
 /**

@@ -105,7 +105,22 @@ const spaces = await local.client.wopalSpace.space.list()
 await local.dispose()
 ```
 
-The client launches the published, self-contained Worker asset under `dist/local/worker.js`; it does not start the Ellamaka Runtime or DSH. `client.wopalSpace.ontology` and `client.wopalSpace.space` are the only exposed operation groups. Setup and Runtime routes return `LOCAL_OPERATION_UNSUPPORTED` before business handlers run. `dispose()` waits for accepted requests to finish and then shuts down the Worker. Relocators such as a Node SEA launcher can pass the published Worker asset location with `workerPath`.
+The client defaults to the published, self-contained CommonJS Worker asset under `dist/local/worker.cjs`; it does not start the Ellamaka Runtime or DSH. `client.wopalSpace.ontology` and `client.wopalSpace.space` are the only exposed operation groups. Setup and Runtime routes return `LOCAL_OPERATION_UNSUPPORTED` before business handlers run. `dispose()` waits for accepted requests to finish and then shuts down the Worker.
+
+Node Single Executable Application (SEA) launchers can embed `dist/local/worker.cjs` inside `sea-config.json` `assets`, read it with `node:sea` `getAsset(..., "utf8")`, and pass the source string via `workerCode` so the Worker executes purely in memory (`eval: true`) with no sidecar file on disk:
+
+```ts
+import { getAsset } from "node:sea"
+import { createEllamakaLocalClient } from "@wopal/ellamaka-sdk/local"
+
+const local = await createEllamakaLocalClient({
+  wopalHome: "/path/to/.wopal",
+  directory: "/path/to/space",
+  workerCode: getAsset("local-worker.cjs", "utf8"),
+})
+```
+
+`workerPath` and `workerCode` are mutually exclusive, and `workerCode` must be non-empty. During the `2.x` MINOR line, the standalone relocatable ESM asset `dist/local/worker.js` remains published alongside `dist/local/worker.cjs` for callers that copy a single file and pass `workerPath`.
 
 ## Examples
 

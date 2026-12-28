@@ -27,5 +27,11 @@ export function assertRuntimeProbe(label: string, stdout: string): void {
   check(result.issueTitle === "Controlled issue", "did not read the issue detail")
   check(result.matched === true, "did not match the node in df.status")
   check(result.spaces === 1, "legacy space.list smoke failed")
+  check(result.ontologies === 1, "did not read the ontology list")
+  check(result.preAborted === true, "did not reject a pre-aborted request with AbortError")
+  check(result.inFlightAborted === true, "did not keep the Worker healthy after in-flight abort")
+  check(result.setupRejected === "LOCAL_OPERATION_UNSUPPORTED", "did not reject Setup on local transport")
+  check(result.issueError === "ISSUE_REMOTE_FAILED", "did not propagate controlled GitHub error")
   check(result.removed === 0, "did not remove the delivery")
+  check(result.disposedRejected === "LocalClientDisposed", "did not reject requests after dispose")
 }

@@ -1,76 +1,12 @@
-import { chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
-import { build } from "esbuild"
 import { buildPublishPlan, loadPublishTargets, selectPublishTargets } from "../../../ellamaka-release/src/npm/plan"
+import { readTarballEntries } from "../../../ellamaka-release/src/npm/content"
 import { createBunRuntime, packLocalTarball } from "../../../ellamaka-release/src/npm/execute"
-import { probeEnvironment } from "./probe-environment"
+import { findLocalWorkerViolations } from "./bundle-local-worker"
 import { repoRoot } from "./repo-root"
-import { assertRuntimeProbe } from "./runtime-verdict"
-
-/**
- * Node/SEA runtime entry shared by both local consumers.
- *
- * It must exercise the new capabilities rather than only the legacy
- * `space.list` smoke call: create a node, read the three query domains, then
- * remove it, printing one JSON verdict the caller asserts on.
- */
-function runtimeProbe(): string {
-  return [
-    'import { createEllamakaLocalClient } from "@wopal/ellamaka-sdk/local"',
-    "const [home, directory, workerArg] = process.argv.slice(2)",
-    "async function main() {",
-    "  const local = await createEllamakaLocalClient({",
-    "    wopalHome: home,",
-    "    directory,",
-    "    ...(workerArg ? { workerPath: new URL(workerArg) } : {}),",
-    "  })",
-    "  try {",
-    "    const space = local.client.wopalSpace.space",
-    '    const id = "0c0d48ed-7292-491d-b4ce-0f881171cab1"',
-    '    const before = await space.df.status({ name: "demo-space" })',
-    "    const created = await space.df.create({",
-    '      name: "demo-space", id, projectId: "projects/app", title: "Node delivery",',
-    '      workflowMode: "plan",',
-    '      source: { kind: "issue", locator: "issue:github.com/owner/repo#1" },',
-    '      planIds: ["2026-01-02-example"],',
-    "      expectedRevision: before.data?.revision ?? null,",
-    "      confirm: true,",
-    "    })",
-    '    const plans = await space.plan.list({ name: "demo-space" })',
-    '    const plan = await space.plan.view({ name: "demo-space", projectId: "projects/app", planName: "2026-01-02-example" })',
-    '    const proposals = await space.proposal.list({ name: "demo-space", projectId: "projects/app" })',
-    '    const proposal = await space.proposal.view({ name: "demo-space", projectId: "projects/app", proposalName: "2026-01-02-example" })',
-    '    const issues = await space.issue.list({ name: "demo-space", projectId: "projects/app" })',
-    '    const issue = await space.issue.view({ name: "demo-space", projectId: "projects/app", number: 1 })',
-    '    const status = await space.df.status({ name: "demo-space" })',
-    "    const spaces = await space.list()",
-    "    const removed = await space.df.remove({",
-    '      name: "demo-space", id,',
-    "      expectedRevision: created.data?.revision ?? null,",
-    '      reason: "abandoned", confirm: true,',
-    "    })",
-    "    console.log(JSON.stringify({",
-    "      created: created.data?.nodeId ?? null,",
-    "      plans: plans.data?.items?.length ?? -1,",
-    "      hasPlan: plans.data?.items?.[0]?.activeDeliveries?.some((entry) => entry.id === id) ?? false,",
-    '      planDocument: (plan.data?.document ?? "").includes("Example plan"),',
-    "      proposals: proposals.data?.items?.length ?? -1,",
-    "      proposalVersion: proposal.data?.sourceVersion?.kind ?? null,",
-    "      issued: issues.data?.items?.length ?? -1,",
-    "      issueTitle: issue.data?.title ?? null,",
-    "      matched: status.data?.matchedNodeIds?.includes(id) ?? false,",
-    "      spaces: spaces.data?.items?.length ?? -1,",
-    "      removed: removed.data?.graph?.nodes?.length ?? -1,",
-    "    }))",
-    "  } finally {",
-    "    await local.dispose()",
-    "  }",
-    "}",
-    "main().catch((error) => { console.error(error); process.exitCode = 1 })",
-  ].join("\n")
-}
+import { extractLegacyWorkerFromTarball, runNodeProbe, runSeaProbe } from "./sea-probe"
 
 const sdk = resolve(import.meta.dir, "..")
 const repo = repoRoot()
@@ -80,6 +16,7 @@ const home = join(temp, "home")
 const runtime = createBunRuntime()
 const nodeExec = Bun.which("node")
 if (!nodeExec) throw new Error("node executable is required for local SEA verification")
+
 function expectNoPrivateRuntimePackages(manifest: string) {
   const parsed: unknown = JSON.parse(readFileSync(manifest, "utf8"))
   if (!parsed || typeof parsed !== "object") throw new Error("SDK package manifest is not an object")
@@ -92,6 +29,21 @@ function expectNoPrivateRuntimePackages(manifest: string) {
         throw new Error(`published SDK has unpublished runtime dependency ${name}`)
     }
   }
+}
+
+function assertPackedWorkerArtifacts(tarballBytes: Uint8Array, installedSdkDir: string) {
+  const paths = new Set(readTarballEntries(tarballBytes).map((entry) => entry.path))
+  for (const required of ["dist/local/worker.cjs", "dist/local/worker.js"]) {
+    if (!paths.has(required)) throw new Error(`packed SDK tarball is missing ${required}`)
+  }
+  const cjsPath = join(installedSdkDir, "dist/local/worker.cjs")
+  const esmPath = join(installedSdkDir, "dist/local/worker.js")
+  const cjsViolations = findLocalWorkerViolations(readFileSync(cjsPath, "utf8"), { format: "cjs", repoRoot: repo })
+  if (cjsViolations.length > 0) throw new Error(`packed worker.cjs failed static gate: ${cjsViolations.join("; ")}`)
+  const esmViolations = findLocalWorkerViolations(readFileSync(esmPath, "utf8"), { format: "esm", repoRoot: repo })
+  if (esmViolations.length > 0) throw new Error(`packed worker.js failed static gate: ${esmViolations.join("; ")}`)
+  const syntax = Bun.spawnSync([nodeExec!, "--check", cjsPath], { stdout: "pipe", stderr: "pipe" })
+  if (syntax.exitCode !== 0) throw new Error(`node --check failed for packed worker.cjs: ${syntax.stderr.toString()}`)
 }
 
 function run(command: string[], cwd = temp) {
@@ -109,13 +61,21 @@ try {
     releaseVersion: target.manifest.version,
     isPublished: () => false,
   }).entries[0]
-  packLocalTarball(entry, { repoRoot: repo, stagingDir: join(temp, "tarball"), runtime, log: () => {} })
+  const tarballBytes = packLocalTarball(entry, {
+    repoRoot: repo,
+    stagingDir: join(temp, "tarball"),
+    runtime,
+    log: () => {},
+  })
   writeFileSync(
     join(consumer, "package.json"),
     JSON.stringify({ name: "ellamaka-local-consumer", private: true, type: "module" }, null, 2) + "\n",
   )
   run(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", join(temp, "tarball", entry.tarball)], consumer)
-  expectNoPrivateRuntimePackages(join(consumer, "node_modules/@wopal/ellamaka-sdk/package.json"))
+  const installedSdkDir = join(consumer, "node_modules/@wopal/ellamaka-sdk")
+  expectNoPrivateRuntimePackages(join(installedSdkDir, "package.json"))
+  assertPackedWorkerArtifacts(tarballBytes, installedSdkDir)
+
   // The installed package — not the source tree — must serve all ten new
   // operations through the trusted-local Worker. This is the same entry the
   // post-release registry check calls.
@@ -132,8 +92,6 @@ try {
       "--repo",
       repo,
       "--keep-fixture",
-      // The Node and SEA consumers below reuse this isolated Space, so the
-      // controlled `gh` stub must stay first on PATH for them too.
     ],
     { cwd: temp, env: { ...process.env, TMPDIR: temp }, stdout: "pipe", stderr: "inherit" },
   )
@@ -144,75 +102,63 @@ try {
   if (!fixtureLine) throw new Error("consumer probe did not report its fixture")
   const fixtureRoot = realpathSync(fixtureLine.slice("fixture ".length))
   if (dirname(fixtureRoot) !== temp) throw new Error("consumer probe fixture is outside the verification directory")
-  const nodeEnv = probeEnvironment(fixtureRoot, process.env)
-  const space = join(fixtureRoot, "space")
-  const nodeProbe = join(consumer, "probe.mjs")
-  writeFileSync(nodeProbe, runtimeProbe())
-  const nodeOutput = Bun.spawnSync([nodeExec, nodeProbe, nodeEnv.WOPAL_HOME, space], {
-    cwd: consumer,
-    env: nodeEnv,
-    stdout: "pipe",
-    stderr: "inherit",
-  })
-  if (nodeOutput.exitCode !== 0) throw new Error(`Node local consumer failed with ${nodeOutput.exitCode}`)
-  assertRuntimeProbe("Node local consumer", nodeOutput.stdout.toString())
 
-  const sea = join(temp, "sea")
-  mkdirSync(join(sea, "local"), { recursive: true })
-  const worker = join(consumer, "node_modules/@wopal/ellamaka-sdk/dist/local/worker.js")
-  cpSync(worker, join(sea, "local/worker.js"))
-  const seaEntry = join(sea, "entry.mjs")
-  writeFileSync(seaEntry, runtimeProbe())
-  await build({
-    entryPoints: [seaEntry],
-    absWorkingDir: consumer,
-    nodePaths: [join(consumer, "node_modules")],
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    outfile: join(sea, "bundle.cjs"),
-    external: ["node:*"],
+  // Mode 1: Node file mode (default package-internal worker.cjs + explicit workerPath to worker.cjs).
+  const installedWorkerCjs = join(installedSdkDir, "dist/local/worker.cjs")
+  runNodeProbe({
+    nodeExec,
+    consumer,
+    fixtureRoot,
+    hostEnv: process.env,
+    mode: "default",
+    label: "Node default worker.cjs consumer",
   })
-  const config = join(sea, "sea-config.json")
-  writeFileSync(
-    config,
-    JSON.stringify(
-      {
-        main: join(sea, "bundle.cjs"),
-        output: join(sea, "sea-prep.blob"),
-        disableExperimentalSEAWarning: true,
-        useCodeCache: false,
-        useSnapshot: false,
-      },
-      null,
-      2,
-    ) + "\n",
+  runNodeProbe({
+    nodeExec,
+    consumer,
+    fixtureRoot,
+    hostEnv: process.env,
+    workerFile: installedWorkerCjs,
+    mode: "workerPath",
+    label: "Node explicit workerPath worker.cjs consumer",
+  })
+
+  // Mode 2: Node in-memory mode (workerCode via eval: true).
+  runNodeProbe({
+    nodeExec,
+    consumer,
+    fixtureRoot,
+    hostEnv: process.env,
+    workerFile: installedWorkerCjs,
+    mode: "workerCode",
+    label: "Node in-memory workerCode consumer",
+  })
+
+  // Legacy single-file relocation regression: extract ONLY dist/local/worker.js
+  // from the packed tarball into an empty isolated directory renamed to worker.mjs.
+  const relocatedLegacy = extractLegacyWorkerFromTarball(tarballBytes, join(temp, "legacy-relocated"))
+  runNodeProbe({
+    nodeExec,
+    consumer,
+    fixtureRoot,
+    hostEnv: process.env,
+    workerFile: relocatedLegacy,
+    mode: "workerPath",
+    label: "Node relocated legacy worker.mjs consumer",
+  })
+
+  // Mode 3: Zero-sidecar real SEA embedded mode + independent read-only write-denial verification.
+  const seaResult = await runSeaProbe({
+    nodeExec,
+    consumer,
+    fixtureRoot,
+    tempDir: temp,
+    repoRoot: repo,
+    hostEnv: process.env,
+  })
+  console.log(
+    `local Worker clean-consumer verification passed (Node default/workerPath/workerCode, legacy relocated worker.mjs, and SEA zero-sidecar; read-only guard=${seaResult.writeGuardMode}, paths=${seaResult.guardedPaths.length})`,
   )
-  run([nodeExec, "--experimental-sea-config", config])
-  const binary = join(sea, "ellamaka-sdk-sea")
-  cpSync(realpathSync(nodeExec), binary)
-  chmodSync(binary, 0o755)
-  const args = [
-    "postject",
-    binary,
-    "NODE_SEA_BLOB",
-    join(sea, "sea-prep.blob"),
-    "--sentinel-fuse",
-    "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
-  ]
-  if (process.platform === "darwin") args.push("--macho-segment-name", "NODE_SEA")
-  run([resolve(repo, "node_modules/.bin/postject"), ...args.slice(1)])
-  if (process.platform === "darwin") run(["codesign", "-f", "--sign", "-", binary])
-  const workerUrl = pathToFileURL(join(dirname(binary), "local", "worker.js")).href
-  const seaOutput = Bun.spawnSync([binary, nodeEnv.WOPAL_HOME, space, workerUrl], {
-    cwd: sea,
-    env: nodeEnv,
-    stdout: "pipe",
-    stderr: "inherit",
-  })
-  if (seaOutput.exitCode !== 0) throw new Error(`SEA local consumer failed with ${seaOutput.exitCode}`)
-  assertRuntimeProbe("SEA local consumer", seaOutput.stdout.toString())
-  console.log("local Worker clean-consumer verification passed (Node and SEA)")
 } finally {
   rmSync(temp, { recursive: true, force: true })
 }

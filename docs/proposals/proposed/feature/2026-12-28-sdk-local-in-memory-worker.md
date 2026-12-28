@@ -7,7 +7,7 @@ Status: approved
 - **Approved**: 2026-12-28 — Sam
 - **Delivery**: direct
 - **Review**: PASS — 2026-12-28
-- **Verification**: PENDING
+- **Verification**: PASS — 2026-12-28
 
 ## Problem
 
@@ -115,6 +115,34 @@ export interface EllamakaLocalOptions {
 4. **文档同步与发布核验**（Docs gate / Release，`projects/ellamaka`，Agent / 发布执行）：
    - 收尾迁移时同步 `DESIGN-ellamaka-sdk.md` 与 SDK README，并通过 `verify-docset.py` 校验。
    - 发版前执行 `smoke` 校验打包产物，发版至 npm 后执行 `verify:published` 确认已发布精确版本可被干净消费者与纯内存 SEA 探针正常消费（发布时动作，不阻塞实现审查）。
+
+## Review and Verification
+
+- **Verdict**: PASS
+- **Reviewed commit**: `fa8e92aea810984f6a782dd37fdef3b75d9f3210`
+- **Reviewed range**: 第四轮复审 `1f08f4040ed6f13e29c0dad43c9d3d9ba995562e..fa8e92aea810984f6a782dd37fdef3b75d9f3210`，总交付基线 `aba919ffbdec7f6557806a03562044fb67a9cab4`；`aa977b3a45` 仅归档第三轮评审记录；候选 HEAD 与 Flow Graph `a49fd79c-11db-4b13-8aab-05c03242c6a7` reviewCommit 一致，validating。
+- **Findings**: 0 Blocker / 0 Warning
+
+| Dimension | Actual scope | Status |
+| --- | --- | --- |
+| Code correctness | B-03 的启动、取消、后续请求、退出期限及正常路径回归 | 通过 |
+| Code quality | FIFO 释放、Worker 超时终止、外层子进程期限、嵌套 finally 与环境恢复 | 通过 |
+| Delivery quality | B-03 正反例、文档门禁及已授权验收范围 | 通过；完整 SEA 采用实施方证据，发布阶段验证待执行 |
+
+### 问题关闭
+
+- B-03 已关闭。启动通知、取消响应、取消后查询分别具备 4 秒失败期限，dispose 具备 2 秒期限并在异常时终止本次观测到的 Worker；Node/SEA 子进程具有 45 秒外层超时保护。集成测试的 FIFO、Worker、临时目录及环境恢复通过有界等待与嵌套 finally 收敛，dispose 后断言不再阻断清理。本轮没有修改 SDK 产品代码和取消契约。
+- B-01、B-02、W-02 继承前轮独立评审关闭结论。本轮 SDK 构建、三种 Node 启动模式、集成测试及取消行为继续通过。
+- W-01 继承第三轮用户明确接受的验收范围：本期 macOS/Linux 完整验证，Windows 原生验证入口失败关闭，待 Windows CI 建立后补齐；不等同于 Windows 产品功能已实测。原 AC2 正文不由评审 Agent 修改。
+
+### Verification results
+
+- 独立核对分支、HEAD、基线、Graph reviewCommit/status，读取完整增量差异（两验证代码文件及上轮评审记录），`git diff --check aba919ff..fa8e92ae` 通过。
+- 独立执行 `bun run check:test-isolation`（814 文件，0 新增/0 过期）、SDK `bun run build`、`node --check dist/local/worker.cjs`、`bun --no-env-file test --timeout 30000`（29 pass / 0 fail，116 expect，8 文件）、`verify-docset.py docs --main DESIGN.md --strict --check-sync --base aba919ffbdec7f6557806a03562044fb67a9cab4` PASS。
+- 独立以重新构建的 dist 副本、外部临时消费者 manifest 和真实 consumer-probe（local）运行实际 runNodeProbe 的 default/workerPath/workerCode 三模式，均通过。非实际 npm tarball 或 SEA 运行。
+- 独立使用真实 Node、隔离 fixture 和临时生成探针复验三组故障注入：① 原受控 gh stub 提前失败、无启动通知，0.44 秒自行退出，inFlightAborted=false，assertRuntimeProbe 拒绝；② 仅丢弃 998 请求，6.50 秒以 exit 1 自行退出，报告启动超时及 dispose 超时；③ 受控 gh 真实进入 FIFO 门控后丢弃 abort 消息，5.17 秒以 exit 1 自行退出，报告取消响应超时。三个进程组均为空，无需触发独立 watchdog；本次临时目录已清理。③ 首次独立诊断夹具的 shell 转义错误导致提前退出，不作为有效反例，纠正夹具后重新执行得到上述结果。不修改候选源码、不访问真实 GitHub。
+- 实施方报告同候选完整 verify:local（真实 tarball 五模式、macOS sandbox-exec 六目录防写与反例）、lint:files、prettier、SDK typecheck、test:ci、pre-commit 前置检查通过；本轮独立复验 SDK build/test/isolation 和文档及三组反例，未独立重复完整 SEA 与其余门禁。既往 MCP 沙箱内 sandbox-exec 受限，不为重复验证擅自提权。之前 3 项 gitleaks 外部下载 403 本轮未复验，不能记为通过。npm 发布及 verify:published 尚未执行，属于发布阶段动作。
+- 结论为实施评审 PASS，不代用户验收、不推进 Graph、不提交、不合并、不发布。仅写回本提案评审记录。
 
 ## References
 
