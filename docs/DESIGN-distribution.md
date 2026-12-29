@@ -21,7 +21,7 @@ CLI 分发 Bun 编译的 ellamaka/ellamaka.exe；Desktop 分发 Electron 与内�
 
 ### Build Interface
 
-CLI 源码命令和正式发布复用 `ellamaka-release/src/cli/build.ts`，分别向引擎包和仓库的 `dist/` 输出。直接源码构建检查 DSH manifest，开发模式可重建过期文件；正式发布只校验。Node 构建由同包的 `src/cli/build-node.ts` 负责，从入口所在 checkout 读取引擎源码、配置与迁移，输出 `packages/opencode/dist/node/`；发现 `bun:` import 即阻断 Desktop 构建。两者共用构建期模型目录装载逻辑，发布构建在无有效网络或快照目录时失败。
+CLI 源码命令和正式发布复用 `ellamaka-release/src/cli/build.ts`，分别向引擎包和仓库的 `dist/` 输出。直接源码构建检查 DSH manifest，开发模式可重建过期文件；正式发布只校验。内嵌 Web UI 的 App 构建由 `src/build/embedded-web-ui.ts` 的 `embeddedWebUiBuildOptions` 启动，显式把二进制已解析的 `ELLAMAKA_CHANNEL` 传给 App 构建（保留其余环境），因此未显式设置渠道而由版本形状推导出 stable/beta 时，引擎与内嵌 App 使用同一渠道。Node 构建由同包的 `src/cli/build-node.ts` 负责，从入口所在 checkout 读取引擎源码、配置与迁移，输出 `packages/opencode/dist/node/`；发现 `bun:` import 即阻断 Desktop 构建。两者共用构建期模型目录装载逻辑，发布构建在无有效网络或快照目录时失败。
 
 `packages/ellamaka-release/src/build-env.ts` 读取三项构建环境变量：
 

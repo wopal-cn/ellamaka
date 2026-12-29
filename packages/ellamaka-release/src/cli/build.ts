@@ -10,6 +10,7 @@ import { filterTargets, type BuildTarget } from "../build-targets"
 
 import { Script } from "../build-env"
 import { prepareModelCatalog } from "../build/generate"
+import { embeddedWebUiBuildOptions } from "../build/embedded-web-ui"
 import { modelsDevDefine } from "../build/model-catalog"
 import pkg from "../../../opencode/package.json"
 
@@ -122,7 +123,7 @@ let webUiWarnings = ""
 const createEmbeddedWebUIBundle = async (webUi: Exclude<WebUiOption, "none">) => {
   const appDir = path.join(import.meta.dirname, "../../../", webUi)
   const dist = path.join(appDir, "dist")
-  const viteProc = Bun.spawn({ cmd: ["bun", "run", "build"], cwd: appDir, stdout: "pipe", stderr: "pipe" })
+  const viteProc = Bun.spawn(embeddedWebUiBuildOptions(appDir, channel))
   const [viteExit, viteStderr, viteStdout] = await Promise.all([
     viteProc.exited,
     new Response(viteProc.stderr).text(),

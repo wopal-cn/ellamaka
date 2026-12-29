@@ -27,7 +27,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 
 `gate` 只执行 L0；`check` 只执行所选包和层级；`e2e` 运行根 runner 声明的 Runtime 与 App 端到端套件，不启动其他层级。单文件调试用所属包原入口。
 
-开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
+开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。根 `test:unit` 的包清单含 `ellamaka-release`，其 `test:unit` 以 `--path-ignore-patterns="**/*-integration.test.ts"` 只运行非集成测试（含从引擎脚本目录迁入的 `test/model-catalog.test.ts`）；release 不声明 integration/e2e 层。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 
 私有 `packages/ellamaka-devtools/` 承载开发编排、质量门禁、测试 runner 与契约生成；不进入产品运行时依赖或发布制品。其 unit 与 integration 可分别选择，不支持 e2e。两项根门禁自测委托包脚本并保留 Home preload；夜间 CI 与本地全量都在全部包测试之前执行门禁自测。指定报告根时，本包写入 `ellamaka-devtools/junit.xml`。
 

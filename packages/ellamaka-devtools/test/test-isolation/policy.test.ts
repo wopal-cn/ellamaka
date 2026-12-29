@@ -473,6 +473,39 @@ test("devtools integration and unit commands partition its executable test files
   expect([...ci].sort()).toEqual(pkg.testFiles.toSorted())
 })
 
+// The opencode script/ runner used to sweep its own tests into the root unit
+// plan. Once they moved to devtools (nine) and release (model catalog), root
+// unit must still resolve the same ten unit suites; a package missing its
+// unit mapping would silently drop them while the full CI suite stays green.
+test("root unit resolves every unit test migrated out of the engine script directory", async () => {
+  const fs = await loadRepositoryFiles(repoRoot)
+  const { packages } = scanRepository(fs, repoRoot)
+  const migratedUnit = [
+    "packages/ellamaka-devtools/test/dev/arguments.test.ts",
+    "packages/ellamaka-devtools/test/lint-gate/baseline.test.ts",
+    "packages/ellamaka-devtools/test/run-tests-root.test.ts",
+    "packages/ellamaka-devtools/test/test-isolation/baseline.test.ts",
+    "packages/ellamaka-devtools/test/test-isolation/check.test.ts",
+    "packages/ellamaka-devtools/test/test-isolation/policy.test.ts",
+    "packages/ellamaka-devtools/test/test-isolation/scan.test.ts",
+    "packages/ellamaka-devtools/test/testing/run-modes.test.ts",
+    "packages/ellamaka-devtools/test/verify.test.ts",
+    "packages/ellamaka-release/test/model-catalog.test.ts",
+  ]
+
+  const covered = new Set<string>()
+  for (const { pkg, command } of planLayer("unit", "all")) {
+    const dir = "packages/" + pkg
+    const manifest = JSON.parse(read(dir + "/package.json")) as { scripts?: Record<string, string> }
+    const script = command.at(-1)
+    const candidates = packages.find((entry) => entry.packageDir === dir)?.testFiles ?? []
+    for (const file of scriptCoverage(script ? manifest.scripts?.[script] : undefined, dir, candidates, fs))
+      covered.add(file)
+  }
+
+  expect(migratedUnit.filter((file) => !covered.has(file))).toEqual([])
+})
+
 test("every non-E2E test file is actually executed by an unconditional CI workflow entry point", async () => {
   const fs = await loadRepositoryFiles(repoRoot)
   const { packages } = scanRepository(fs, repoRoot)

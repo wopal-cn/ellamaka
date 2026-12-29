@@ -54,6 +54,14 @@ describe("planLayer layer x package mapping", () => {
     expect(planLayer("unit", "ellamaka-core")).toEqual([{ pkg: "ellamaka-core", command: ["bun", "run", "test:unit"] }])
   })
 
+  test("unit + ellamaka-release maps to its unit entry, never the integration layer", () => {
+    expect(planLayer("unit", "ellamaka-release")).toEqual([
+      { pkg: "ellamaka-release", command: ["bun", "run", "test:unit"] },
+    ])
+    expect(() => planLayer("integration", "ellamaka-release")).toThrow(/has no integration layer/)
+    expect(() => planLayer("e2e", "ellamaka-release")).toThrow(/has no e2e layer/)
+  })
+
   test("unit + wopalspace maps to test:unit", () => {
     expect(planLayer("unit", "wopalspace")).toEqual([{ pkg: "wopalspace", command: ["bun", "run", "test:unit"] }])
   })
@@ -88,6 +96,7 @@ describe("planLayer layer x package mapping", () => {
       "ellamaka-desktop",
       "ellamaka-cordis",
       "ellamaka-core",
+      "ellamaka-release",
       "ellamaka-devtools",
       "wopalspace",
     ])

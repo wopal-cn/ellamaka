@@ -27,6 +27,7 @@ exports `{"./*": "./src/*.ts"}`).
 | identity         | `src/identity.ts`                                   | Single source of truth for the release identity model (parse/build/release identity, channels, namespaced tags, legacy versions, upstream lock validation, migration floor, SemVer compare). The ONLY copy — build-time, runtime, and scripts all share it. |
 | build targets    | `src/build-targets.ts`                              | Build target matrix (per-OS/arch).                                                                                                                                                                                                                          |
 | build identity   | `src/build-identity.ts`                             | Build-time identity injection helper.                                                                                                                                                                                                                       |
+| embedded Web UI  | `src/build/embedded-web-ui.ts`                      | Spawn options for the embedded App build; passes the binary's resolved build channel as `ELLAMAKA_CHANNEL` while keeping the inherited environment.                                                                                                         |
 | context          | `src/context.ts`                                    | Build release context (serialize/parse).                                                                                                                                                                                                                    |
 | manifest         | `src/manifest.ts`                                   | Release manifest generation (`manifest.json`, checksums, release notes).                                                                                                                                                                                    |
 | gitee            | `src/gitee.ts`                                      | Gitee release creation.                                                                                                                                                                                                                                     |
@@ -62,6 +63,7 @@ into other modules (they carry top-level CLI side effects).
 | Scenario    | Command                                                             |
 | ----------- | ------------------------------------------------------------------- |
 | Tests       | `bun test` (from `packages/ellamaka-release`)                       |
+| Unit tests  | `bun run test:unit` (from `packages/ellamaka-release`; excludes `*-integration.test.ts`, the root unit layer) |
 | Single test | `bun test test/<module>.test.ts` (from `packages/ellamaka-release`) |
 
 ## Testing Rules

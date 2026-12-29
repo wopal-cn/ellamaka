@@ -7,6 +7,7 @@ export type PackageName =
   | "ellamaka-desktop"
   | "ellamaka-cordis"
   | "ellamaka-core"
+  | "ellamaka-release"
   | "ellamaka-devtools"
   | "wopalspace"
   | "wopal-gateway-client"
@@ -23,6 +24,7 @@ const LAYER_SCRIPTS: Record<Layer, Partial<Record<ConcretePackage, string>>> = {
     "ellamaka-desktop": "test",
     "ellamaka-cordis": "test:unit",
     "ellamaka-core": "test:unit",
+    "ellamaka-release": "test:unit",
     "ellamaka-devtools": "test:unit",
     wopalspace: "test:unit",
   },
@@ -45,6 +47,7 @@ const PACKAGES: ConcretePackage[] = [
   "ellamaka-desktop",
   "ellamaka-cordis",
   "ellamaka-core",
+  "ellamaka-release",
   "ellamaka-devtools",
   "wopalspace",
   "wopal-gateway-client",
@@ -70,7 +73,7 @@ export function planLayer(layer: string, pkg: string): PlannedCommand[] {
     const target = concretePackage(pkg)
     if (!target) {
       throw new Error(
-        `Unknown package: ${pkg}. Expected one of opencode, ellamaka-app, ellamaka-desktop, ellamaka-cordis, ellamaka-core, ellamaka-devtools, wopalspace, wopal-gateway-client.`,
+        `Unknown package: ${pkg}. Expected one of opencode, ellamaka-app, ellamaka-desktop, ellamaka-cordis, ellamaka-core, ellamaka-release, ellamaka-devtools, wopalspace, wopal-gateway-client.`,
       )
     }
     targets = [target]
@@ -93,6 +96,7 @@ function concretePackage(value: string | undefined): ConcretePackage | undefined
     case "ellamaka-desktop":
     case "ellamaka-cordis":
     case "ellamaka-core":
+    case "ellamaka-release":
     case "ellamaka-devtools":
     case "wopalspace":
     case "wopal-gateway-client":
