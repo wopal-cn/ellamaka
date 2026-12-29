@@ -1,7 +1,7 @@
 # ellamaka-desktop Design
 
 > **Status**: Active
-> **Updated**: 2026-12-23
+> **Updated**: 2026-12-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -45,6 +45,8 @@ Finder/Dock 启动通常缺少登录 Shell 环境变量。Desktop 在启动 side
 `preload/index.ts` 经 `contextBridge.exposeInMainWorld` 暴露有限的 `window.api`（`nodeIntegration: false`、`contextIsolation: true`）。`src/renderer/index.tsx` 挂载共享 `AppInterface`，提供 Electron Platform 适配（文件选择、存储、链接、`dshProxyOrigin`、`saveRecentModel`、sidecar 状态订阅），处理 `sqlite-migration-progress`，将 `menu-command`、`deep-link` 转换为导航与动作。打包版从 `em://renderer` 加载，开发版从 electron-vite 提供的实际 `ELECTRON_RENDERER_URL` 加载。
 
 ### Ellamaka Sidecar & DSH Mounting
+
+Desktop 消费由选定 checkout 的 `ellamaka-release/src/cli/build-node.ts` 构建的 Node sidecar；构建与制品约束见 [Distribution](./DESIGN-distribution.md#build-interface)。
 
 `server.ts` 通过 Electron `utilityProcess.fork` 启动 `sidecar.ts`，参数为 `--experimental-strip-types --expose-internals --no-warnings`。stdout/stderr 转发有界（`createSidecarOutputForwarder` 每 10 秒 20 条，丢弃时给摘要）。`createSidecarEnv` 在本地开发且显式 `WOPAL_HOME` 下重新固定 `WOPAL_HOME`、`DSH_HOME`、`WOPAL_DEV=1` 及启动时的 `HOME`/`ZDOTDIR`/`TMPDIR`/`XDG_*`，子进程环境覆盖不能改写。Sidecar 的 `cwd` 取宿主解析的目标测试空间（见下节）。
 

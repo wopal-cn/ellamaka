@@ -20,7 +20,7 @@ Electron Preload (minimal allowlisted desktop API)
           │
 ellamaka-app Renderer (SolidJS SPA)
           │ HTTP / WebSocket
-Ellamaka Sidecar (packages/opencode/build-node.ts)
+Ellamaka Sidecar (packages/ellamaka-release/src/cli/build-node.ts)
 ├── PTY Session Registry
 ├── Disconnect Grace Reaper (10s)
 └── PTY / TUI processes
@@ -77,7 +77,7 @@ Electron Main Process (src/main/index.ts)
         ▼
   src/main/server.ts
         │
-        ├─ 1. Compute sidecar path (built from packages/opencode/build-node.ts)
+        ├─ 1. Compute sidecar path (built from packages/ellamaka-release/src/cli/build-node.ts)
         ├─ 2. Generate random port + temp auth credentials (ellamaka:<random-password>)
         ├─ 3. Set environment variables: WOPAL_HOME, port, password
         ├─ 4. Spawn sidecar child process
@@ -106,7 +106,7 @@ All commands run from `packages/ellamaka-desktop/`.
 
 ```bash
 # Build sidecar first (required)
-cd ../opencode && bun script/build-node.ts
+cd ../opencode && bun ../ellamaka-release/src/cli/build-node.ts
 
 # Build desktop app
 cd ../ellamaka-desktop && bun run build

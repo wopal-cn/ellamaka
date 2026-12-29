@@ -1,7 +1,7 @@
 # Ellamaka — Distribution
 
 > **Status**: Active
-> **Updated**: 2026-12-28
+> **Updated**: 2026-12-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -20,6 +20,8 @@ CLI 分发 Bun 编译的 ellamaka/ellamaka.exe；Desktop 分发 Electron 与内�
 `packages/ellamaka-release/src/cli/build.ts` 使用品牌常量构建 8 个 CLI 目标：darwin-{arm64,x64,x64-baseline}.tar.gz、linux-{arm64,x64,x64-baseline}.tar.gz、windows-{x64,x64-baseline}.zip。`--web-ui` 接受 ellamaka-app 或 none。
 
 ### Build Interface
+
+CLI 源码命令和正式发布复用 `ellamaka-release/src/cli/build.ts`，分别向引擎包和仓库的 `dist/` 输出。直接源码构建检查 DSH manifest，开发模式可重建过期文件；正式发布只校验。Node 构建由同包的 `src/cli/build-node.ts` 负责，从入口所在 checkout 读取引擎源码、配置与迁移，输出 `packages/opencode/dist/node/`；发现 `bun:` import 即阻断 Desktop 构建。两者共用构建期模型目录装载逻辑，发布构建在无有效网络或快照目录时失败。
 
 `packages/ellamaka-release/src/build-env.ts` 读取三项构建环境变量：
 

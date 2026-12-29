@@ -147,7 +147,7 @@ trap 'rm -f "$staged_scope"' EXIT
 # A deletion-only commit has no content to format, and `printf '%s\0'` on an
 # empty array is an unbound-variable error under `set -u` in bash 3.2.
 if [ "${#staged[@]}" -gt 0 ]; then
-  if printf '%s\0' "${staged[@]}" | bun run packages/opencode/script/format/files.ts --intersect >"$staged_scope"; then
+  if printf '%s\0' "${staged[@]}" | bun run packages/ellamaka-devtools/src/format/files.ts --intersect >"$staged_scope"; then
     while IFS= read -r -d '' file; do
       format_files+=("$file")
     done <"$staged_scope"
@@ -178,7 +178,7 @@ iso_files=()
 if [ "${#staged[@]}" -gt 0 ]; then
   for file in "${staged[@]}"; do
     case "$file" in
-      bunfig.toml | */bunfig.toml | *preload* | packages/opencode/script/test-isolation/*)
+      bunfig.toml | */bunfig.toml | *preload* | packages/ellamaka-devtools/src/test-isolation/* | packages/ellamaka-devtools/src/testing/run-tests.ts)
         iso_full=1
         ;;
       *.ts | *.tsx | *.mts | *.cts | *.js | *.jsx | *.mjs | *.cjs)
@@ -206,7 +206,7 @@ fi
 if [ "${#removed[@]}" -gt 0 ]; then
   for file in "${removed[@]}"; do
     case "$file" in
-      bunfig.toml | */bunfig.toml | *preload* | packages/opencode/script/test-isolation/*)
+      bunfig.toml | */bunfig.toml | *preload* | packages/ellamaka-devtools/src/test-isolation/* | packages/ellamaka-devtools/src/testing/run-tests.ts)
         iso_full=1
         ;;
       *.test.* | *.spec.*)

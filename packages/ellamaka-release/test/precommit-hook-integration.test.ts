@@ -239,7 +239,7 @@ describe("pre-commit hook", () => {
     expect(calls[0]).toEqual(["run", "lint:files", "--", ...files])
     // The format scope resolver is invoked without the paths: `--intersect`
     // reads them from stdin, so no staged filename may leak into its argv.
-    expect(calls[1]).toEqual(["run", "packages/opencode/script/format/files.ts", "--intersect"])
+    expect(calls[1]).toEqual(["run", "packages/ellamaka-devtools/src/format/files.ts", "--intersect"])
     expect(calls.length).toBe(2)
   })
 
@@ -475,7 +475,7 @@ describe("pre-commit hook", () => {
     // The success path actually ran the lint command on the staged file.
     expect(parseCalls(readFileSync(capture, "utf8"), callMarker)).toEqual([
       ["run", "lint:files", "--", "thing.ts"],
-      ["run", "packages/opencode/script/format/files.ts", "--intersect"],
+      ["run", "packages/ellamaka-devtools/src/format/files.ts", "--intersect"],
     ])
     expect(existsSync(scannerRan)).toBe(true)
   })
@@ -554,16 +554,17 @@ describe("pre-commit test isolation gate", () => {
 
     if (options.realGate) {
       cpSync(
-        join(root, "packages", "opencode", "script", "test-isolation"),
-        join(repo, "packages", "opencode", "script", "test-isolation"),
+        join(root, "packages", "ellamaka-devtools", "src", "test-isolation"),
+        join(repo, "packages", "ellamaka-devtools", "src", "test-isolation"),
         { recursive: true },
       )
       // The scanner derives the opencode integration directories from the
       // runner's own INTEGRATION_DIRS, so the fixture must carry that module
       // alongside the gate or importing the scanner fails outright.
+      mkdirSync(join(repo, "packages", "ellamaka-devtools", "src", "testing"), { recursive: true })
       cpSync(
-        join(root, "packages", "opencode", "script", "run-tests.ts"),
-        join(repo, "packages", "opencode", "script", "run-tests.ts"),
+        join(root, "packages", "ellamaka-devtools", "src", "testing", "run-tests.ts"),
+        join(repo, "packages", "ellamaka-devtools", "src", "testing", "run-tests.ts"),
       )
       symlinkSync(join(root, "node_modules"), join(repo, "node_modules"), "dir")
       const baseline = options.baseline ?? { version: 1, entries: [] }
@@ -615,7 +616,7 @@ describe("pre-commit test isolation gate", () => {
       ISOLATION_EXIT: String(options.isolationExit ?? 0),
       REAL_GATE: options.realGate ? "1" : "0",
       REAL_BUN: process.execPath,
-      GATE_SCRIPT: "./packages/opencode/script/test-isolation/check.ts",
+      GATE_SCRIPT: "./packages/ellamaka-devtools/src/test-isolation/check.ts",
     })
     return {
       exitCode: result.exitCode,
@@ -630,7 +631,7 @@ describe("pre-commit test isolation gate", () => {
     for (const harness of [
       "packages/demo/bunfig.toml",
       "packages/demo/test/preload.ts",
-      "packages/opencode/script/test-isolation/gate.ts",
+      "packages/ellamaka-devtools/src/test-isolation/gate.ts",
     ]) {
       const result = runHookRepo({ staged: [harness], contents: { [harness]: "x\n" } })
       expect(result.exitCode, harness).toBe(0)

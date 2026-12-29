@@ -1,7 +1,7 @@
 # DESIGN — Testing and Verification
 
 > **Status**: Active
-> **Updated**: 2026-12-28
+> **Updated**: 2026-12-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -19,7 +19,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | --- | --- |
 | 只改普通设计文档 | 运行文档结构门禁 `python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict` 与 `git diff --check`；可执行示例和测试夹具变动按实际行为检查。 |
 | 普通 TypeScript 功能或修复 | 运行所属包的 typecheck、适用 lint/format 门禁及最低成本的行为测试；多包调用边界需要验证真实协作。 |
-| 单元、集成或浏览器主链路 | `scripts/ci/verify.sh check --package <包名> --layer <unit|integration|e2e>`；受支持的包和分层由 [根测试入口](../packages/opencode/script/run-tests-root.ts) 决定。不支持的显式组合报错；all 仅运行支持该层的包。其它包使用自身 package.json 中的测试入口。 |
+| 单元、集成或浏览器主链路 | `scripts/ci/verify.sh check --package <包名> --layer <unit|integration|e2e>`；受支持的包和分层由 [根测试入口](../packages/ellamaka-devtools/src/run-tests-root.ts) 决定。不支持的显式组合报错；all 仅运行支持该层的包。其它包使用自身 package.json 中的测试入口。 |
 | 测试、fixture、preload 或测试配置 | 先运行 `bun run check:test-isolation`，再运行包内和根入口适用测试，核对新增测试确实进入该层。 |
 | 官方 App 私有 BFF 或浏览器交互 | App 的 `check:bff`、`check:workbench-boundaries` 及包内测试；浏览器主链路运行 `bun run --cwd packages/ellamaka-app test:e2e`（含 `e2e/regression/workbench-chat-reliability.spec.ts` 验证状态弹层稳定性与实时尾部迁移锚点），仅在需要 UI 真实交互证据时扩大覆盖。 |
 | 共享验证基础、分层运行器、依赖或影响无法局限 | `scripts/ci/verify.sh full` 执行全量验证；`bun run ci:local` 复用全量定义并准备依赖与 Chromium。 |
@@ -29,6 +29,8 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 
+私有 `packages/ellamaka-devtools/` 承载开发编排、质量门禁、测试 runner 与契约生成；不进入产品运行时依赖或发布制品。其 unit 与 integration 可分别选择，不支持 e2e。两项根门禁自测委托包脚本并保留 Home preload；夜间 CI 与本地全量都在全部包测试之前执行门禁自测。指定报告根时，本包写入 `ellamaka-devtools/junit.xml`。
+
 ### Installed Desktop Diagnostics
 
 macOS 已安装制品的调试入口是 [desktop-debug.sh](../scripts/desktop-debug.sh)，不替代源码开发入口 `dev.sh desktop`。脚本以 Main、Beta 或 prod（stable）对应的已安装应用为目标，固定回环地址 `127.0.0.1`，从 9222 或指定端口起有界顺延。运行中的应用须先正常退出；端口冲突不终止其他进程。仅在监听 PID、回环地址与 CDP 响应均验证通过时报告成功。`status` 查询实际进程和连接地址，不依赖 PID 文件。应用退出释放原生 CDP 端口，调试会话由 Agent 独立清理。该入口不改变打包版应用的默认启动行为。
@@ -37,11 +39,11 @@ macOS 已安装制品的调试入口是 [desktop-debug.sh](../scripts/desktop-de
 
 ## Named Development Environments
 
-`scripts/dev.sh` 调用仓库内的[开发工具](../packages/opencode/script/dev/cli.ts)（[统一验证与隔离开发环境决策](./proposals/implemented/testing/2026-12-21-unify-verification-environments.md)）。工具管理命名环境的目录、初始化、进程与候选本体切换。普通 Space 和本体操作仍由 [WopalSpace](./DESIGN-wopalspace.md) 提供，命名环境不是产品服务或公共 SDK 的资源类型。
+`scripts/dev.sh` 调用仓库内的[开发工具](../packages/ellamaka-devtools/src/dev/cli.ts)（[统一验证与隔离开发环境决策](./proposals/implemented/testing/2026-12-21-unify-verification-environments.md)）。工具管理命名环境的目录、初始化、进程与候选本体切换。初始化通过引擎仅供源码工具使用的 Setup 子路径，在进程内调用真实路由；锁定指定 Home，拒绝凭证写入，并在成功或失败后释放客户端。普通 Space 和本体操作仍由 [WopalSpace](./DESIGN-wopalspace.md) 提供，命名环境不是产品服务或公共 SDK 的资源类型。
 
 服务监听端口沿用旧版偏好并自动顺延以隔离并发环境：Web 优先 `4096`（backend）、`3000`（frontend）、`4100`（doc，`--with-doc`）、`9222`（cdp）；Desktop 优先 `4097`（sidecar）、`5173`（renderer）、`9222`（cdp）。`web` 支持 `--backend-only`（跳过 Workbench，与 `--cdp-debug` 互斥）与 `--with-doc`（启动回环 Scalar API 文档）；`desktop` 默认每次重建 Sidecar 与图标，传 `--no-rebuild` 复用当前 worktree 已有构建；`tui` 支持 `-a`/`--attach` 连接本环境 `web` 后端（未启动时自动先启动 `web`；若 TUI 启动失败仅清理本次自动启动的 `web`，不影响原本已运行的 `web`；正常退出保留 `web`）及 `--cwd <dir>` 指定工作目录（默认本环境 `space/`）。占用时按端口递增探测最多 100 个端口，必要时回退临时端口，实际绑定仍以登记和 `strictPort` 核验为准。`status` 与 `web`/`desktop` 启动提示默认输出人类可读摘要，传 `--json` 输出结构化 JSON 供脚本消费。
 
-命名环境进程继承调用者的 shell 环境（`HOME`、`PATH`、git、ssh 等），只注入 `WOPAL_HOME`、`DSH_HOME`、`WOPAL_DEV=1`、`WOPAL_DEBUG_LOG_DIR`，丢弃继承来的其他 `WOPAL_*`/`DSH_*`/`ELLAMAKA_*` 变量以及可绕过隔离 Home 的 `OPENCODE_DB`、`OPENCODE_CONFIG`、`OPENCODE_CONFIG_CONTENT`、`OPENCODE_CONFIG_DIR`、`OPENCODE_AUTH_CONTENT`、`OPENCODE_TEST_HOME`、`OPENCODE_TEST_MANAGED_CONFIG_DIR`，不另造操作系统主目录或临时目录。环境状态以 `runtime/<service>.json` 登记、进程身份与实际监听核验。前台 TUI 若在进程登记前退出，返回该子进程实际退出码，不登记已退出的 PID。`init`/`start`/`stop`/`restart`/`switch`/`remove` 变更期间通过短时 `Flock` 原子操作锁（瞬态 `.locks`，释放即移除）串行化，不跨服务运行期或 TUI 前台持有，并发冲突直接拒绝而不覆盖登记或误删资源。`stop`/`restart web` 先终止 watcher 再清理，`stop` 先请求正常退出并留出十余秒让 DSH 释放租约。Web 的 watcher 只监视后端运行时源码，开发工具自身（`script/`）的修改不触发重载。
+命名环境进程继承调用者的 shell 环境（`HOME`、`PATH`、git、ssh 等），只注入 `WOPAL_HOME`、`DSH_HOME`、`WOPAL_DEV=1`、`WOPAL_DEBUG_LOG_DIR`，丢弃继承来的其他 `WOPAL_*`/`DSH_*`/`ELLAMAKA_*` 变量以及可绕过隔离 Home 的 `OPENCODE_DB`、`OPENCODE_CONFIG`、`OPENCODE_CONFIG_CONTENT`、`OPENCODE_CONFIG_DIR`、`OPENCODE_AUTH_CONTENT`、`OPENCODE_TEST_HOME`、`OPENCODE_TEST_MANAGED_CONFIG_DIR`，不另造操作系统主目录或临时目录。环境状态以 `runtime/<service>.json` 登记、进程身份与实际监听核验。前台 TUI 若在进程登记前退出，返回该子进程实际退出码，不登记已退出的 PID。`init`/`start`/`stop`/`restart`/`switch`/`remove` 变更期间通过短时 `Flock` 原子操作锁（瞬态 `.locks`，释放即移除）串行化，不跨服务运行期或 TUI 前台持有，并发冲突直接拒绝而不覆盖登记或误删资源。`stop`/`restart web` 先终止 watcher 再清理，`stop` 先请求正常退出并留出十余秒让 DSH 释放租约。Web 的 watcher 只监视后端运行时源码，开发工具的修改不触发重载；frontend 与 watcher 从该环境选定的 checkout 启动。
 
 `init` 用经过校验的本机完整本体作为来源。工具通过现有 Ellamaka SDK 调用 Setup 和 Space 操作，在进程内派发请求，不监听端口、不启动 Runtime。Setup 安装独立的 `file://` clone 并写入 Home 基础配置；工具禁用 clone 的 origin push，然后以 `main` 为基线注册 `dev-space`，保存 Gateway dev 连接。Setup 核对 foundation、ontology 和 space 的实时事实后才完成；不探测外部认证，也不把初始化完成当作 Runtime 已就绪。中途失败保留已建资源，修正后可重试；重复初始化保留已有数据和候选分支。
 
@@ -128,7 +130,7 @@ App `test:e2e` 每次创建自己的临时根、Vite 监听和受控 mock 原点
 
 TISO009 检查所有含测试的包使用以下配置之一：
 
-- home-preload：opencode、ellamaka-core、ellamaka-desktop、ellamaka-cordis 经 [test].preload，在业务模块导入前调用共享 packages/ellamaka-core/test/lib/home-preload.ts。它每次运行在 Git 仓外创建一个带所有权标记的 run 临时根（`ellamaka-test-run-*`），TMPDIR 指向它，任何测试/夹具/子进程写进临时目录的内容都在这个根内，正常结束时由 `afterAll` 整体删除。若运行被强制杀死，下一次运行只回收带有效 PID 标记且确认进程已退出的根；标记缺失、无效或进程状态不明的根保留。它在根内分配独立 WOPAL_HOME、清除继承 Git 环境，快照 process.env/cwd 并在 afterEach/afterAll 检查与恢复泄漏（仅输出变化键名、不输出值），退出时同步清理 Home 与 run 根。
+- home-preload：opencode、ellamaka-core、ellamaka-desktop、ellamaka-cordis、ellamaka-devtools 经 [test].preload，在业务模块导入前调用共享 packages/ellamaka-core/test/lib/home-preload.ts。它每次运行在 Git 仓外创建一个带所有权标记的 run 临时根（`ellamaka-test-run-*`），TMPDIR 指向它，任何测试/夹具/子进程写进临时目录的内容都在这个根内，正常结束时由 `afterAll` 整体删除。若运行被强制杀死，下一次运行只回收带有效 PID 标记且确认进程已退出的根；标记缺失、无效或进程状态不明的根保留。它在根内分配独立 WOPAL_HOME、清除继承 Git 环境，快照 process.env/cwd 并在 afterEach/afterAll 检查与恢复泄漏（仅输出变化键名、不输出值），退出时同步清理 Home 与 run 根。
 - no-global-paths：其余测试包及可达 helper 禁止读取真实 Global.Path.* 或使用默认真实 Home layer；通过 Global.layerWith(...) 或 mock 注入。
 
 运行时哨兵验证：WOPAL_HOME 指向不存在的空路径时，全部包测试必须通过，且不创建或修改该路径。
@@ -151,7 +153,7 @@ TISO009 检查所有含测试的包使用以下配置之一：
 | TISO101 | 测试间 process.env/cwd 泄漏 | home-preload 的 afterEach/afterAll 运行时检查 |
 | TISO102 | 临时目录/git worktree 污染真实仓库 | TMPDIR 隔离及 afterAll 残留 worktree 检查 |
 
-integration 分层由 opencode/script/run-tests.ts 的 `INTEGRATION_DIRS`、`-integration.test.ts(x)` / `-e2e.test.ts(x)` 后缀，以及各包 package.json 的 `test:integration` 脚本派生（`deriveIntegrationFiles`）共同决定，门禁不保留自己的复制品：opencode 目录根直接复用 runner 的常量，其他包的文件清单在扫描时从脚本派生。`--files` 局部模式与全量扫描使用同一套包级派生，同一文件的层判定不因入口而异。新增集成文件只需加进它将运行的脚本，扫描时自动归位；把它从脚本移除则立刻退回 unit 层并报出真实违规。前端还执行 check:test-order-isolation（正序、倒序、配对）。
+integration 分层由 packages/ellamaka-devtools/src/testing/run-tests.ts 的 `INTEGRATION_DIRS`、`-integration.test.ts(x)` / `-e2e.test.ts(x)` 后缀，以及各包 package.json 的 `test:integration` 脚本派生（`deriveIntegrationFiles`）共同决定，门禁不保留自己的复制品：opencode 目录根直接复用 runner 的常量，其他包的文件清单在扫描时从脚本派生。`--files` 局部模式与全量扫描使用同一套包级派生，同一文件的层判定不因入口而异。新增集成文件只需加进它将运行的脚本，扫描时自动归位；把它从脚本移除则立刻退回 unit 层并报出真实违规。前端还执行 check:test-order-isolation（正序、倒序、配对）。
 
 ## Shrink-Only Debt Baselines
 
@@ -168,7 +170,7 @@ integration 分层由 opencode/script/run-tests.ts 的 `INTEGRATION_DIRS`、`-in
 
 .husky/pre-commit 并行运行 lint、format、test isolation、gitleaks（兼容 macOS bash 3.2 与 Linux dash），不运行产品测试、不修改 Git index。
 
-- 暂存/删除 bunfig.toml、preload、packages/opencode/script/test-isolation/**、代码 fixture 或删除/重命名测试时，执行全量隔离检查。
+- 暂存/删除 bunfig.toml、preload、packages/ellamaka-devtools/src/test-isolation/**、代码 fixture 或删除/重命名测试时，执行全量隔离检查。
 - 普通暂存测试文件（*.test.*/*.spec.*）走快速 --files 检查，跳过全量 TISO007/TISO009；没有剩余文件时正常报告 skipped。
 - 纯业务代码或文档变更跳过隔离扫描。
 
@@ -182,12 +184,12 @@ integration 分层由 opencode/script/run-tests.ts 的 `INTEGRATION_DIRS`、`-in
 
 | Config / Artifact | Path | Owner & Contract |
 | --- | --- | --- |
-| Lint 债务表 | .ci/oxlint-baseline.json | opencode/script/lint-gate；提交 Git，仅 lint:fix 扣减 |
-| 隔离债务表 | .ci/test-isolation-baseline.json | opencode/script/test-isolation；提交 Git，仅 --fix 扣减 |
+| Lint 债务表 | .ci/oxlint-baseline.json | ellamaka-devtools/src/lint-gate；提交 Git，仅 lint:fix 扣减 |
+| 隔离债务表 | .ci/test-isolation-baseline.json | ellamaka-devtools/src/test-isolation；提交 Git，仅 --fix 扣减 |
 | Lint 规则 | .oxlintrc.json | 仓库根配置 |
 | 格式配置 | 根 package.json prettier 与 .prettierignore | semi:false、printWidth:120，排除继承包及 Markdown |
 | CSS 规则 | packages/ellamaka-app/.stylelintrc.json | 前端 error 级 CSS 检查 |
-| 隔离分层 | packages/opencode/script/run-tests.ts（`INTEGRATION_DIRS`）、各包 package.json（`test:integration` 脚本）、文件后缀 | 门禁不存分层副本：opencode 目录根由 runner 常量派生，其余文件清单由包 manifest 在扫描时派生；派生损坏或与全量扫描不一致时，check:test-isolation 与 gate 自测会报出 |
+| 隔离分层 | packages/ellamaka-devtools/src/testing/run-tests.ts（`INTEGRATION_DIRS`）、各包 package.json（`test:integration` 脚本）、文件后缀 | 门禁不存分层副本：opencode 目录根由 runner 常量派生，其余文件清单由包 manifest 在扫描时派生；派生损坏或与全量扫描不一致时，check:test-isolation 与 gate 自测会报出 |
 | 隔离测试 Home | 外部临时根下的 pkg-pid-随机目录 | packages/ellamaka-core/test/lib/home-preload.ts |
 | 环境变量 fixture | 各包 test/fixture/process-env.ts | opencode、ellamaka-core、ellamaka-cordis、ellamaka-release、ellamaka-desktop、sdk/js、wopal-gateway-client 的独占 scopedEnv |
 

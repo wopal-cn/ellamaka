@@ -41,7 +41,7 @@ const PLUGIN_PROBE = [
  * also proves the document can be produced without a running instance.
  */
 function readServerDocument(repoRoot: string): unknown {
-  const generator = join(repoRoot, "packages/opencode/script/generate-server-openapi.ts")
+  const generator = join(repoRoot, "packages/ellamaka-devtools/src/generate/generate-server-openapi.ts")
   const proc = Bun.spawnSync([process.execPath, generator], {
     cwd: join(repoRoot, "packages/opencode"),
     stdin: "ignore",

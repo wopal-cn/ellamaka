@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 const OPENCODE_ROOT = join(import.meta.dir, "..", "..")
 const CONTRACT = "./src/server/routes/instance/httpapi/public.ts"
-const GENERATOR = "./script/generate-openapi.ts"
+const GENERATOR = "../ellamaka-devtools/src/generate/generate-openapi.ts"
 
 function importContract(home: string) {
   const script = [

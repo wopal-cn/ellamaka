@@ -84,6 +84,8 @@ maintenance: 仅在长期有效的引擎边界、模块形态规则、命令或�
 - 多个并发调用需要共享同一个 in-flight computation 时使用 `Effect.cached`，不要手写 `Fiber | undefined` 或 `Promise | undefined` 缓存。See `specs/effect/migration.md` for the full pattern.
 - 修改 `src/server/routes/instance/httpapi/` 时遵循 HttpApi route patterns；不要在 request handler 中重建 stable layers。
 
+分层测试委托给 `ellamaka-devtools`，源码构建委托给 `ellamaka-release`。通过包命令调用，不把开发工具引入运行时依赖。
+
 ## Testing
 
 - 本包行为变更继承父级 Testing Best Practices；canonical TDD 适用性规则判定需要 RED 循环时必须使用 TDD。失败测试放在真正拥有该行为、且成本最低的 opencode observable boundary；具体测试层级与 helper 由 `test/AGENTS.md` 负责。

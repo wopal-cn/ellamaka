@@ -171,7 +171,7 @@ export async function prepareDesktopDev(input: Input) {
     } else {
       const started = Date.now()
       await build(
-        [process.execPath, "--no-env-file", "script/build-node.ts"],
+        [process.execPath, "--no-env-file", "../ellamaka-release/src/cli/build-node.ts"],
         runtimePackage,
         env,
         "Sidecar build",

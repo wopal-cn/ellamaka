@@ -8,7 +8,7 @@
 
 - 新增脚本必须在下表登记，并补齐对应小节说明（做什么、怎么调、有什么前提）。
 - CI 门禁、测试检查器、跨包工具这类代码**不放这里**，放在拥有该能力的 package 内。
-  例如测试分层 runner 与测试隔离门禁在 `packages/opencode/script/`。
+  开发、分层测试、隔离门禁与生成工具归 `packages/ellamaka-devtools/`；CLI 与 Node sidecar 构建归 `packages/ellamaka-release/`。
 - `ci/` 与 `lib/` 是上述脚本的内部实现，不对外承诺接口。
 
 ## 脚本索引

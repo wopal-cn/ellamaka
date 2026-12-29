@@ -1431,7 +1431,7 @@ cmd_desktop() {
       export ELLAMAKA_VERSION="$(resolve_build_version "ellamaka-desktop" "$CHANNEL" "$root")"
     fi
     echo "==> Sidecar version: $ELLAMAKA_VERSION"
-    (cd "$opencode_dir" && bun script/build-node.ts)
+    (cd "$opencode_dir" && bun ../ellamaka-release/src/cli/build-node.ts)
     echo "==> Copying icons..."
     (cd "$DESKTOP_DIR" && bun ./scripts/copy-icons.ts "$CHANNEL")
   else

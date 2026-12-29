@@ -12,7 +12,7 @@ await $`bun ./scripts/copy-pnpm.ts`
 
 process.env.ELLAMAKA_CHANNEL = resolveDevSidecarChannel()
 try {
-  await $`cd ../opencode && bun script/build-node.ts`
+  await $`cd ../opencode && bun ../ellamaka-release/src/cli/build-node.ts`
 } catch {
   console.log("[predev] Skipping sidecar rebuild in worktree environment")
 }

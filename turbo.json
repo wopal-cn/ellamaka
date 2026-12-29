@@ -4,6 +4,9 @@
   "globalPassThroughEnv": ["CI", "OPENCODE_DISABLE_SHARE"],
   "tasks": {
     "typecheck": {},
+    "@wopal/ellamaka-devtools#typecheck": {
+      "dependsOn": ["@wopal/ellamaka-sdk#build"]
+    },
     "build": {
       "dependsOn": [],
       "outputs": ["dist/**"]
@@ -19,6 +22,11 @@
     },
     "@wopal/ellamaka-sdk#test:ci": {
       "dependsOn": ["build"],
+      "outputs": ["test-results/unit/junit.xml"],
+      "passThroughEnv": ["*"]
+    },
+    "@wopal/ellamaka-devtools#test:ci": {
+      "dependsOn": ["@wopal/ellamaka-sdk#build"],
       "outputs": ["test-results/unit/junit.xml"],
       "passThroughEnv": ["*"]
     },

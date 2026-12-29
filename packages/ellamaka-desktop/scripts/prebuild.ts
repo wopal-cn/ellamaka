@@ -12,7 +12,7 @@ await $`bun ./scripts/copy-metainfo.ts ${channel}`
 await $`bun ./scripts/copy-pnpm.ts`
 
 // Generate / verify the DSH runtime manifest BEFORE building the sidecar:
-// `script/build-node.ts` bundles `src/node.ts` → `@wopal/ellamaka-cordis/runtime`
+// `../ellamaka-release/src/cli/build-node.ts` bundles `src/node.ts` → `@wopal/ellamaka-cordis/runtime`
 // → `embed-manifest.ts`, whose static JSON import inlines
 // `generated/dsh-runtime-manifest.json` into the sidecar bundle. Running the
 // generator here guarantees the packaged sidecar carries a manifest that
@@ -56,7 +56,7 @@ if (channel === "main") {
 writeFileSync(dshManifestOut, await Bun.file(dshManifestSrc).text())
 console.log(`[prebuild] wrote ${dshManifestOut}`)
 
-await $`cd ../opencode && bun script/build-node.ts`
+await $`cd ../opencode && bun ../ellamaka-release/src/cli/build-node.ts`
 
 // Generate resources/release-identity.json. Per docs/DISTRIBUTION.md §5.4,
 // Desktop packages embed the same release context that produced the build.

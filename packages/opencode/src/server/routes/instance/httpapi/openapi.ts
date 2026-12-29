@@ -1,4 +1,4 @@
-import { OpenApi } from "effect/unstable/httpapi"
+import { HttpApi, OpenApi } from "effect/unstable/httpapi"
 import { AppBffInstanceApi, AppBffRootApi } from "./api"
 import { PublicApi } from "./public"
 import { addOperationExamples } from "./examples"
@@ -104,4 +104,9 @@ export function serverOpenApi(): PublicOpenApiDocument {
 
 export function generatedOpenApi(): PublicOpenApiDocument {
   return publicOpenApi()
+}
+
+/** Combined private contract used by the Official App client generator. */
+export function appBffOpenApi(): PublicOpenApiDocument {
+  return OpenApi.fromApi(HttpApi.make("ellamaka-app-bff").addHttpApi(AppBffRootApi).addHttpApi(AppBffInstanceApi))
 }

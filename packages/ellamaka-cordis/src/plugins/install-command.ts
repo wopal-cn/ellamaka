@@ -39,7 +39,7 @@ import { join } from "node:path"
  * Everything under them exists only inside a running bunfs, never on disk and
  * never as a path a child process could open — so a command part carrying one
  * is always a mistake. The build scripts already name the same two roots when
- * they bake `OTUI_TREE_SITTER_WORKER_PATH` (`packages/opencode/script/build.ts`,
+ * they bake `OTUI_TREE_SITTER_WORKER_PATH` (`packages/ellamaka-release/src/cli/build.ts`,
  * `packages/ellamaka-release/src/cli/build.ts`).
  */
 const BUNFS_ROOTS = ["/$bunfs/root/", "B:/~BUN/root/"] as const

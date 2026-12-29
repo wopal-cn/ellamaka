@@ -22,6 +22,8 @@ DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` B
 
 ### Release Closure and Home Generation
 
+CLI 与 Desktop 构建在打包前校验 DSH manifest；两个产品的构建入口由 `ellamaka-release` 持有，manifest 生成与代际门禁仍由 Cordis 管理。
+
 - **固定版本入口与清单**：`packages/ellamaka-cordis/package.json` 固定 `@deepseek-ai/dsh`（当前 `0.3.0-rc.1`）与原生加载桥 `node-addon-require-builtin`；构建脚本生成 `packages/ellamaka-cordis/generated/dsh-runtime-manifest.json`（`schema: "ellamaka.dsh-runtime/v1"`，版本键控，无独立 Arborist lock 文件）。CLI 通过内嵌资源（`packages/opencode/src/core/embedded-pnpm.ts`）、Desktop 通过 `<resources>/pnpm/` 随包交付固定版本 **`pnpm@11.28.5`**（两件资源 `{pnpm.mjs, worker.js}`）。
 - **代际登记与升级守卫**：`packages/ellamaka-cordis/dsh-home-generations.json` 记录每条已确认的 `{ dshVersion, closureVersion, proposal }` 映射（以 `0.2.2-rc.3` / 第 5 代为基线，当前 `0.3.0-rc.1` 对应第 6 代）。`bun run dsh:upgrade <version>` 更新依赖、`bun.lock` 与 manifest 并在确认升代时同步 `DSH_CLOSURE_VERSION`（支持 `--dry-run`，拒绝降级）。CI 发布与合入前只读检查（`check-dsh-home-generation.ts`）核对代际登记表、精确依赖版本、`DSH_CLOSURE_VERSION`、对应提案的 `Status: approved` 批准状态、已发布 CLI/Desktop 最高代际前沿，以及当前 DSH 版本对应的内嵌用户迁移指南（`docs/dsh-migrations/dsh-<from>-to-<to>.md` 是否已接入 `dsh-release-notice.ts`、符合模板结构且不含内部/调试泄漏）；普通源码与依赖更新不强制升代，缺失、重复、不一致、未批准、指南不合规或降代直接阻塞（同时保留 `home-generation.ts` 的 AST fs-mutation 登记守护）。
 

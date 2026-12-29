@@ -107,5 +107,5 @@ export interface EllamakaLocalOptions {
 
 ## References
 
-- 下游消费背景：[Wopal CLI 分发设计](../../../../../../projects/wopal-cli/docs/DESIGN-distribution.md)、[Wopal CLI 单文件 SEA 内嵌纯内存 Local Worker 提案](../../../../../../projects/wopal-cli/docs/proposals/proposed/architecture/2026-12-28-single-file-sea-embedded-worker.md)。
+- 下游消费背景：[Wopal CLI 分发设计](../../../../../../projects/wopal-cli/docs/DESIGN-distribution.md)、[Wopal CLI 单文件 SEA 内嵌纯内存 Local Worker 提案](../../../../../../projects/wopal-cli/docs/proposals/implemented/architecture/2026-12-28-single-file-sea-embedded-worker.md)。
 - 外部运行时规范：Node.js Single Executable Applications（`node:sea` `assets` / `getAsset`）与 `node:worker_threads`（`eval: true` 内存执行模式）。

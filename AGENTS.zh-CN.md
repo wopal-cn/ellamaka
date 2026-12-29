@@ -31,6 +31,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 | packages/ellamaka-desktop/                                                                                                   | Electron 原生壳层与 Server sidecar 生命周期                                                                                        | ./packages/ellamaka-desktop/AGENTS.md |
 | packages/ellamaka-brand/                                                                                                     | 品牌常量、WopalSpace 标记检测与 Wopal 安装路径守卫                                                                                 | ./packages/ellamaka-brand/AGENTS.md   |
 | packages/ellamaka-release/                                                                                                   | CLI/Desktop 产品构建、identity 与发布                                                                                              | ./packages/ellamaka-release/AGENTS.md |
+| packages/ellamaka-devtools/ | 仓级开发、验证、测试编排和契约生成；产品包不得依赖 @wopal/ellamaka-devtools | — |
 | packages/effect-drizzle-sqlite/                                                                                              | 通用 Drizzle + Effect + SQLite 适配器                                                                                              | ./packages/effect-drizzle-sqlite/AGENTS.md |
 | packages/wopalspace/                                                                                                         | private WopalSpace 应用服务：Setup、Ontology 与基础 Space 业务，对外只经 Public Platform SDK 暴露                                  | ./packages/wopalspace/AGENTS.md       |
 | packages/plugin/                                                                                                             | 公开插件 contract（`@wopal/ellamaka-plugin`）                                                                                      | ./packages/plugin/AGENTS.md           |
@@ -119,7 +120,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - 手动验证只用于 package/host 自动化检查无法观察的 GUI 或原生宿主行为。
 - 真实模型验证与调试：仅在确有必要时调用真实模型，使用 Wopal 网关中的本地免费模型 `spark-auto`；调用前确认路由指向免费本地部署，禁止回退到收费模型。如果该模型不可用或无法确认路由，停止真实模型调用并报告原因，不得自行改用收费模型。常规自动化测试仍使用隔离 fixture 与受控替身。
 - 质量门禁是真实失败，不是打印：`bun run lint` 把每条诊断与 `.ci/oxlint-baseline.json` 逐键比较，出现新键、同键次数上升、已修复却未扣除（stale）或基线文件缺失都失败，详见 `docs/DESIGN-testing-verification.md`。基线只能收缩——修掉一条诊断后运行 `bun run lint:fix` 扣除，禁止手工抬高次数或新增条目。基线文件缺失时从记录它的提交恢复；只有 Git 历史上从未建立过基线的仓库才用 `bun run lint:init` 初始化——工作区或可访问历史中已有该文件时拒绝，浅克隆无法判断时同样拒绝（失败关闭）。迭代局部改动时用 `bun run lint:files <files>`。
-- 格式化由 `bun run format:check` 门禁，检查集合与 `bun run format` 写入的集合由 `packages/opencode/script/format/files.ts` 从 `git ls-files` 与 `.prettierignore` 推导。`packages/opencode`、`packages/ui`、生成代码当前不在全量格式化范围；`src/wopal/` 与 `src/workbench/` 只做 lint。需要格式化时运行 `bun run format`，不要手工排版。
+- 格式化由 `bun run format:check` 门禁，检查集合与 `bun run format` 写入的集合由 `packages/ellamaka-devtools/src/format/files.ts` 从 `git ls-files` 与 `.prettierignore` 推导。`packages/opencode`、`packages/ui`、生成代码当前不在全量格式化范围；`src/wopal/` 与 `src/workbench/` 只做 lint。需要格式化时运行 `bun run format`，不要手工排版。
 - 提交钩子对暂存文件运行同一套 lint 与格式化判定，并执行密钥扫描；任一项失败时其余检查仍会执行。钩子读工作区内容而非索引：部分暂存的文件可能按与提交内容不同的版本判定。该缺口是已接受的取舍，修复路径是显式运行 `bun run format` / `bun run lint:fix`，不接受改写索引的钩子。
 - 派生事实不存第二份。某包的集成测试文件在扫描时从其自身 `package.json` 的 `test:integration` 脚本读出（`deriveIntegrationFiles`），门禁不保留自己的清单来同步。需要让新文件的分层被识别时，把它加进它本来就该跑的脚本里，而不是另建一份平行清单。
 - 改 TypeScript 必须 typecheck 通过。包内测试从所属 package 运行；仓库根只运行上表明确列出的跨包编排或全仓门禁。
@@ -145,6 +146,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
   通过后再跑所属 package 测试。baseline 是技术债账本，不是可复制/改名继承的豁免：碰到已有 baseline 债务时必须
   顺手迁移为合规写法，环境变量名或 API 改名也不能继承旧额度。只有在“零新增违规”后才运行
   `bun run check:test-isolation -- --fix`，它只能删除 stale 债务，严禁记录新债务。
+- 使用 `mkdtemp`/`mkdtempSync` 的测试须在同一文件清理目录（TISO011）。用 `packages/ellamaka-core/test/lib/temp-dir.ts` 的 `ownedTempDir(prefix)` 创建目录，并在模块顶层注册 `afterAll(cleanupOwnedTempDirs)`。每次运行的 TMPDIR 会在结束时回收残留，但运转中的临时目录仍归测试负责。
 - 环境门禁与实际操作必须同址。测试若先探测环境（可否写入、挂载状态、沙箱允许根）再据此选择分支，
   真实操作必须落在同一个目录或资源上，避免软链、挂载、叠加层让判断与操作不一致。
   沙箱拒绝探针规范化后必须位于所有允许写入根之外；选用符合前提的目标，不能削弱拒绝断言。

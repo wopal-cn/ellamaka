@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "fs"
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
-import { planLayer } from "../../opencode/script/run-tests-root"
-import { jobSteps as verificationSteps } from "../../opencode/script/verify"
+import { planLayer } from "../../ellamaka-devtools/src/run-tests-root"
+import { jobSteps as verificationSteps } from "../../ellamaka-devtools/src/verify"
 import { countOccurrences, expectStepOrder, getJob, jobSteps, parseWorkflow } from "./workflow-helpers"
 
 const currentDir = dirname(fileURLToPath(import.meta.url))

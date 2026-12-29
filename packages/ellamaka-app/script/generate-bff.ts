@@ -18,9 +18,10 @@ const outIndex = args.indexOf("--out")
 const outDir = outIndex === -1 ? path.join(appDir, "src/bff/gen") : path.resolve(args[outIndex + 1] ?? ".")
 const cache = path.join(appDir, ".bff-cache")
 
-const document = await $`${process.execPath} ${path.join(opencode, "script/generate-app-bff-openapi.ts")}`
-  .cwd(opencode)
-  .quiet()
+const document =
+  await $`${process.execPath} ${path.join(opencode, "../ellamaka-devtools/src/generate/generate-app-bff-openapi.ts")}`
+    .cwd(opencode)
+    .quiet()
 await Bun.write(path.join(cache, "openapi.json"), document.stdout)
 
 await createClient({

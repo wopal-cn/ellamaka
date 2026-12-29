@@ -27,9 +27,10 @@ function documentPaths(json: string): string[] {
   return Object.keys(paths)
 }
 
-const document = await $`${process.execPath} ${path.join(opencode, "script/generate-app-bff-openapi.ts")}`
-  .cwd(opencode)
-  .quiet()
+const document =
+  await $`${process.execPath} ${path.join(opencode, "../ellamaka-devtools/src/generate/generate-app-bff-openapi.ts")}`
+    .cwd(opencode)
+    .quiet()
 const paths = documentPaths(document.stdout.toString())
 const foreign = paths.filter((item) => !item.startsWith("/workbench/"))
 if (foreign.length > 0) fail(`App BFF document contains non-BFF paths: ${foreign.join(", ")}`)
@@ -76,9 +77,10 @@ try {
     )
   }
 
-  const publicSpec = await $`${process.execPath} ${path.join(opencode, "script/generate-openapi.ts")}`
-    .cwd(opencode)
-    .quiet()
+  const publicSpec =
+    await $`${process.execPath} ${path.join(opencode, "../ellamaka-devtools/src/generate/generate-openapi.ts")}`
+      .cwd(opencode)
+      .quiet()
   const publicPaths = documentPaths(publicSpec.stdout.toString())
   const leaked = publicPaths.filter((item) => item.startsWith("/workbench"))
   if (leaked.length > 0) fail(`Public OpenAPI must not contain App BFF operations: ${leaked.join(", ")}`)

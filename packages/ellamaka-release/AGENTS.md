@@ -46,7 +46,8 @@ into other modules (they carry top-level CLI side effects).
 
 | Entry              | Purpose                                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `build.ts`         | Branded CLI build.                                                                                                                                |
+| `build.ts`         | Branded CLI build for source and release commands.                                                                                                                                |
+| `build-node.ts` | Build the selected checkout’s Node sidecar for Desktop; reject any emitted Bun-only import. |
 | `context.ts`       | Generate `release-context.json`.                                                                                                                  |
 | `manifest.ts`      | Generate release manifest from archives.                                                                                                          |
 | `gitee.ts`         | Create Gitee release.                                                                                                                             |

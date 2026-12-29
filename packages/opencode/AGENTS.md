@@ -82,6 +82,8 @@ The package-local commands above run from `packages/opencode`. Repository-root c
 - Use `Effect.cached` when multiple concurrent callers share one in-flight computation; do not hand-roll `Fiber | undefined` or `Promise | undefined` caches. See `specs/effect/migration.md`.
 - When modifying `src/server/routes/instance/httpapi/`, follow HttpApi route patterns; do not rebuild stable layers in request handlers.
 
+Layered tests delegate to `ellamaka-devtools` and source builds to `ellamaka-release`. Use the package commands; do not import development tools into the runtime.
+
 ## Testing
 
 - Behavior changes in this package follow the parent Testing Best Practices and use TDD whenever its canonical applicability rule selects a RED cycle. Put the failing test at the lowest observable opencode boundary that owns the behavior, then use the package-specific layer and helpers owned by `test/AGENTS.md`.

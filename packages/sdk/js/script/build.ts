@@ -13,7 +13,10 @@ import { normalizeGeneratedUnions } from "./normalize-unions"
 
 const opencode = path.resolve(dir, "../../opencode")
 
-const generated = await $`${process.execPath} ${path.join(opencode, "script/generate-openapi.ts")}`.cwd(opencode).text()
+const generated =
+  await $`${process.execPath} ${path.join(opencode, "../ellamaka-devtools/src/generate/generate-openapi.ts")}`
+    .cwd(opencode)
+    .text()
 const contract: unknown = JSON.parse(generated)
 const paths: unknown = typeof contract === "object" && contract !== null ? Reflect.get(contract, "paths") : undefined
 if (typeof paths !== "object" || paths === null) throw new Error("SDK OpenAPI generation returned no paths")

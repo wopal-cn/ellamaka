@@ -20,7 +20,7 @@ Use the CLI's existing working-directory or named-space selection, not `WOPAL_SP
 
 ## Choose the minimum sufficient checks
 
-Read [Testing and Verification](../../../docs/DESIGN-testing-verification.md). Use `scripts/ci/verify.sh --list` to discover runnable combinations. For example, select `check --package opencode --layer integration` for a Runtime integration change or `gate` for static checks. Use the owning package's runner when narrowing to a single file or test. Use `full` for shared test infrastructure or broad cross-package changes; `bun run ci:local` is the local preparation/compatibility entry. Confirm expected cases actually executed and list omitted, blocked and inapplicable work separately. Routine automated checks must not depend on live named environments or real models.
+Read [Testing and Verification](../../../docs/DESIGN-testing-verification.md). Use `scripts/ci/verify.sh --list` to discover runnable combinations. For example, select `check --package opencode --layer integration` for a Runtime integration change, `check --package ellamaka-devtools --layer integration` for dev host tooling, or `gate` for static checks. Use the owning package's runner when narrowing to a single file or test. Use `full` for shared test infrastructure or broad cross-package changes; `bun run ci:local` is the local preparation/compatibility entry. Confirm expected cases actually executed and list omitted, blocked and inapplicable work separately. Routine automated checks must not depend on live named environments or real models.
 
 ## Operate the environment
 

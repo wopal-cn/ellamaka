@@ -1,13 +1,15 @@
 # Ellamaka SDK — Unified Public API and Client Transport
 
 > **Status**: Active
-> **Updated**: 2026-12-28
+> **Updated**: 2026-12-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 > **Scope**: `@wopal/ellamaka-sdk` 的公开 HttpApi 契约、OpenAPI 3.1 生成、v2 生成客户端、HTTP 与受信本地两种传输、插件客户端兼容，以及 npm 发布边界。
 
 ## Overview and Scope
+
+SDK 生成入口执行同一 checkout 内 `ellamaka-devtools` 的 Public OpenAPI 生成器，复用引擎的公开 JSON 生成函数。发布打包核验独立生成完整 Server 文档，与 tarball 中的公开子集比较；两者不引入 devtools 发布依赖。
 
 `@wopal/ellamaka-sdk` 是 Ellamaka 唯一对外发布的服务 SDK，以同一份生成的 `EllamakaClient` 契约同时覆盖 **Ellamaka Runtime** 接口（`global`、`session`、`pty`、`provider`、`event` 等）与 **WopalSpace** 接口（`wopalSpace.setup`、`wopalSpace.ontology`、`wopalSpace.space`，其下再含 `df`、`issue`、`plan`、`proposal` 子客户端）。官方 Workbench/Onboarding 专用的投影不属于公共 SDK，它们由 Server 内部的 **Official App BFF** 组合（`packages/ellamaka-app/src/bff/gen`）单独承载，也不进入公共 SDK 的 SemVer 承诺。
 

@@ -46,7 +46,7 @@ ellamaka-desktop 是共用 ellamaka-app renderer 的 Electron 宿主。Main 拥�
 | macOS 开发包 | bun run package:mac       | 检查打包和资源路径         |
 | 联调帮助     | ../../scripts/dev.sh help | 跨包 GUI 验证              |
 
-修改 sidecar 代码后，Desktop 构建前先运行 `bun ../opencode/script/build-node.ts` 构建 opencode sidecar。
+修改 sidecar 代码后，Desktop 构建前先运行 `bun ../ellamaka-release/src/cli/build-node.ts` 构建 opencode sidecar。
 
 ## Implementation Rules
 

@@ -84,6 +84,8 @@ These rules apply to `src/index.css` changes that touch `src/pages/session/` cha
 
 ## Testing
 
+After changing the private contract, run `bun run generate:bff` and `bun run check:bff`. Run the generator from the target checkout’s `ellamaka-devtools`; it is not an App runtime dependency.
+
 - Behavior changes in this package follow the parent Testing Best Practices and its TDD applicability rule. When TDD applies, put the failing observable-behavior test at the real Store/Provider/Action/component boundary that owns the behavior; controlled SDK fakes are allowed at the transport boundary.
 - Verify stale replies, scope/Server changes, reconnect, hidden panels, explicit close, and resource cleanup when changing lifecycle behavior.
 - Run boundary checks, browser-condition unit tests, and typecheck for Workbench changes; CSS changes also require CSS lint. Report GUI observations separately from automated evidence.

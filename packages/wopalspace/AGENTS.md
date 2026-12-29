@@ -46,8 +46,8 @@ Use the repository's existing tooling; do not create a separate test framework f
 | All package tests         | `bun test`                                                                                    | `packages/wopalspace/` |
 | Typecheck                 | `bun run typecheck`                                                                           | `packages/wopalspace/` |
 | Test isolation gate       | `bun run check:test-isolation`                                                                | repository root        |
-| Root targeted unit        | `bun run packages/opencode/script/run-tests-root.ts --layer unit --package wopalspace`        | repository root        |
-| Root targeted integration | `bun run packages/opencode/script/run-tests-root.ts --layer integration --package wopalspace` | repository root        |
+| Root targeted unit        | `bun run packages/ellamaka-devtools/src/run-tests-root.ts --layer unit --package wopalspace`        | repository root        |
+| Root targeted integration | `bun run packages/ellamaka-devtools/src/run-tests-root.ts --layer integration --package wopalspace` | repository root        |
 
 ## Implementation Rules
 

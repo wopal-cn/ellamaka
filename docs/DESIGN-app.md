@@ -1,7 +1,7 @@
 # Ellamaka — Official App
 
 > **Status**: Active
-> **Updated**: 2026-12-19
+> **Updated**: 2026-12-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -126,6 +126,8 @@ Chat（`pages/session/workbench-chat-timeline.tsx`、`chat-transcript.ts`、`cha
 - 服务端消息接受与异步生成的边界见 [SDK](./DESIGN-ellamaka-sdk.md#session-settings--message-acceptance)，不能把传输异常直接当作用户消息未保存。
 
 ## Interfaces and Contracts
+
+`generate:bff` 与 `check:bff` 从目标 checkout 运行 `ellamaka-devtools` 的私有 BFF 生成器；该入口消费引擎的合并契约文档，不向公开 SDK 生成私有操作。
 
 | Surface | Key Contract / Behavior |
 | --- | --- |

@@ -31,7 +31,9 @@ function makeWorktree(options: { sidecar?: "fresh" | "stale" | "missing" | "fail
   const tools = join(dir, "tools")
   mkdirSync(join(desktop, "scripts"), { recursive: true })
   mkdirSync(join(desktop, "resources"), { recursive: true })
-  mkdirSync(join(runtime, "script"), { recursive: true })
+  mkdirSync(runtime, { recursive: true })
+  const releaseCli = join(worktree, "packages/ellamaka-release/src/cli")
+  mkdirSync(releaseCli, { recursive: true })
   mkdirSync(join(worktree, "node_modules/.bin"), { recursive: true })
   mkdirSync(join(worktree, "node_modules/electron/dist"), { recursive: true })
   mkdirSync(tools, { recursive: true })
@@ -69,7 +71,7 @@ utimesSync(file, past, past)
 mkdirSync(${JSON.stringify(join(runtime, "dist/node"))}, { recursive: true })
 writeFileSync(${JSON.stringify(sidecar)}, "// built by the selected worktree\\n")
 `
-  writeFileSync(join(runtime, "script/build-node.ts"), sidecarScript)
+  writeFileSync(join(releaseCli, "build-node.ts"), sidecarScript)
 
   // A `node` shim makes the Node lookup deterministic on any host.
   writeFileSync(join(tools, "node"), "#!/bin/sh\nexit 0\n")

@@ -46,8 +46,8 @@ maintenance: 仅当模块出现长期有效且无法由代码、测试或 DESIGN
 | 全部包内测试         | `bun test`                                                                                    | `packages/wopalspace/` |
 | Typecheck            | `bun run typecheck`                                                                           | `packages/wopalspace/` |
 | Test isolation gate  | `bun run check:test-isolation`                                                                | 仓库根目录             |
-| 根级定向 unit        | `bun run packages/opencode/script/run-tests-root.ts --layer unit --package wopalspace`        | 仓库根目录             |
-| 根级定向 integration | `bun run packages/opencode/script/run-tests-root.ts --layer integration --package wopalspace` | 仓库根目录             |
+| 根级定向 unit        | `bun run packages/ellamaka-devtools/src/run-tests-root.ts --layer unit --package wopalspace`        | 仓库根目录             |
+| 根级定向 integration | `bun run packages/ellamaka-devtools/src/run-tests-root.ts --layer integration --package wopalspace` | 仓库根目录             |
 
 ## Implementation Rules
 

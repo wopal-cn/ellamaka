@@ -84,6 +84,8 @@ maintenance: 仅保留 ellamaka-app 独有的长期约束；改动时同步更�
 
 ## Testing
 
+修改私有契约后运行 `bun run generate:bff` 和 `bun run check:bff`；生成器从目标 checkout 的 `ellamaka-devtools` 启动，不作为 App 运行时依赖。
+
 - 本包行为变更继承父级 Testing Best Practices 及其 TDD 适用性规则。需要 TDD 时，失败的 observable-behavior 测试写在真正拥有该行为的 Store/Provider/Action/组件边界；SDK 传输边界允许使用受控 fake。
 - 修改生命周期逻辑时，验证迟到响应、scope/Server 变化、重连、隐藏 Panel、显式关闭和资源清理。
 - Workbench 改动运行边界检查、browser-condition 单元测试和 typecheck；CSS 改动还需跑 CSS lint。GUI 观察结果与自动化证据分开报告。

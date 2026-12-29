@@ -1,7 +1,7 @@
 # Ellamaka
 
 > **Status**: Active
-> **Updated**: 2026-12-23
+> **Updated**: 2026-12-29
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
 
@@ -29,7 +29,7 @@ Ellamaka 是 WopalSpace 的底层执行引擎、Server Host 与官方 GUI Host�
 | Public SDK & Plugin Contract | `@wopal/ellamaka-sdk`（HTTP/local transport）与 `@wopal/ellamaka-plugin` 契约 | `packages/sdk/js/`, `packages/plugin/`, `packages/opencode/migration/20261129050933_session-settings/`, `packages/opencode/src/server/routes/instance/httpapi/groups/session.ts`, `packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts` | [DESIGN-ellamaka-sdk.md](./DESIGN-ellamaka-sdk.md) |
 | Logging Architecture | 角色分域日志路由、保留修剪、`TRACE` 类别注册与脱敏边界 | `packages/ellamaka-core/src/util/log.ts`, `packages/ellamaka-core/src/effect/logger.ts`, `packages/ellamaka-cordis/src/log-bridge.ts`, `packages/opencode/src/cli/log-level.ts` | [DESIGN-logging.md](./DESIGN-logging.md) |
 | Official App & BFF | 共享 Browser/Desktop 入口、Onboarding、Workbench 与 App 私有 BFF | `packages/ellamaka-app/src/pages/onboarding/`, `packages/ellamaka-app/src/startup-gate.tsx`, `packages/ellamaka-app/src/entry-route.ts`, `packages/ellamaka-app/src/pages/workbench/`, `packages/ellamaka-app/src/pages/session/`, `packages/ellamaka-app/src/context/local.tsx`, `packages/ellamaka-app/src/context/model-variant.ts`, `packages/opencode/src/server/routes/instance/httpapi/groups/workbench.ts`, `packages/ellamaka-app/src/components/settings-gateway.tsx`, `packages/ellamaka-app/src/components/prompt-input.tsx`, `packages/ellamaka-app/src/components/prompt-input/`, `packages/ellamaka-app/`, `packages/ui/`, `patches/virtua@0.49.1.patch` | [DESIGN-app.md](./DESIGN-app.md) |
-| Testing and Verification | 统一验证、命名隔离开发环境、分层测试、隔离门禁与 CI | `scripts/dev.sh`, `scripts/dev-legacy.sh`, `scripts/ci/verify.sh`, `scripts/desktop-debug.sh`, `packages/opencode/script/verify.ts`, `packages/opencode/script/dev/`, `packages/opencode/script/lint-gate/`, `packages/opencode/script/format/`, `packages/opencode/script/test-isolation/`, `packages/ellamaka-core/test/lib/`, `**/bunfig.toml`, `packages/ellamaka-app/script/check-test-order-isolation.ts`, `.oxlintrc.json`, `.prettierignore`, `.ci/oxlint-baseline.json`, `.ci/test-isolation-baseline.json`, `.husky/pre-commit`, `.github/workflows/ci.yml`, `packages/opencode/script/ci-local.sh`, `packages/opencode/script/run-tests-root.ts`, `packages/opencode/script/run-tests.ts` | [DESIGN-testing-verification.md](./DESIGN-testing-verification.md) |
+| Testing and Verification | 统一验证、命名隔离开发环境、分层测试、隔离门禁、CI 与契约生成 | `packages/ellamaka-devtools/`, `scripts/dev.sh`, `scripts/dev-legacy.sh`, `scripts/ci/verify.sh`, `scripts/desktop-debug.sh`, `packages/ellamaka-core/test/lib/`, `**/bunfig.toml`, `packages/ellamaka-app/script/check-test-order-isolation.ts`, `.oxlintrc.json`, `.prettierignore`, `.ci/oxlint-baseline.json`, `.ci/test-isolation-baseline.json`, `.husky/pre-commit`, `.github/workflows/ci.yml` | [DESIGN-testing-verification.md](./DESIGN-testing-verification.md) |
 | WopalSpace Application Domain | private `@wopal/wopalspace` 的 Setup、Ontology（含来源链与同步事务）、Space 业务实现，以及开发流程与只读查询 | `packages/wopalspace/src/`, `packages/opencode/src/wopal/setup-host.ts`, `packages/opencode/src/wopal/wopal-space-host.ts`, `packages/opencode/src/server/routes/instance/httpapi/handlers/wopal-space.ts` | [DESIGN-wopalspace.md](./DESIGN-wopalspace.md) |
 
 ### Inter-Module Collaboration and Core Flows

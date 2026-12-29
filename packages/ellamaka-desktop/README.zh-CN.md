@@ -23,7 +23,7 @@ Electron Preload（最小化、可验证的桌面 API）
           │
 ellamaka-app Renderer（SolidJS SPA）
           │ HTTP / WebSocket
-Ellamaka Sidecar（packages/opencode/build-node.ts）
+Ellamaka Sidecar（packages/ellamaka-release/src/cli/build-node.ts）
 ├── PTY Session Registry
 ├── 断连宽限回收器（10 秒）
 └── PTY / TUI 进程
@@ -80,7 +80,7 @@ Electron Main Process (src/main/index.ts)
         ▼
   src/main/server.ts
         │
-        ├─ 1. 计算 sidecar 路径（packages/opencode/build-node.ts 构建产物）
+        ├─ 1. 计算 sidecar 路径（packages/ellamaka-release/src/cli/build-node.ts 构建产物）
         ├─ 2. 生成随机端口 + 临时认证凭据 (ellamaka:<random-password>)
         ├─ 3. 设置环境变量：WOPAL_HOME、端口、密码
         ├─ 4. 启动 sidecar 子进程
@@ -109,7 +109,7 @@ Electron Main Process (src/main/index.ts)
 
 ```bash
 # 先构建 sidecar（必须）
-cd ../opencode && bun script/build-node.ts
+cd ../opencode && bun ../ellamaka-release/src/cli/build-node.ts
 
 # 构建桌面应用
 cd ../ellamaka-desktop && bun run build
