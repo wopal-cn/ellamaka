@@ -70,6 +70,7 @@ Run from packages/ellamaka-cordis/.
 - Register every direct writer or indirect payload source that can change persisted content or directory structure under `$WOPAL_HOME/dsh/home` in `DSH_HOME_GENERATION_INPUTS` in `src/runtime/home-generation.ts`.
 - Every new direct filesystem mutation must be registered as a generation input or carry a reasoned exemption in the same module.
 - Upgrade DSH only with `bun run dsh:upgrade <version>` from the repository root.
+- For every embedded DSH version change, enforce the companion-plugin release gate in `docs/references/dsh-upgrade-sop.md`: require the target-version Wopal Agents artifact, real compatibility verification, and public maintenance skill synchronization evidence before completing the upgrade release. Never merely widen compatibility declarations, automatically install user plugins, or bypass Home protection.
 - Before delivery, run `bun packages/ellamaka-cordis/script/check-dsh-home-generation.ts` from the repository root.
 
 ## Testing

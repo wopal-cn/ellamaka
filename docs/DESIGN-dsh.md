@@ -1,7 +1,7 @@
 # Ellamaka — DSH Integration
 
 > **Status**: Active
-> **Updated**: 2026-12-15
+> **Updated**: 2026-12-29
 > **Parent**: `./DESIGN.md`
 > **Parent Architecture**: `../../../docs/products/wopal-space/DESIGN.md`
 > **Parent Product**: `../../../docs/products/wopal-space/PRD.md`
@@ -54,6 +54,8 @@ DSH 是 Ellamaka 内嵌的第二运行核心，通过 `@wopal/ellamaka-cordis` B
 
 - **最小独立装配**：`web` 与 `ellamaka-tools` 各自拥有 `$WOPAL_HOME/dsh/home/profiles/<profile>/package.json`，共享外部 `installAnchor` 解析 `@deepseek-ai/*`（`pnpm-workspace.yaml` 禁装 peer）。合成根 `cordis.yml` 每次准备前重置为 `[]\n`，`cordis.patch.yml` 按“内置基础层 → bundle 层 → profile 用户补丁 → Home 补丁 → 宿主注入层”求值；`loadProfile` 与 `prepareProfilePatches` 按 `includePrerelease: true` 校验 `peerDependencies` 与 `compatibility.json` 豁免，跳过不兼容第三方包并记入 `skippedBundles`。
 - **配置变更监听与恢复**：Electron Web 在条件满足时启用原生 HMR，监听 `[profile.patchPath, package.json, homePatchPath]`（去重状态由 `bun-hmr` 维护）；Bridge `startDshPluginService`（供 `ellamaka-tools` 等使用）监听 profile 目录中的 `package.json` 和 `cordis.patch.yml`，文件被原子替换后仍能收到变更通知。服务合并相邻通知，按内容串行重放；失败时保留上一份可用配置，等下一次实际变更再处理。包路径变更须重启。
+
+配套角色插件 `@wopal/dsh-wopal-agents` 由本体独立分发，不属于产品闭包或自动安装项。其发布安装遵循本体分发设计；运行中由官方管理器重组并报告实际应用状态，不能用外部 CLI 直接写入正在使用的 Profile。每次内置 DSH 版本变更的交付须按 [DSH 升级 SOP](./references/dsh-upgrade-sop.md) 核验目标版本配套插件制品及本体维护技能的兼容证据，缺少证据不得完成升级发布。此为发布流程约束，不是运行时新增的自动安装、兼容检查或 CI 机制；任意第三方插件和历史会话不因此获得跨版本兼容保证。
 
 ### Package Routing and Metadata
 

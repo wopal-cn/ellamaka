@@ -70,6 +70,7 @@ ellamaka-cordis 是随 Ellamaka CLI 和 Desktop 分发的产品 DSH Bridge。它
 - 任何能改变 `$WOPAL_HOME/dsh/home` 持久内容或目录结构的直接 writer 或间接 payload 源，都必须登记到 `src/runtime/home-generation.ts` 的 `DSH_HOME_GENERATION_INPUTS`。
 - 新增 direct fs mutation 必须登记为 generation input，或在同一模块中带有原因的 exemption。
 - DSH 升级只能从仓库根目录执行 `bun run dsh:upgrade <version>`。
+- 内置 DSH 每次版本变更都必须执行 `docs/references/dsh-upgrade-sop.md` 的配套插件发布门禁，取得目标版本 Wopal Agents 制品、实境兼容验证和公共维护技能同步证据；证据不全不得完成升级发布。不得仅放宽兼容声明、自动安装用户插件或绕过 Home 保护。
 - 交付前从仓库根目录执行 `bun packages/ellamaka-cordis/script/check-dsh-home-generation.ts`。
 
 ## Testing
