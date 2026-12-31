@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { planLayer } from "./run-tests-root"
+import { selectTestFile } from "./testing/select-file"
 
 export type Step = {
   id: string
@@ -9,9 +10,12 @@ export type Step = {
   cwd?: string
   cases?: "bun" | "playwright" | "turbo"
   prerequisite?: boolean
+  requires?: string[]
   glob?: string
   na?: string
   expectedPackages?: string[]
+  expectedName?: string
+  expectedFile?: boolean
 }
 type Selection = { scope: string; steps: Step[]; notVerified: string[] }
 type Observation = { code: number | null; output: string }
@@ -70,6 +74,7 @@ function slow(platform: NodeJS.Platform, prepareLinux = false): Step[] {
     command: ["bun", "run", "test:tools"],
     cwd: "packages/ellamaka-cordis",
     cases: "bun",
+    requires: ["dsh-sandbox"],
   }
   if (platform === "darwin")
     return [
@@ -104,6 +109,10 @@ export function jobSteps(job: string, platform: NodeJS.Platform = "linux"): Step
   throw new Error(`Unknown CI job: ${job}`)
 }
 
+function requireStep(step: Step, ...ids: string[]): Step {
+  return { ...step, requires: [...(step.requires ?? []), ...ids] }
+}
+
 export function select(args: string[], platform: NodeJS.Platform = process.platform): Selection {
   const [command] = args
   const never = [
@@ -130,10 +139,16 @@ export function select(args: string[], platform: NodeJS.Platform = process.platf
         steps: [
           ...(first?.prerequisite ? [first] : []),
           ...prep,
-          ...checks,
-          ...(command === "ci-local" ? [browserInstall] : []),
-          ...layerSteps("e2e", "all"),
-          ...(first?.prerequisite ? remaining : first ? [first] : []),
+          ...(command === "ci-local" ? checks.map((step) => requireStep(step, "install")) : checks),
+          ...(command === "ci-local" ? [requireStep(browserInstall, "install")] : []),
+          ...layerSteps("e2e", "all").map((step) =>
+            command === "ci-local"
+              ? requireStep(step, step.cases === "playwright" ? "e2e-browser-install" : "install")
+              : step,
+          ),
+          ...(first?.prerequisite ? remaining : first ? [first] : []).map((step) =>
+            command === "ci-local" ? requireStep(step, "install") : step,
+          ),
         ],
         notVerified: never,
       }
@@ -145,17 +160,27 @@ export function select(args: string[], platform: NodeJS.Platform = process.platf
       steps: jobSteps(args[1], platform),
       notVerified: ["checks outside this CI job", ...never],
     }
-  if (command === "check" && args.length === 5) {
-    const input = new Map([
-      [args[1], args[2]],
-      [args[3], args[4]],
-    ])
-    const pkg = input.get("--package")
+  if (command === "check" && args.length >= 3 && args.length % 2 === 1) {
+    const input = new Map<string, string>()
+    for (let i = 1; i < args.length; i += 2) {
+      const flag = args[i]
+      if (input.has(flag)) throw new Error(`Duplicate verification option: ${flag}`)
+      input.set(flag, args[i + 1])
+    }
+    const file = input.get("--file")
+    const name = input.get("--case")
+    if (file && input.size === (name === undefined ? 1 : 2))
+      return {
+        scope: name === undefined ? file : `${file} / ${name}`,
+        steps: [{ id: file, ...selectTestFile(root, file, name) }],
+        notVerified: ["unselected tests and checks; full verification", ...never],
+      }
+    const pkg = input.get("--package") ?? "all"
     const layer = input.get("--layer")
-    if (pkg && layer)
+    if (layer && input.size === (input.has("--package") ? 2 : 1))
       return {
         scope: `${pkg}/${layer}`,
-        steps: layerSteps(layer, pkg),
+        steps: layer === "gate" && pkg === "all" ? l0 : layerSteps(layer, pkg),
         notVerified: ["unselected packages and layers; full verification", ...never],
       }
   }
@@ -215,10 +240,31 @@ export function evidenceFailure(step: Step, output: string): string | undefined 
     if (!/(?:^|\s)[1-9]\d* passed(?:\s|$)/m.test(output)) return `${step.id}: no passing Playwright tests recorded`
     const incomplete = /(?:^|\s)([1-9]\d* (?:skipped|failed|flaky|interrupted|did not run))(?:\s|$)/m.exec(output)
     if (incomplete) return `${step.id}: partial or skipped Playwright result (${incomplete[1]})`
+    if (step.expectedName) {
+      const names = [...output.matchAll(/^\[1\/1\] \[[^\]\r\n]+\] › .*?:\d+:\d+ › (.+)$/gm)]
+      if (
+        !/^\s*1 passed\b/m.test(output) ||
+        names.length !== 1 ||
+        names[0]?.[1]?.replaceAll(" › ", " > ") !== step.expectedName
+      )
+        return `${step.id}: expected exactly one passing Playwright case named ${JSON.stringify(step.expectedName)}`
+    }
     return undefined
   }
   if (step.cases !== "turbo") {
-    return validateBunEvidence(output, step.id.startsWith("opencode:") ? OPENCODE_KNOWN_SKIPS : EMPTY_SKIPS, step.id)
+    const skips =
+      !step.expectedName && (step.id.startsWith("opencode:") || step.cwd === "packages/opencode")
+        ? OPENCODE_KNOWN_SKIPS
+        : EMPTY_SKIPS
+    const invalid = validateBunEvidence(output, skips, step.id)
+    if (invalid) return invalid
+    if (step.expectedFile && !/^Ran \d+ tests? across 1 file\b/m.test(output))
+      return `${step.id}: expected exactly one test file`
+    if (!step.expectedName) return undefined
+    const names = [...output.matchAll(/^\(pass\) (.+) \[[\d.]+m?s\]\r?$/gm)].map(([, name]) => name)
+    if (!/^Ran 1 test across 1 file\b/m.test(output) || names.length !== 1 || names[0] !== step.expectedName)
+      return `${step.id}: expected exactly one passing case named ${JSON.stringify(step.expectedName)}`
+    return undefined
   }
   const taskCount = /Tasks:\s+(\d+) successful,\s+(\d+) total/.exec(output)
   if (!taskCount || Number(taskCount[1]) === 0 || Number(taskCount[1]) !== Number(taskCount[2])) {
@@ -398,15 +444,21 @@ export async function runVerification(
   log = console.log,
 ) {
   const unchecked: string[] = []
-  let outcome = 0
+  const passed = new Set<string>()
+  let failed = false
+  let blocked = false
   for (const step of selection.steps) {
     if (step.na) {
       log(`N/A ${step.id}: ${step.na}`)
       unchecked.push(`${step.id} (N/A)`)
       continue
     }
-    if (outcome) {
-      unchecked.push(step.id)
+    const missing = step.requires?.filter((id) => !passed.has(id)) ?? []
+    if (missing.length) {
+      const reason = `requires successful ${missing.join(", ")}`
+      blocked = true
+      log(`BLOCKED ${step.id}: ${reason}`)
+      unchecked.push(`${step.id} (BLOCKED: ${reason})`)
       continue
     }
     log(
@@ -421,7 +473,7 @@ export async function runVerification(
         result.output,
       )
     ) {
-      outcome = 2
+      blocked = true
       unchecked.push(`${step.id} (BLOCKED)`)
       log(
         `BLOCKED ${step.id}: required tools or host capabilities are unavailable; check the diagnostics and prerequisites`,
@@ -429,20 +481,26 @@ export async function runVerification(
     } else {
       const reason = result.code === 0 ? evidenceFailure(step, result.output) : `exit ${result.code}`
       if (reason) {
-        outcome = 1
+        failed = true
         unchecked.push(`${step.id} (FAIL)`)
         log(`FAIL ${step.id}: ${reason}`)
-      } else log(`PASS ${step.id}`)
+      } else {
+        passed.add(step.id)
+        log(`PASS ${step.id}`)
+      }
     }
   }
-  log(`RESULT: ${outcome === 2 ? "BLOCKED" : outcome === 1 ? "FAIL" : "PASS"} (${selection.scope})`)
+  log(`RESULT: ${failed ? "FAIL" : blocked ? "BLOCKED" : "PASS"} (${selection.scope})`)
   log(`Not Verified: ${[...unchecked, ...selection.notVerified].join("; ")}`)
-  return outcome
+  return failed ? 1 : blocked ? 2 : 0
 }
 
 function list() {
   console.log(
-    "Usage: scripts/ci/verify.sh --list | gate | check --package <name|all> --layer <unit|integration|e2e> | e2e | full",
+    "Usage: scripts/ci/verify.sh --list | gate | check [--package <name|all>] --layer <gate|unit|integration|e2e> | e2e | full",
+  )
+  console.log(
+    "       scripts/ci/verify.sh check --file <repository-relative file> [--case '<suite > ... > test name>']",
   )
   for (const layer of layers)
     console.log(

@@ -257,10 +257,14 @@ async function main() {
     process.exitCode = await child.exited
     return
   }
-  // Configuration, paths and reporters are owned by the run, not forwarded.
-  if (args.some((arg) => arg.startsWith("-") && arg !== "--headed" && arg !== "--ui"))
-    throw new Error("Select test files by path; only --headed and --ui are supported options")
-  const result = await runAppE2e({ appDir, repoRoot, playwrightArgs: args })
+  // A title filter is allowed only with one file selector. Configuration and
+  // reporters are still owned by the isolated runner and cannot be overridden.
+  const [file, option, title] = args
+  const scopedCase = args.length === 3 && file && !file.startsWith("-") && option === "--grep" && title
+  if (!scopedCase && args.some((arg) => arg.startsWith("-") && arg !== "--headed" && arg !== "--ui"))
+    throw new Error("Select test files by path; --grep requires one file selector and one title expression")
+  const playwrightArgs = scopedCase ? [file, `--grep=${title}`] : args
+  const result = await runAppE2e({ appDir, repoRoot, playwrightArgs })
   process.exitCode = result.exitCode
 }
 

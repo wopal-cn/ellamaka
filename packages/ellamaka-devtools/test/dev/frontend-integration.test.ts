@@ -1,24 +1,9 @@
 import { expect, test } from "bun:test"
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { childEnvironment, ensureEnvironmentDirectories, environmentPaths } from "../../src/dev/environment"
-import {
-  allocateListeners,
-  confirmListener,
-  identityState,
-  launchProcess,
-  type ProcessRecord,
-} from "../../src/dev/processes"
+import { allocateListeners } from "../../src/dev/processes"
 
 const yieldTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -61,8 +46,8 @@ function spawnFrontend(
   port: number,
   backendPort: number,
 ) {
-  return launchProcess("frontend", {
-    argv: [
+  const child = Bun.spawn(
+    [
       process.execPath,
       "--no-env-file",
       "--no-install",
@@ -70,25 +55,68 @@ function spawnFrontend(
       frontend,
       String(port),
     ],
-    cwd: paths.space,
-    env: {
-      ...childEnvironment(paths, "web"),
-      VITE_ELLAMAKA_SERVER_HOST: "127.0.0.1",
-      VITE_ELLAMAKA_SERVER_PORT: String(backendPort),
-      ELLAMAKA_DSH_PROXY_TARGET: `http://127.0.0.1:${backendPort}`,
+    {
+      cwd: paths.space,
+      env: {
+        ...childEnvironment(paths, "web"),
+        VITE_ELLAMAKA_SERVER_HOST: "127.0.0.1",
+        VITE_ELLAMAKA_SERVER_PORT: String(backendPort),
+        ELLAMAKA_DSH_PROXY_TARGET: `http://127.0.0.1:${backendPort}`,
+      },
+      detached: true,
+      timeout: 10_000,
+      stdout: "pipe",
+      stderr: "pipe",
     },
-    log: join(paths.logs, "web", "frontend.log"),
-  })
-}
-
-async function cleanup(records: readonly ProcessRecord[]) {
-  for (const owner of records) {
-    if (identityState(owner) === "live") process.kill(-(owner.group ?? owner.pid), "SIGKILL")
-  }
-  await waitFor(
-    () => (records.every((owner) => identityState(owner) === "gone") ? true : undefined),
-    "frontend fixture cleanup",
   )
+  let log = ""
+  const ready = Promise.withResolvers<void>()
+  const read = (async () => {
+    const decoder = new TextDecoder()
+    const reader = child.stdout.getReader()
+    try {
+      for (;;) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        log += decoder.decode(chunk.value, { stream: true })
+        if (log.includes("[frontend] listening") && log.endsWith("\n")) ready.resolve()
+      }
+      log += decoder.decode()
+    } finally {
+      reader.releaseLock()
+    }
+  })()
+  const stderr = new Response(child.stderr).text()
+  const groupAlive = () => {
+    try {
+      process.kill(-child.pid, 0)
+      return true
+    } catch (error) {
+      if (error instanceof Error && "code" in error) {
+        if (error.code === "ESRCH") return false
+        if (error.code === "EPERM" && process.platform === "darwin") return true
+      }
+      throw error
+    }
+  }
+  const cleanup = async () => {
+    try {
+      process.kill(-child.pid, "SIGKILL")
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error
+    }
+    await waitFor(() => (!groupAlive() ? true : undefined), "frontend fixture process group cleanup")
+    await Promise.all([child.exited, read, stderr])
+  }
+  return {
+    child,
+    get log() {
+      return log
+    },
+    stderr,
+    ready: ready.promise,
+    cleanup,
+  }
 }
 
 test("selected checkout Vite serves the page and proxy with its own dependencies", async () => {
@@ -101,26 +129,29 @@ test("selected checkout Vite serves the page and proxy with its own dependencies
     fetch: (request) => Response.json({ path: new URL(request.url).pathname }),
   })
   const [listener] = await allocateListeners(["frontend"])
-  let child: { record: ProcessRecord; exited: Promise<number> } | undefined
+  let owned: ReturnType<typeof spawnFrontend> | undefined
   try {
-    child = await spawnFrontend(temp.paths, frontend, listener!.port, sentinel.port!)
-    const owned = child.record
-    await confirmListener(listener!, owned, "/")
-    const page = await fetch(`http://127.0.0.1:${listener!.port}/`)
-    const html = await page.text()
-    expect(html).toContain("Frontend fixture")
-    const proxied = await (await fetch(`http://127.0.0.1:${listener!.port}/global/health`)).json()
-    expect(proxied).toEqual({ path: "/global/health" })
-    const log = readFileSync(join(temp.paths.logs, "web", "frontend.log"), "utf8")
-    expect(log).toContain(
-      `[frontend] listening on http://127.0.0.1:${listener!.port} (proxy -> http://127.0.0.1:${sentinel.port!})`,
-    )
+    const child = (owned = spawnFrontend(temp.paths, frontend, listener!.port, sentinel.port!))
+    const listening = `[frontend] listening on http://127.0.0.1:${listener!.port} (proxy -> http://127.0.0.1:${sentinel.port!})`
+    await Promise.race([
+      child.ready,
+      child.child.exited.then(async (code) => {
+        throw new Error(`Frontend exited ${code}: ${await child.stderr}`)
+      }),
+    ])
+    const page = await fetch(`http://127.0.0.1:${listener!.port}/`, { signal: AbortSignal.timeout(3000) })
+    expect(await page.text()).toContain("Frontend fixture")
+    const proxied = await fetch(`http://127.0.0.1:${listener!.port}/global/health`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    expect(await proxied.json()).toEqual({ path: "/global/health" })
+    expect(child.log).toContain(listening)
   } finally {
-    if (child) {
-      await cleanup([child.record])
-      await child.exited
+    try {
+      await owned?.cleanup()
+    } finally {
+      await sentinel.stop(true)
     }
-    await sentinel.stop(true)
   }
 })
 
@@ -128,24 +159,28 @@ test("a taken frontend port fails startup without drifting to another port and l
   using temp = fixture()
   await ensureEnvironmentDirectories(temp.paths)
   const frontend = fixtureSource(temp.root, "source-b")
-  const owner = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("existing") })
-  const sentinel = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("backend") })
-  const [listener] = await allocateListeners(["frontend"])
-  let child: { record: ProcessRecord; exited: Promise<number> } | undefined
+  const owner = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("foreign") })
+  let owned: ReturnType<typeof spawnFrontend> | undefined
   try {
-    await owner.stop(true)
-    const occupied = Bun.serve({ hostname: "127.0.0.1", port: listener!.port, fetch: () => new Response("foreign") })
-    try {
-      child = await spawnFrontend(temp.paths, frontend, listener!.port, sentinel.port!)
-      expect(await child.exited).not.toBe(0)
-      expect(await (await fetch(`http://127.0.0.1:${listener!.port}/`)).text()).toBe("foreign")
-      expect(identityState(child.record)).toBe("gone")
-    } finally {
-      await occupied.stop(true)
-    }
+    const child = (owned = spawnFrontend(temp.paths, frontend, owner.port!, owner.port!))
+    const exited = await Promise.race([
+      child.child.exited,
+      child.ready.then(() => {
+        throw new Error("Frontend started on an occupied port")
+      }),
+    ])
+    expect(exited).toBe(1)
+    expect(await child.stderr).toMatch(/already in use|EADDRINUSE/)
+    expect(child.log).not.toContain("[frontend] listening")
+    expect(await (await fetch(`http://127.0.0.1:${owner.port}/`, { signal: AbortSignal.timeout(3000) })).text()).toBe(
+      "foreign",
+    )
   } finally {
-    if (child) await cleanup([child.record])
-    await sentinel.stop(true)
+    try {
+      await owned?.cleanup()
+    } finally {
+      await owner.stop(true)
+    }
   }
 })
 

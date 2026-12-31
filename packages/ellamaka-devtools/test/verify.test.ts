@@ -51,6 +51,39 @@ test("selects only supported scopes and preserves explicit package selection", (
   ])
 })
 
+test("selects an exact repository test file and anchors a literal Bun case name", () => {
+  const path = "packages/ellamaka-devtools/test/verify.test.ts"
+  const selection = select(["check", "--file", path, "--case", "outer > handles a.b?"])
+  expect(selection.steps).toHaveLength(1)
+  const step = selection.steps[0]!
+  expect(step.cwd).toBe("packages/ellamaka-devtools")
+  expect(step.command).toContain("./test/verify.test.ts")
+  expect(step.command).toContain("^outer(?: | > )handles a\\.b\\?$")
+  expect(() =>
+    select(["check", "--file", "packages/ellamaka-devtools/../ellamaka-devtools/test/verify.test.ts"]),
+  ).toThrow()
+  expect(() => select(["check", "--file", "packages/ellamaka-devtools/test/not-found.test.ts"])).toThrow()
+  expect(() => select(["check", "--case", "something without a file"])).toThrow()
+  const passingCase = "(pass) outer > handles a.b? [0.15ms]\n1 pass\n0 fail\nRan 1 test across 1 file."
+  expect(evidenceFailure(step, passingCase)).toBeUndefined()
+  expect(evidenceFailure(step, passingCase.replace("1 pass", "2 pass").replace("1 test", "2 tests"))).toBeDefined()
+  expect(evidenceFailure(step, passingCase.replace("outer > handles a.b?", "outer handles a.b?"))).toBeDefined()
+  const wholeFile = select(["check", "--file", path]).steps[0]!
+  expect(evidenceFailure(wholeFile, passingCase.replace("1 file", "2 files"))).toContain("exactly one test file")
+})
+
+test("Playwright point runs require the complete browser test title and exactly one pass", () => {
+  const file = "packages/ellamaka-app/e2e/regression/workbench-chat-reliability.spec.ts"
+  const name = "Workbench chat reliability (V02/V03/T04/T05/T08) > a specific case"
+  const step = select(["check", "--file", file, "--case", name]).steps[0]!
+  expect(step.command.slice(0, 3)).toEqual(["bun", "run", "test:e2e"])
+  const report =
+    "[1/1] [chromium] › e2e/regression/workbench-chat-reliability.spec.ts:90:3 › Workbench chat reliability (V02/V03/T04/T05/T08) › a specific case\n  1 passed (2.4s)"
+  expect(evidenceFailure(step, report)).toBeUndefined()
+  expect(evidenceFailure(step, report.replace("specific case", "other case"))).toBeDefined()
+  expect(evidenceFailure(step, report.replace("1 passed", "2 passed"))).toBeDefined()
+})
+
 test("zero cases and unexecuted commands cannot produce PASS", async () => {
   const command = select(["check", "--package", "wopalspace", "--layer", "integration"])
   const capture: string[] = []
@@ -140,21 +173,27 @@ test("rejects partial passes, todo tests, and unregistered skips while allowing 
   expect(winLog.join("\n")).toContain("RESULT: PASS (full)")
 })
 
-test("full and local stop at a failed macOS sandbox preflight without running or relaunching tests", async () => {
-  for (const args of [["full"], ["ci-local"]]) {
-    const calls: string[] = []
-    const result = await runVerification(
-      select(args, "darwin"),
-      async (step) => {
-        calls.push(step.command.join(" "))
-        return { code: 71, output: "sandbox_apply: Operation not permitted" }
-      },
-      () => {},
-    )
-    expect(result).toBe(2)
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toContain("sandbox-exec")
-  }
+test("a missing system sandbox blocks only the DSH tests and cannot pass full verification", async () => {
+  const { steps } = select(["full"], "darwin")
+  const selected = steps.filter(({ id }) => ["dsh-sandbox", "dsh-tools", "typecheck"].includes(id))
+  expect(selected).toHaveLength(3)
+  const calls: string[] = []
+  const lines: string[] = []
+  const result = await runVerification(
+    { scope: "full", steps: selected, notVerified: [] },
+    async (step) => {
+      calls.push(step.id)
+      return step.id === "dsh-sandbox"
+        ? { code: 71, output: "sandbox_apply: Operation not permitted" }
+        : { code: 0, output: "" }
+    },
+    (line) => lines.push(line),
+  )
+  expect(new Set(calls)).toEqual(new Set(["dsh-sandbox", "typecheck"]))
+  expect(result).toBe(2)
+  expect(lines).toContain("PASS typecheck")
+  expect(lines).toContain("RESULT: BLOCKED (full)")
+  expect(lines.at(-1)).toContain("dsh-tools (BLOCKED")
 })
 
 test("interrupted step terminates a SIGTERM-ignoring child and pipe-holding grandchild within bounds", async () => {
