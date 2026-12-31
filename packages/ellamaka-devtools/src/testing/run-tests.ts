@@ -3,7 +3,31 @@ import { join } from "node:path"
 
 const packageDirectory = join(import.meta.dir, "../../../opencode")
 
-export type RunMode = "unit" | "integration" | "e2e" | "all"
+export type RunMode =
+  | "unit"
+  | "integration"
+  | "integration-routine"
+  | "integration-pty"
+  | "integration-sandbox"
+  | "e2e"
+  | "all"
+
+// System-capability integration suites (L2b). Listed once here so the routine
+// L2a subset excludes them while `integration` still covers everything.
+export const PTY_INTEGRATION_FILES = [
+  "test/pty/pty-dispose-kill.test.ts",
+  "test/pty/pty-env.test.ts",
+  "test/pty/pty-output-isolation.test.ts",
+  "test/pty/pty-session.test.ts",
+  "test/pty/pty-shell.test.ts",
+  "test/server/httpapi-listen-pty.test.ts",
+  "test/server/httpapi-pty-session.test.ts",
+]
+
+export const SANDBOX_INTEGRATION_FILES = ["test/server/dsh-single-port.test.ts"]
+
+export const SYSTEM_INTEGRATION_PATTERN =
+  "**/{*-e2e,pty-dispose-kill,pty-env,pty-output-isolation,pty-session,pty-shell,httpapi-listen-pty,httpapi-pty-session,dsh-single-port}.test.ts"
 
 // Directories that exercise real I/O (git/PTY/HTTP/subprocess/fs-watch) and are
 // excluded from the default unit subset. Kept as a source constant so the list
@@ -85,7 +109,8 @@ export function planning(mode: RunMode, testRoot: string): string[] {
         .map((entry) => `test/${entry.name}`)
       return [...dirs, ...topFiles].sort()
     }
-    case "integration": {
+    case "integration":
+    case "integration-routine": {
       // Trailing slashes are required: bun filters positionals by path
       // substring, so `test/file` would also match the sibling `test/filesystem/`
       // and `test/plugin` would match `test/plugin-sdk-branding.test.ts`.
@@ -95,6 +120,10 @@ export function planning(mode: RunMode, testRoot: string): string[] {
       // (bun de-duplicates a file passed both as a directory and directly).
       return [...dirs, ...collectFilesBySuffix(testRoot, "test", "-integration.test.ts")]
     }
+    case "integration-pty":
+      return [...PTY_INTEGRATION_FILES]
+    case "integration-sandbox":
+      return [...SANDBOX_INTEGRATION_FILES]
     case "e2e":
       return collectFilesBySuffix(testRoot, "test", "-e2e.test.ts")
     case "all":
@@ -115,9 +144,13 @@ export function buildCommand(mode: RunMode, dirs: string[], bunArgs: string[] = 
       ? [`--path-ignore-patterns=${LAYERED_IGNORE_PATTERN}`]
       : mode === "integration"
         ? [`--path-ignore-patterns=${E2E_PATTERN}`]
-        : []
+        : mode === "integration-routine"
+          ? [`--path-ignore-patterns=${SYSTEM_INTEGRATION_PATTERN}`]
+          : []
   const concurrencyArgs =
-    mode === "integration" || mode === "all" ? [`--max-concurrency=${INTEGRATION_MAX_CONCURRENCY}`] : []
+    mode === "integration" || mode === "integration-routine" || mode === "all"
+      ? [`--max-concurrency=${INTEGRATION_MAX_CONCURRENCY}`]
+      : []
   return ["bun", "test", "--timeout", "30000", "--force-exit", ...concurrencyArgs, ...ignoreArgs, ...dirs, ...bunArgs]
 }
 
@@ -130,16 +163,26 @@ async function main() {
     const arg = args[index]
     if (arg === "--mode") {
       const value = args[++index]
-      if (value === "unit" || value === "integration" || value === "e2e" || value === "all") {
+      if (
+        value === "unit" ||
+        value === "integration" ||
+        value === "integration-routine" ||
+        value === "integration-pty" ||
+        value === "integration-sandbox" ||
+        value === "e2e" ||
+        value === "all"
+      ) {
         mode = value
       } else {
-        console.error(`Unknown mode: ${value}. Expected one of unit, integration, e2e, all.`)
+        console.error(
+          `Unknown mode: ${value}. Expected one of unit, integration, integration-routine, integration-pty, integration-sandbox, e2e, all.`,
+        )
         process.exit(1)
       }
     } else if (arg === "--") {
       bunArgs.push(...args.slice(index + 1))
       break
-    } else {
+    } else if (arg !== undefined) {
       bunArgs.push(arg)
     }
   }

@@ -67,7 +67,7 @@ Keep these boundaries in mind when choosing an owner:
 
 Run package-local tests from their owning package. Repository-root test commands are reserved for the explicit cross-package orchestration and repository-wide gates listed above; see package rules and script help for the full matrix and artifact checks.
 
-Select supported checks with `scripts/ci/verify.sh --list`. Use the owning package for individual files; `bun run ci:local` is the compatibility entry that prepares dependencies and Chromium.
+Select supported checks with `scripts/ci/verify.sh --list`. Run layers by name: `run gate` (L0 static), `run unit` (L1, packages in parallel), `run integration` (L2a routine, default dev sandbox), `run system` (L2b, real PTY/OS sandbox/process table), `run e2e` (L3). Narrow with `--package <name>` (not for `gate`) or `run file <path> [--case '<name>']`; add `--dry-run` to see the plan first. `bun run ci:local` is the compatibility entry that prepares dependencies and Chromium.
 
 ## Quality Gates
 
@@ -87,7 +87,7 @@ Widen verification to the risk boundary instead of running the whole suite after
 
 | Change scope                                                   | Verify with                                                                                       |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| One file, no cross-module contract change                      | that file's test, `bun run lint:files <files>`, `bun run check:test-isolation -- --files <files>` |
+| One file, no cross-module contract change                      | `scripts/ci/verify.sh run file <path>`, `bun run lint:files <files>`, `bun run check:test-isolation -- --files <files>` |
 | Several files inside one package                               | the package's `test:ci`, `bun run lint`, `bun run format:check`                                   |
 | Cross-package change or a changed type contract                | the above plus `bun run typecheck`                                                                |
 | Test harness, preload, gate script, CI config, or a dependency | `bun run check:test-isolation`, `bun run test:isolation-gate`                                     |

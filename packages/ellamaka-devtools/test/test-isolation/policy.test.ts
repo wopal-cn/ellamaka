@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import path from "node:path"
 import { jobSteps } from "../../src/verify"
-import { planning } from "../../src/testing/run-tests"
+import { planning, type RunMode } from "../../src/testing/run-tests"
 import { planLayer, type ConcretePackage } from "../../src/run-tests-root"
 import { insideGitRepository, resolveTempRoot } from "../../../ellamaka-core/test/lib/temp-root"
 import { loadRepositoryFiles } from "../../src/test-isolation/check"
@@ -376,6 +376,18 @@ function resolveWorkflowCoverage(
     const delegated = /^bun\s+run\s+--cwd\s+(\S+)\s+([A-Za-z0-9:_-]+)$/.exec(command)
     if (delegated?.[1] && delegated[2]) {
       resolveScript(path.posix.normalize(path.posix.join(dir, delegated[1])), delegated[2], visited)
+      return
+    }
+    const opencodeRunner =
+      /^bun\s+run\s+\S*run-tests\.ts\s+--mode\s+(unit|integration|integration-routine|integration-pty|integration-sandbox|e2e|all)$/.exec(
+        command,
+      )
+    if (opencodeRunner?.[1] && dir === "packages/opencode") {
+      const files = planning(opencodeRunner[1] as RunMode, path.join(repoRoot, dir, "test")).map((rel) =>
+        path.posix.join(dir, rel),
+      )
+      if (files.length) packagesWithActiveScript.add(dir)
+      for (const file of files) covered.add(file)
       return
     }
     const candidates = pkgByDir.get(dir)?.testFiles ?? allTestFiles

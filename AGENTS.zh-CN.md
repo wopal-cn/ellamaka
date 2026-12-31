@@ -67,7 +67,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 包内测试从所属 package 执行；仓库根只用于上表明确列出的跨包编排与全仓门禁。完整命令和制品验证方式看各包规范与脚本 help。
 
-从 `scripts/ci/verify.sh --list` 选择实际支持的检查组合。单文件调试仍使用所属包入口；`bun run ci:local` 是准备依赖和浏览器的兼容命令。
+从 `scripts/ci/verify.sh --list` 选择实际支持的检查组合。按层直接选跑：`run gate`（L0 静态门禁）、`run unit`（L1 单元，各包并行）、`run integration`（L2a 常规集成，默认开发沙箱）、`run system`（L2b 系统集成，需真实 PTY/系统沙箱/进程表）、`run e2e`（L3 端到端）；用 `--package <包名>`（`gate` 不支持）或 `run file <路径> [--case '<用例名>']` 收窄，加 `--dry-run` 先看计划。`bun run ci:local` 是准备依赖和浏览器的兼容命令。
 
 ## Quality Gates
 
@@ -87,7 +87,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 | 变更范围                                   | 验证方式                                                                                      |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| 单文件、无跨模块契约变化                   | 该文件的测试、`bun run lint:files <files>`、`bun run check:test-isolation -- --files <files>` |
+| 单文件、无跨模块契约变化                   | 该文件的测试（`scripts/ci/verify.sh run file <路径>`）、`bun run lint:files <files>`、`bun run check:test-isolation -- --files <files>` |
 | 同一包内多个文件                           | 该包的 `test:ci`、`bun run lint`、`bun run format:check`                                      |
 | 跨包改动或类型契约变化                     | 以上再加 `bun run typecheck`                                                                  |
 | 测试基座、preload、门禁脚本、CI 配置或依赖 | `bun run check:test-isolation`、`bun run test:isolation-gate`                                 |

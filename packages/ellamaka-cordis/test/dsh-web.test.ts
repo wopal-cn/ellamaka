@@ -6,13 +6,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { isAbsolute, join, relative, sep } from "node:path"
-import { spawnSync } from "node:child_process"
+import { join } from "node:path"
 import { createRequire } from "node:module"
 import { createServer, type Server } from "node:http"
 import { once } from "node:events"
@@ -34,6 +32,7 @@ import { resolveDshLayout } from "../src/runtime/status"
 import { TOOLS_PROFILE_BLOCK } from "../src/runtime/tools-profile"
 import { appendBundle, readProfileManifest, withProfileManifestWrite } from "../src/plugins/profile-manifest"
 import { prepareDshProfiles } from "./fixture/prepare-dsh-profiles"
+import { isInsideWorkspaceWriteRoot, runToolsBashSandboxTest, testDirectoryWritable } from "./fixture/dsh-tools-bash"
 import { scopedEnv } from "./fixture/process-env"
 
 /** Read the tool names registered on a mounted container (typed guard, no `any`). */
@@ -1371,73 +1370,6 @@ describe("dsh web engine", () => {
   }, 30_000)
 })
 
-/**
- * Whether the OS sandbox backend is usable on this host. On macOS the
- * `workspace-write` mode runs bash under native `sandbox-exec`; in
- * unprivileged (nested-sandbox) environments `sandbox_apply` is denied with
- * `Operation not permitted` (exit 71), so the strict confinement assertions
- * cannot run there. A lightweight probe decides: exit 0 -> usable, anything
- * else -> the test must skip instead of misreporting an environment denial
- * as a product failure. Non-darwin hosts assume a usable backend (the probe
- * command is macOS-specific; Linux/Windows hosts run their own guards).
- */
-function isOsSandboxAvailable(): boolean {
-  if (process.platform !== "darwin") return true
-  try {
-    const res = spawnSync("sandbox-exec", ["-p", "(version 1)(allow default)", "true"])
-    return res.status === 0
-  } catch {
-    return false
-  }
-}
-
-/** Probed once per test process; `sandbox-exec` availability never flips mid-run. */
-const osSandboxAvailable = isOsSandboxAvailable()
-
-/**
- * Whether the TEST HARNESS itself may write into the probe directory.
- * `danger-full-access` runs bash unconfined, so the bash child inherits the
- * harness's filesystem posture: on hosts where the harness is itself
- * sandboxed (nested CI sandbox denies external writes with EPERM — the same
- * denial the child then reports), the unconfined external-write probe cannot
- * be exercised. The probe file is removed immediately.
- */
-function testDirectoryWritable(directory: string): boolean {
-  const probe = join(directory, `.dsh-web-writable-probe-${process.pid}-${crypto.randomUUID()}`)
-  let created = false
-  try {
-    writeFileSync(probe, "probe")
-    created = true
-    return true
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !("code" in error) ||
-      typeof error.code !== "string" ||
-      !["EACCES", "EPERM", "EROFS"].includes(error.code)
-    )
-      throw error
-    return false
-  } finally {
-    if (created) rmSync(probe)
-  }
-}
-
-/**
- * Whether a path lies inside one of dsh's `workspace-write` writable roots.
- * Mirrors `writableRoots()` in `@deepseek-ai/dsh-sandbox`: the workspace root,
- * host `/tmp`, and `os.tmpdir()`, all canonicalized (on darwin `/tmp` IS
- * `/private/tmp`). The workspace root here is a `tmpdir()` child, so the
- * platform temp root covers it.
- */
-function isInsideWorkspaceWriteRoot(path: string): boolean {
-  const canonical = realpathSync.native(path)
-  return ["/tmp", tmpdir()].some((root) => {
-    const rel = relative(realpathSync.native(root), canonical)
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
-  })
-}
-
 function sandboxDenialFixture() {
   // CI can put HOME below /tmp, which is intentionally writable in the sandbox.
   const parent = ["/var/tmp", homedir()].find(
@@ -1776,111 +1708,11 @@ describe("dsh tools profile", () => {
     }
   }, 60_000)
 
-  // Two INDEPENDENTLY gated cases (rook B-01: skipIf must not gate the whole
-  // parameterized group). Both run in the real tool container — only the
-  // facade `sandbox/mode` event differs:
-  //
-  // - `workspace-write` confines the container's bash to the workspace via
-  //   the OS sandbox backend (macOS: `sandbox-exec`). In unprivileged
-  //   nested-sandbox environments the kernel denies `sandbox_apply` with
-  //   `Operation not permitted` — an environment limitation, not a product
-  //   regression — so this case skips there with a visible reason.
-  // - `danger-full-access` (the adapter's "sandbox off" mapping, DESIGN
-  //   §4.10) lets the same tool write outside the workspace. It never
-  //   depends on the OS sandbox backend, so it ALWAYS runs; its external
-  //   write uses the same directory as the harness-writability probe (an
-  //   unconfined child inherits the harness's sandbox posture), so only
-  //   that final assertion pair adapts.
-  //   The probe file is always removed in `finally`.
-  const bashSandboxBody = async (mode: "workspace-write" | "danger-full-access") => {
-    const home = mkdtempSync(join(tmpdir(), "dsh-tools-host-"))
-    const workspace = mkdtempSync(join(tmpdir(), "dsh-tools-bash-ws-"))
-    const ctx = new Context()
-    prepareDshProfiles(home)
-    const host = await mountDshTools(ctx, { home, port: 0 })
-    let outsidePath: string | undefined
-
-    try {
-      const tools = service(ctx, "tools")!
-      const session = makeSessionFake("tools-bash-session", workspace, [{ type: "sandbox/mode", data: { mode } }])
-      let call = 0
-      const execute = (arguments_: Record<string, unknown>) =>
-        executeNativeTool(ctx, `tools-bash-${++call}`, "bash", arguments_, { session })
-      const allowed = join(workspace, "allowed.txt")
-      const bash = tools.getAll().find((tool) => tool.name === "bash")
-
-      expect(tools.getAll().map((tool) => tool.name)).toEqual(
-        expect.arrayContaining(["read", "write", "edit", "grep", "glob", "bash", "str_replace_editor"]),
-      )
-      expect(service(ctx, "shell")!.sandboxMode).toBe("workspace-write")
-      expect(ctx.get("shellEnv")).toBeDefined()
-      expect(bash).toBeDefined()
-      expect(bash?.parameters.properties).not.toHaveProperty("run_in_background")
-      const pwd = await execute({ command: "pwd", description: "Print sandbox workspace directory" })
-      expect((pwd.content ?? []).map((block) => block.text ?? "").join("\n")).toContain(workspace)
-      expect(
-        (await execute({ command: `printf bash-ok > "${allowed}"`, description: "Write sandbox proof file" })).isError,
-      ).toBe(false)
-      expect(readFileSync(allowed, "utf-8")).toBe("bash-ok")
-
-      // Keep the denial target outside all canonical writable roots. Usually
-      // this is the home root; /var/tmp also works when HOME is inside /tmp.
-      // Probe writability in that exact directory, never through ~/tmp.
-      const outsideDirectory = [homedir(), "/var/tmp"].find((directory) => !isInsideWorkspaceWriteRoot(directory))
-      if (!outsideDirectory) throw new Error("sandbox test requires a probe directory outside writable temp roots")
-      const outsideWritable = testDirectoryWritable(outsideDirectory)
-      outsidePath = join(outsideDirectory, `.dsh-tools-bash-${mode}-${Date.now()}-${process.pid}.txt`)
-      const quotedOutsidePath = `'${outsidePath.replaceAll("'", "'\\''")}'`
-      const result = await execute({
-        command: `printf outside > ${quotedOutsidePath} && cat ${quotedOutsidePath}`,
-        description: "Write outside the workspace",
-      })
-      if (mode === "workspace-write") {
-        expect(result.isError).toBe(false)
-        expect((result.content ?? []).map((block) => block.text ?? "").join("\n")).toContain(
-          "[sandbox: file access denied under workspace-write mode]",
-        )
-        expect(existsSync(outsidePath)).toBe(false)
-      } else if (outsideWritable) {
-        expect(result.isError).toBe(false)
-        expect(readFileSync(outsidePath, "utf-8")).toBe("outside")
-      } else {
-        // The harness denies external writes to the unconfined child too
-        // (inherited posture). The tool contract reports the command's own
-        // outcome — a failed redirect is exit code 1 on stderr, NOT a tool
-        // error and NOT a `workspace-write` confinement denial — so assert
-        // exactly that: the command ran unconfined and failed on the
-        // environment's permission/read-only error. A missing directory is
-        // not an acceptable substitute for a permission failure.
-        expect(result.isError).toBe(false)
-        const text = (result.content ?? []).map((block) => block.text ?? "").join("\n")
-        expect(text).toMatch(/Operation not permitted|Permission denied|Read-only file system/)
-        expect(text).not.toContain("[sandbox: file access denied under workspace-write mode]")
-        expect(existsSync(outsidePath)).toBe(false)
-      }
-    } finally {
-      if (outsidePath && existsSync(outsidePath)) rmSync(outsidePath, { force: true })
-      await host.dispose()
-      await ctx.fiber.dispose()
-    }
-  }
-
-  // The OS backend gates ONLY the workspace-write case (rook B-01): bun's
-  // test.skipIf cannot be applied to an already-registered test body, so the
-  // gate selects which case registers at collection time — the
-  // danger-full-access case registers unconditionally either way.
-  if (!osSandboxAvailable) {
-    test.skip("mountDshTools runs foreground bash under workspace-write sandbox mode", async () => {
-      await bashSandboxBody("workspace-write")
-    }, 60_000)
-  } else {
-    test("mountDshTools runs foreground bash under workspace-write sandbox mode", async () => {
-      await bashSandboxBody("workspace-write")
-    }, 60_000)
-  }
-
+  // `workspace-write` lives in test/dsh-sandbox-integration.test.ts (L2b, gated
+  // on the OS sandbox probe). `danger-full-access` runs unconfined without
+  // invoking the OS sandbox backend, so it stays in routine integration.
   test("mountDshTools runs foreground bash under danger-full-access sandbox mode", async () => {
-    await bashSandboxBody("danger-full-access")
+    await runToolsBashSandboxTest("danger-full-access")
   }, 60_000)
 
   // Task 2 (Plan feature-dsh-dsh-escalation-approval-bridge-and-sandbox-mode-ui):

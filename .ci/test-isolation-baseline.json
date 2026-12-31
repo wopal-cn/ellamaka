@@ -676,36 +676,6 @@
     },
     {
       "rule": "TISO002",
-      "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "process.env.ELLAMAKA_MANAGED_INSTANCE_ID",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "process.env.ELLAMAKA_SERVER_PASSWORD",
-      "count": 4
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "process.env.ELLAMAKA_SERVER_USERNAME",
-      "count": 4
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "process.env.OPENCODE_CONFIG_CONTENT",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
-      "file": "packages/opencode/test/server/httpapi-listen.test.ts",
-      "detail": "process.env.OPENCODE_DISABLE_DEFAULT_PLUGINS",
-      "count": 3
-    },
-    {
-      "rule": "TISO002",
       "file": "packages/opencode/test/server/httpapi-provider.test.ts",
       "detail": "process.env[...]",
       "count": 3
@@ -1753,12 +1723,6 @@
       "file": "scripts/lib/release.test.ts",
       "detail": "Bun.spawnSync([\"bash\", \"-c\", script])",
       "count": 2
-    },
-    {
-      "rule": "TISO005",
-      "file": "packages/ellamaka-cordis/test/dsh-web.test.ts",
-      "detail": "test.skip(\"mountDshTools runs foreground bash under workspac",
-      "count": 1
     },
     {
       "rule": "TISO005",

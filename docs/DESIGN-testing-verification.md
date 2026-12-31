@@ -13,19 +13,20 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 
 ## Run the Right Checks
 
-从任意目录调用目标 checkout 的 `scripts/ci/verify.sh --list`，查看命令、受支持的包/测试层级、全量项目与前置条件。Agent 按改动的行为和依赖选跑；入口不从 Git diff 推断业务场景。
+从任意目录调用目标 checkout 的 `scripts/ci/verify.sh --list`，查看命令、受支持的包/测试层级、全量项目与前置条件。Agent 按改动的行为和依赖选跑，先用 `--dry-run` 看计划再执行；入口不从 Git diff 推断业务场景。
 
 | 改了什么 | 怎么验 |
 | --- | --- |
 | 只改普通设计文档 | 运行文档结构门禁 `python3 ../../.wopal/skills/dev-doc-master/scripts/verify-docset.py docs --main DESIGN.md --strict` 与 `git diff --check`；可执行示例和测试夹具变动按实际行为检查。 |
 | 普通 TypeScript 功能或修复 | 运行所属包的 typecheck、适用 lint/format 门禁及最低成本的行为测试；多包调用边界需要验证真实协作。 |
-| 单元、集成或浏览器主链路 | `scripts/ci/verify.sh check --package <包名> --layer <unit|integration|e2e>`；受支持的包和分层由 [根测试入口](../packages/ellamaka-devtools/src/run-tests-root.ts) 决定。不支持的显式组合报错；all 仅运行支持该层的包。其它包使用自身 package.json 中的测试入口。 |
+| 单个测试文件或用例 | `scripts/ci/verify.sh run file <仓库相对路径> [--case '<suite > ... > name>']`；排查一条断言时只跑命中的用例。 |
+| 单元、常规集成或端到端 | `scripts/ci/verify.sh run gate` 跑 L0 静态门禁；`run unit` 并行跑各包单测（L1）；`run integration` 跑默认开发沙箱可完整执行的常规集成（L2a）；`run system` 跑需要真实 PTY、系统沙箱或进程表的系统集成（L2b）；`run e2e` 跑端到端（L3）。用 `--package <包名>` 收窄到单个包；`gate` 不支持按包选跑。受支持的包和分层由 [根测试入口](../packages/ellamaka-devtools/src/run-tests-root.ts) 决定，不支持的显式组合报错。 |
 | 测试、fixture、preload 或测试配置 | 先运行 `bun run check:test-isolation`，再运行包内和根入口适用测试，核对新增测试确实进入该层。 |
 | 官方 App 私有 BFF 或浏览器交互 | App 的 `check:bff`、`check:workbench-boundaries` 及包内测试；浏览器主链路运行 `bun run --cwd packages/ellamaka-app test:e2e`（含 `e2e/regression/workbench-chat-reliability.spec.ts` 验证状态弹层稳定性与实时尾部迁移锚点），仅在需要 UI 真实交互证据时扩大覆盖。 |
 | 共享验证基础、分层运行器、依赖或影响无法局限 | `scripts/ci/verify.sh full` 执行全量验证；`bun run ci:local` 复用全量定义并准备依赖与 Chromium。 |
 | DSH、Desktop 原生宿主或发布路径 | DSH 升级运行 `generate-dsh-runtime-manifest.ts --check`、`check-dsh-home-generation.ts` 与 Cordis `test:contracts` / `test:tools` / `test:ci`；Desktop 与 CLI 打包、托管 Node / 内置 pnpm 闭包安装、跨进程冲突及迁移恢复在目标 OS 隔离 Home 上验证，mock 或静态检查不能代替。 |
 
-`gate` 只执行 L0；`check` 只执行所选包和层级；`e2e` 运行根 runner 声明的 Runtime 与 App 端到端套件，不启动其他层级。单文件调试用所属包原入口。
+`run` 按架构层直接选择：`gate`（L0）、`unit`（L1）、`integration`（L2a）、`system`（L2b）、`e2e`（L3）。不存在把多层打包成一个固定“快速验证”组的入口；Agent 按最小范围选跑：单文件 `run file`，单包 `run <层> --package`，跨包不带 `--package`，交付前再跑 `full`。`unit` 与 `integration` 的包间互相独立，可并行执行。`gate`、`e2e`、`check --package <包名> --layer <unit|integration|e2e>`、`check --file` 作为兼容别名保留，`--list` 只展示 `run` 形式。`--dry-run` 打印将执行的步骤与依赖关系后退出 0。
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。根 `test:unit` 的包清单含 `ellamaka-release`，其 `test:unit` 以 `--path-ignore-patterns="**/*-integration.test.ts"` 只运行非集成测试（含从引擎脚本目录迁入的 `test/model-catalog.test.ts`）；release 不声明 integration/e2e 层。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 

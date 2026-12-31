@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { planLayer } from "./run-tests-root"
+import { integrationScriptFiles } from "./testing/integration-scripts"
+import { PTY_INTEGRATION_FILES, SANDBOX_INTEGRATION_FILES } from "./testing/run-tests"
 import { selectTestFile } from "./testing/select-file"
 
 export type Step = {
@@ -11,6 +13,7 @@ export type Step = {
   cases?: "bun" | "playwright" | "turbo"
   prerequisite?: boolean
   requires?: string[]
+  parallelGroup?: string
   glob?: string
   na?: string
   expectedPackages?: string[]
@@ -20,7 +23,10 @@ export type Step = {
 type Selection = { scope: string; steps: Step[]; notVerified: string[] }
 type Observation = { code: number | null; output: string }
 const root = resolve(import.meta.dir, "../../..")
-const layers = ["unit", "integration", "e2e"] as const
+const NEVER = [
+  "L4 named development and real model checks",
+  "separate delivery diff secret scan and historical audits",
+] as const
 
 const l0 = [
   { id: "typecheck", command: ["bun", "run", "typecheck", "--force"] },
@@ -65,41 +71,174 @@ function layerSteps(layer: string, pkg: string): Step[] {
     command,
     cwd: `packages/${pkg}`,
     cases: layer === "e2e" && pkg === "ellamaka-app" ? "playwright" : "bun",
+    ...(layer === "unit" || layer === "integration" ? { parallelGroup: layer } : {}),
   }))
+}
+
+const devtoolsDir = "packages/ellamaka-devtools"
+const opencodeDir = "packages/opencode"
+const cordisDir = "packages/ellamaka-cordis"
+const devtoolsProcessScript = "test:integration:processes"
+const processInspection: Step = {
+  id: "process-inspection",
+  command: ["bun", "--no-env-file", "-e", 'import { processTable } from "./src/dev/processes"; processTable()'],
+  cwd: devtoolsDir,
+  prerequisite: true,
+}
+const devtoolsProcesses: Step = {
+  id: "ellamaka-devtools:integration:processes",
+  command: ["bun", "run", devtoolsProcessScript],
+  cwd: devtoolsDir,
+  cases: "bun",
+  requires: [processInspection.id],
+}
+const opencodeSandbox: Step = {
+  id: "opencode:integration:sandbox",
+  command: ["bun", "run", "test:integration:sandbox"],
+  cwd: opencodeDir,
+  cases: "bun",
+  requires: ["dsh-sandbox"],
+}
+const cordisSandbox: Step = {
+  id: "ellamaka-cordis:integration:sandbox",
+  command: ["bun", "run", "test:integration:sandbox"],
+  cwd: cordisDir,
+  cases: "bun",
+  requires: ["dsh-sandbox"],
+}
+
+function ptySteps(platform: NodeJS.Platform): Step[] {
+  const suite: Step = {
+    id: "opencode:integration:pty",
+    command: ["bun", "run", "test:integration:pty"],
+    cwd: opencodeDir,
+    cases: "bun",
+    requires: ["pty"],
+  }
+  if (platform === "win32") return [{ ...suite, na: "POSIX PTY integration tests do not apply to win32" }]
+  return [
+    {
+      id: "pty",
+      command: [
+        "bun",
+        "--no-env-file",
+        "-e",
+        'import { ptyAvailable } from "./test/fixture/pty"; if (!ptyAvailable()) process.exit(1)',
+      ],
+      cwd: opencodeDir,
+      prerequisite: true,
+    },
+    suite,
+  ]
+}
+
+function routineIntegration(pkg: string): Step[] {
+  return layerSteps("integration", pkg).map((step) => {
+    if (step.cwd === devtoolsDir)
+      return {
+        ...step,
+        id: "ellamaka-devtools:integration:routine",
+        command: ["bun", "run", "test:integration:routine"],
+      }
+    if (step.cwd === opencodeDir)
+      return { ...step, id: "opencode:integration:routine", command: ["bun", "run", "test:integration:routine"] }
+    if (step.cwd === cordisDir)
+      return { ...step, id: "ellamaka-cordis:integration:routine", command: ["bun", "run", "test:integration:routine"] }
+    return step
+  })
+}
+
+function sandboxProbe(platform: NodeJS.Platform, prepareLinux = false): Step | undefined {
+  if (platform === "darwin")
+    return {
+      id: "dsh-sandbox",
+      command: [
+        "sandbox-exec",
+        "-p",
+        '(version 1)(allow default)(deny file-read-data (literal "/nonexistent-ci-probe"))',
+        "/usr/bin/true",
+      ],
+      prerequisite: true,
+    }
+  if (platform === "linux")
+    return {
+      id: "dsh-sandbox",
+      command: ["bash", "scripts/ci/prepare-dsh-sandbox.sh", ...(prepareLinux ? [] : ["--probe-only"])],
+      prerequisite: true,
+    }
+  return undefined
+}
+
+function systemIntegration(pkg: string, platform: NodeJS.Platform): Step[] {
+  const processes = [processInspection, devtoolsProcesses]
+  const pty = ptySteps(platform)
+  const probe = sandboxProbe(platform)
+  const sandbox = (step: Step): Step[] =>
+    probe ? [probe, step] : [{ ...step, na: `Real OS sandbox checks apply to macOS and Linux, not ${platform}` }]
+  if (pkg === "all") return [...processes, ...pty, ...slow(platform)]
+  if (pkg === "ellamaka-devtools") return processes
+  if (pkg === "ellamaka-cordis") return sandbox(cordisSandbox)
+  if (pkg === "opencode") return [...pty, ...sandbox(opencodeSandbox)]
+  throw new Error(`Package ${pkg} has no integration-system layer`)
+}
+
+function integrationSelection(layer: string, pkg: string, platform: NodeJS.Platform): Step[] {
+  if (layer === "integration-system") return systemIntegration(pkg, platform)
+  if (layer === "integration-routine") return routineIntegration(pkg)
+  if (layer === "integration" && ["all", "ellamaka-devtools", "ellamaka-cordis", "opencode"].includes(pkg))
+    return [...routineIntegration(pkg), ...systemIntegration(pkg, platform)]
+  return layerSteps(layer, pkg)
+}
+
+function runFileSelection(file: string, name: string | undefined, platform: NodeJS.Platform): Step[] {
+  const step = { id: file, ...selectTestFile(root, file, name) }
+  if (step.cwd === devtoolsDir) {
+    const { scripts }: { scripts: Record<string, string> } = JSON.parse(
+      readFileSync(join(root, devtoolsDir, "package.json"), "utf8"),
+    )
+    if (
+      integrationScriptFiles(scripts, devtoolsProcessScript).some(
+        (systemFile) => join(devtoolsDir, systemFile) === file,
+      )
+    )
+      return [processInspection, requireStep(step, processInspection.id)]
+  }
+  if (step.cwd === cordisDir && file === `${cordisDir}/test/dsh-sandbox-integration.test.ts`) {
+    const probe = sandboxProbe(platform)
+    return probe
+      ? [probe, requireStep(step, probe.id)]
+      : [{ ...step, na: `Real OS sandbox checks apply to macOS and Linux, not ${platform}` }]
+  }
+  if (step.cwd === opencodeDir) {
+    if (SANDBOX_INTEGRATION_FILES.some((rel) => `${opencodeDir}/${rel}` === file)) {
+      const probe = sandboxProbe(platform)
+      return probe
+        ? [probe, requireStep(step, probe.id)]
+        : [{ ...step, na: `Real OS sandbox checks apply to macOS and Linux, not ${platform}` }]
+    }
+    if (PTY_INTEGRATION_FILES.some((rel) => `${opencodeDir}/${rel}` === file)) {
+      const [probe] = ptySteps(platform)
+      if (!probe?.prerequisite) return [{ ...step, na: probe?.na ?? `POSIX PTY checks do not apply to ${platform}` }]
+      return [probe, requireStep(step, probe.id)]
+    }
+  }
+  return [step]
 }
 
 function slow(platform: NodeJS.Platform, prepareLinux = false): Step[] {
   const tools: Step = {
     id: "dsh-tools",
     command: ["bun", "run", "test:tools"],
-    cwd: "packages/ellamaka-cordis",
+    cwd: cordisDir,
     cases: "bun",
     requires: ["dsh-sandbox"],
   }
-  if (platform === "darwin")
-    return [
-      {
-        id: "dsh-sandbox",
-        command: [
-          "sandbox-exec",
-          "-p",
-          '(version 1)(allow default)(deny file-read-data (literal "/nonexistent-ci-probe"))',
-          "/usr/bin/true",
-        ],
-        prerequisite: true,
-      },
-      tools,
-    ]
-  if (platform === "linux")
-    return [
-      {
-        id: "dsh-sandbox",
-        command: ["bash", "scripts/ci/prepare-dsh-sandbox.sh", ...(prepareLinux ? [] : ["--probe-only"])],
-        prerequisite: true,
-      },
-      tools,
-    ]
-  return [{ ...tools, na: `Real DSH tool sandbox checks apply to macOS and Linux, not ${platform}` }]
+  const probe = sandboxProbe(platform, prepareLinux)
+  if (probe) return [probe, tools, opencodeSandbox]
+  return [
+    { ...tools, na: `Real DSH tool sandbox checks apply to macOS and Linux, not ${platform}` },
+    { ...opencodeSandbox, na: `Real DSH tool sandbox checks apply to macOS and Linux, not ${platform}` },
+  ]
 }
 
 export function jobSteps(job: string, platform: NodeJS.Platform = "linux"): Step[] {
@@ -113,20 +252,89 @@ function requireStep(step: Step, ...ids: string[]): Step {
   return { ...step, requires: [...(step.requires ?? []), ...ids] }
 }
 
+export type RunLayer = "gate" | "unit" | "integration" | "system" | "e2e"
+
+function runLayerSelection(layer: RunLayer, pkg: string, platform: NodeJS.Platform): Step[] {
+  if (layer === "gate") {
+    if (pkg !== "all") throw new Error("gate is repository-wide; --package is not supported")
+    return l0
+  }
+  if (layer === "unit" || layer === "e2e") return layerSteps(layer, pkg)
+  if (layer === "integration") return routineIntegration(pkg)
+  if (layer === "system") return systemIntegration(pkg, platform)
+  throw new Error(`Unknown verification layer: ${String(layer)}`)
+}
+
+function parseFlags(args: string[]): Map<string, string> {
+  if (args.length % 2 !== 0) throw new Error("Invalid verification command. Use scripts/ci/verify.sh --list.")
+  const input = new Map<string, string>()
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i]
+    const value = args[i + 1]
+    if (flag === undefined || value === undefined)
+      throw new Error("Invalid verification command. Use scripts/ci/verify.sh --list.")
+    if (input.has(flag)) throw new Error(`Duplicate verification option: ${flag}`)
+    input.set(flag, value)
+  }
+  return input
+}
+
+const RUN_LAYER_FLAGS = new Set(["--package", "--file", "--case"])
+
+function selectRun(args: string[], platform: NodeJS.Platform): Selection | undefined {
+  const [layer] = args
+  if (layer === "file") {
+    const file = args[1]
+    if (file === undefined) throw new Error("run file requires a repository-relative test file")
+    const input = parseFlags(args.slice(2))
+    for (const flag of input.keys()) if (flag !== "--case") throw new Error(`Unknown option for run file: ${flag}`)
+    const name = input.get("--case")
+    return {
+      scope: name === undefined ? file : `${file} / ${name}`,
+      steps: runFileSelection(file, name, platform),
+      notVerified: ["unselected tests and checks; full verification", ...NEVER],
+    }
+  }
+  if (layer !== "gate" && layer !== "unit" && layer !== "integration" && layer !== "system" && layer !== "e2e")
+    return undefined
+  const input = parseFlags(args.slice(1))
+  for (const flag of input.keys())
+    if (!RUN_LAYER_FLAGS.has(flag)) throw new Error(`Unknown option for run ${layer}: ${flag}`)
+  const file = input.get("--file")
+  const name = input.get("--case")
+  if (file !== undefined) {
+    if (input.has("--package")) throw new Error("--file cannot be combined with --package")
+    const scope = name === undefined ? file : `${file} / ${name}`
+    return {
+      scope,
+      steps: runFileSelection(file, name, platform),
+      notVerified: ["unselected tests and checks; full verification", ...NEVER],
+    }
+  }
+  if (name !== undefined) throw new Error("--case requires --file")
+  const pkg = input.get("--package") ?? "all"
+  return {
+    scope: pkg === "all" ? layer : `${pkg}/${layer}`,
+    steps: runLayerSelection(layer, pkg, platform),
+    notVerified: ["unselected packages and layers; full verification", ...NEVER],
+  }
+}
+
 export function select(args: string[], platform: NodeJS.Platform = process.platform): Selection {
   const [command] = args
-  const never = [
-    "L4 named development and real model checks",
-    "separate delivery diff secret scan and historical audits",
-  ]
+  if (command === "run") {
+    const selection = selectRun(args.slice(1), platform)
+    if (!selection) throw new Error("Invalid verification command. Use scripts/ci/verify.sh --list.")
+    return selection
+  }
   if (args.length === 1) {
     if (command === "gate")
-      return { scope: command, steps: l0, notVerified: ["L1–L3 and native host checks", ...never] }
+      return { scope: command, steps: l0, notVerified: ["L1–L3 and native host checks", ...NEVER] }
     if (command === "e2e")
       return {
         scope: command,
         steps: layerSteps("e2e", "all"),
-        notVerified: ["static, unit, integration and native host checks", ...never],
+        notVerified: ["static, unit, integration and native host checks", ...NEVER],
       }
     if (command === "full" || command === "ci-local") {
       const [first, ...remaining] = slow(platform)
@@ -150,7 +358,7 @@ export function select(args: string[], platform: NodeJS.Platform = process.platf
             command === "ci-local" ? requireStep(step, "install") : step,
           ),
         ],
-        notVerified: never,
+        notVerified: [...NEVER],
       }
     }
   }
@@ -158,30 +366,33 @@ export function select(args: string[], platform: NodeJS.Platform = process.platf
     return {
       scope: `CI ${args[1]}`,
       steps: jobSteps(args[1], platform),
-      notVerified: ["checks outside this CI job", ...never],
+      notVerified: ["checks outside this CI job", ...NEVER],
     }
   if (command === "check" && args.length >= 3 && args.length % 2 === 1) {
     const input = new Map<string, string>()
     for (let i = 1; i < args.length; i += 2) {
       const flag = args[i]
+      const value = args[i + 1]
+      if (flag === undefined || value === undefined)
+        throw new Error("Invalid verification command. Use scripts/ci/verify.sh --list.")
       if (input.has(flag)) throw new Error(`Duplicate verification option: ${flag}`)
-      input.set(flag, args[i + 1])
+      input.set(flag, value)
     }
     const file = input.get("--file")
     const name = input.get("--case")
     if (file && input.size === (name === undefined ? 1 : 2))
       return {
         scope: name === undefined ? file : `${file} / ${name}`,
-        steps: [{ id: file, ...selectTestFile(root, file, name) }],
-        notVerified: ["unselected tests and checks; full verification", ...never],
+        steps: runFileSelection(file, name, platform),
+        notVerified: ["unselected tests and checks; full verification", ...NEVER],
       }
     const pkg = input.get("--package") ?? "all"
     const layer = input.get("--layer")
     if (layer && input.size === (input.has("--package") ? 2 : 1))
       return {
         scope: `${pkg}/${layer}`,
-        steps: layer === "gate" && pkg === "all" ? l0 : layerSteps(layer, pkg),
-        notVerified: ["unselected packages and layers; full verification", ...never],
+        steps: layer === "gate" && pkg === "all" ? l0 : integrationSelection(layer, pkg, platform),
+        notVerified: ["unselected packages and layers; full verification", ...NEVER],
       }
   }
   throw new Error("Invalid verification command. Use scripts/ci/verify.sh --list.")
@@ -447,47 +658,79 @@ export async function runVerification(
   const passed = new Set<string>()
   let failed = false
   let blocked = false
-  for (const step of selection.steps) {
-    if (step.na) {
-      log(`N/A ${step.id}: ${step.na}`)
-      unchecked.push(`${step.id} (N/A)`)
-      continue
-    }
-    const missing = step.requires?.filter((id) => !passed.has(id)) ?? []
-    if (missing.length) {
-      const reason = `requires successful ${missing.join(", ")}`
-      blocked = true
-      log(`BLOCKED ${step.id}: ${reason}`)
-      unchecked.push(`${step.id} (BLOCKED: ${reason})`)
-      continue
-    }
-    log(
-      `RUN ${step.id} [${step.cwd ?? "."}]: ${[...step.command, ...(step.glob ? [step.glob] : [])].map((part) => JSON.stringify(part)).join(" ")}`,
+
+  const unavailable = (step: Step, result: Observation) =>
+    result.code === null ||
+    (step.prerequisite && result.code !== 0) ||
+    /Executable doesn't exist|Cannot find package ['"](?:playwright|@playwright\/test)|command not found|unable to determine executable/i.test(
+      result.output,
     )
-    const result = await execute(step)
-    if (result.code === null && result.output) log(`${step.id}: ${result.output}`)
-    if (
-      result.code === null ||
-      (step.prerequisite && result.code !== 0) ||
-      /Executable doesn't exist|Cannot find package ['"](?:playwright|@playwright\/test)|command not found|unable to determine executable/i.test(
-        result.output,
-      )
-    ) {
+
+  const record = (step: Step, result: Observation) => {
+    if (unavailable(step, result)) {
       blocked = true
       unchecked.push(`${step.id} (BLOCKED)`)
       log(
         `BLOCKED ${step.id}: required tools or host capabilities are unavailable; check the diagnostics and prerequisites`,
       )
-    } else {
-      const reason = result.code === 0 ? evidenceFailure(step, result.output) : `exit ${result.code}`
-      if (reason) {
-        failed = true
-        unchecked.push(`${step.id} (FAIL)`)
-        log(`FAIL ${step.id}: ${reason}`)
-      } else {
-        passed.add(step.id)
-        log(`PASS ${step.id}`)
+      return
+    }
+    const reason = result.code === 0 ? evidenceFailure(step, result.output) : `exit ${result.code}`
+    if (reason) {
+      failed = true
+      unchecked.push(`${step.id} (FAIL)`)
+      log(`FAIL ${step.id}: ${reason}`)
+      return
+    }
+    passed.add(step.id)
+    log(`PASS ${step.id}`)
+  }
+
+  const runLine = (step: Step) =>
+    log(
+      `RUN ${step.id} [${step.cwd ?? "."}]: ${[...step.command, ...(step.glob ? [step.glob] : [])].map((part) => JSON.stringify(part)).join(" ")}`,
+    )
+
+  const batches: Step[][] = []
+  for (const step of selection.steps) {
+    const last = batches.at(-1)
+    if (step.parallelGroup && last?.[0]?.parallelGroup === step.parallelGroup) last.push(step)
+    else batches.push([step])
+  }
+
+  for (const batch of batches) {
+    const parallel = batch.length > 1
+    const runnable: Step[] = []
+    for (const step of batch) {
+      if (step.na) {
+        log(`N/A ${step.id}: ${step.na}`)
+        unchecked.push(`${step.id} (N/A)`)
+        continue
       }
+      const missing = step.requires?.filter((id) => !passed.has(id)) ?? []
+      if (missing.length) {
+        const reason = `requires successful ${missing.join(", ")}`
+        blocked = true
+        log(`BLOCKED ${step.id}: ${reason}`)
+        unchecked.push(`${step.id} (BLOCKED: ${reason})`)
+        continue
+      }
+      runLine(step)
+      runnable.push(step)
+    }
+    if (!runnable.length) continue
+    if (!parallel) {
+      const step = runnable[0]
+      if (!step) continue
+      const result = await execute(step)
+      if (result.code === null && result.output) log(`${step.id}: ${result.output}`)
+      record(step, result)
+      continue
+    }
+    const results = await Promise.all(runnable.map(async (step) => ({ step, result: await execute(step) })))
+    for (const { step, result } of results) {
+      if (result.code === null && result.output) log(`${step.id}: ${result.output}`)
+      record(step, result)
     }
   }
   log(`RESULT: ${failed ? "FAIL" : blocked ? "BLOCKED" : "PASS"} (${selection.scope})`)
@@ -495,25 +738,46 @@ export async function runVerification(
   return failed ? 1 : blocked ? 2 : 0
 }
 
-function list() {
+export function list(): void {
+  console.log("Usage: scripts/ci/verify.sh <command> [options]")
+  console.log("")
+  console.log("Layers (pick the smallest layer that answers the question):")
+  console.log("  run gate                  Static quality gates (L0): typecheck, lint, format, test isolation, CSS")
+  console.log("  run unit                  Unit tests (L1), all packages in parallel")
+  console.log("  run integration           Routine integration (L2a), default dev sandbox, no elevation")
+  console.log("  run system                System integration (L2b), needs real PTY/OS sandbox/process table")
+  console.log("  run e2e                   End-to-end (L3)")
+  console.log("  run file <path> [--case '<suite > ... > test name>']   One exact test file / case")
+  console.log("")
+  console.log("Packages per layer:")
   console.log(
-    "Usage: scripts/ci/verify.sh --list | gate | check [--package <name|all>] --layer <gate|unit|integration|e2e> | e2e | full",
+    `  unit:        ${planLayer("unit", "all")
+      .map(({ pkg }) => pkg)
+      .join(", ")}`,
   )
   console.log(
-    "       scripts/ci/verify.sh check --file <repository-relative file> [--case '<suite > ... > test name>']",
+    `  integration: ${routineIntegration("all")
+      .map(({ cwd }) => cwd?.replace("packages/", ""))
+      .join(", ")}`,
   )
-  for (const layer of layers)
-    console.log(
-      `${layer}: ${planLayer(layer, "all")
-        .map(({ pkg }) => pkg)
-        .join(", ")}, all`,
-    )
+  console.log("  system:      ellamaka-devtools, opencode, ellamaka-cordis")
+  console.log(
+    `  e2e:         ${planLayer("e2e", "all")
+      .map(({ pkg }) => pkg)
+      .join(", ")}`,
+  )
+  console.log("")
+  console.log("Selectors: run <layer> --package <name> (not for gate); run file <path> [--case '<suite > ... > name>']")
+  console.log("           --dry-run prints the planned steps without executing them")
+  console.log("Legacy: gate, e2e, check --package <name> --layer <unit|integration|e2e>, check --file <path> [--case]")
   console.log(
     "CI only: job checks|slow|e2e. bun run ci:local prepares dependencies and Chromium before the applicable tests.",
   )
   console.log(
-    "Prerequisites: repository-pinned Bun and frozen dependencies, Node and ripgrep; Playwright Chromium for App e2e; sandbox-exec (macOS) or the Linux DSH sandbox preparation for full.",
+    "Prerequisites: repository-pinned Bun and frozen dependencies, Node and ripgrep; Playwright Chromium for App e2e; sandbox-exec (macOS) or the Linux DSH sandbox preparation for system.",
   )
+  console.log("")
+  console.log("full verification steps:")
   for (const step of select(["full"]).steps)
     console.log(
       `  ${step.id}: ${step.command.join(" ")}${step.glob ? " " + step.glob : ""}${step.na ? ` (${step.na})` : ""}`,
@@ -541,24 +805,49 @@ async function main(args: string[]) {
     )
     return 0
   }
+  const dryRun = args.includes("--dry-run")
+  const effective = args.filter((arg) => arg !== "--dry-run")
   let selection: Selection
   try {
-    selection = select(args)
+    selection = select(effective)
   } catch (error) {
     console.error(`FAIL: ${error instanceof Error ? error.message : "invalid verification arguments"}`)
     console.error("Not Verified: no verification steps selected or executed")
     return 1
   }
+  if (dryRun) {
+    console.log(`Plan: ${selection.scope}`)
+    for (const step of selection.steps) {
+      const command = [...step.command, ...(step.glob ? [step.glob] : [])].map((part) => JSON.stringify(part)).join(" ")
+      console.log(
+        `  ${step.id} [${step.cwd ?? "."}]: ${command}${step.na ? ` (N/A: ${step.na})` : ""}${step.requires ? ` (requires: ${step.requires.join(", ")})` : ""}${step.parallelGroup ? ` (parallel: ${step.parallelGroup})` : ""}`,
+      )
+    }
+    console.log(`Not Verified: ${selection.notVerified.join("; ")}`)
+    return 0
+  }
   selection.steps = selection.steps.map((step) =>
     step.cases === "turbo" ? { ...step, expectedPackages: packageCiNames() } : step,
   )
-  const identity = Bun.spawnSync(["git", "--no-optional-locks", "-C", root, "rev-parse", "--verify", "HEAD"])
-  const worktree = Bun.spawnSync(["git", "--no-optional-locks", "-C", root, "status", "--porcelain"])
-  if (identity.exitCode !== 0 || worktree.exitCode !== 0)
-    throw new Error("Cannot confirm the source checkout and candidate identity")
-  console.log(
-    `Candidate: ${identity.stdout.toString().trim()} | ${worktree.stdout.length ? "dirty (local debug, not formal evidence)" : "clean"} | ${process.platform}/${process.arch} | ${root}`,
-  )
+  const envSha = process.env.ELLAMAKA_VERIFY_CANDIDATE_SHA
+  const envState = process.env.ELLAMAKA_VERIFY_CANDIDATE_STATE
+  let sha: string
+  let stateLabel: string
+  if (envSha !== undefined || envState !== undefined) {
+    if (!envSha || !/^[0-9a-f]{40}$/.test(envSha)) throw new Error("Invalid ELLAMAKA_VERIFY_CANDIDATE_SHA metadata")
+    if (envState !== "clean" && envState !== "dirty-snapshot")
+      throw new Error("Invalid ELLAMAKA_VERIFY_CANDIDATE_STATE metadata")
+    sha = envSha
+    stateLabel = envState === "clean" ? "clean (snapshot)" : "dirty-snapshot (local debug, not formal evidence)"
+  } else {
+    const identity = Bun.spawnSync(["git", "--no-optional-locks", "-C", root, "rev-parse", "--verify", "HEAD"])
+    const worktree = Bun.spawnSync(["git", "--no-optional-locks", "-C", root, "status", "--porcelain"])
+    if (identity.exitCode !== 0 || worktree.exitCode !== 0)
+      throw new Error("Cannot confirm the source checkout and candidate identity")
+    sha = identity.stdout.toString().trim()
+    stateLabel = worktree.stdout.length ? "dirty (local debug, not formal evidence)" : "clean"
+  }
+  console.log(`Candidate: ${sha} | ${stateLabel} | ${process.platform}/${process.arch} | ${root}`)
   const parent = realpathSync(resolve(process.env.ELLAMAKA_VERIFY_TEMP_PARENT ?? tmpdir()))
   if (parent === root || parent.startsWith(root + "/"))
     throw new Error("Verification scratch root must be outside the checkout")

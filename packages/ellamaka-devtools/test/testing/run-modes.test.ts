@@ -106,6 +106,19 @@ describe("planning mode expansion", () => {
     expect([...collected]).toEqual([...collected].sort())
   })
 
+  test("integration-pty and integration-sandbox list only their system-capability suites", () => {
+    const root = makeTestRoot([...INTEGRATION, ...FAST])
+    expect(planning("integration-pty", root)).toContain("test/server/httpapi-listen-pty.test.ts")
+    expect(planning("integration-pty", root)).toContain("test/server/httpapi-pty-session.test.ts")
+    expect(planning("integration-sandbox", root)).toEqual(["test/server/dsh-single-port.test.ts"])
+    expect(buildCommand("integration-routine", planning("integration-routine", root)).join(" ")).toContain(
+      "dsh-single-port",
+    )
+    expect(buildCommand("integration-routine", planning("integration-routine", root)).join(" ")).toContain(
+      "httpapi-listen-pty",
+    )
+  })
+
   test("unit directories keep *-integration.test.ts files out of their plan output", () => {
     const root = makeTestRoot([...FAST])
     writeFileSync(join(root, "util", "process-integration.test.ts"), "test('x', () => {})")

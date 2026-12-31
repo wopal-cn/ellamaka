@@ -13,11 +13,19 @@ function bunOptions(script: string) {
   const selected: string[] = []
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]
+    if (token === undefined) continue
     const flag = token.split("=", 1)[0]
+    if (flag === undefined) continue
     if (flag === "--force-exit") selected.push(flag)
     if (!BUN_VALUE_FLAGS.has(flag)) continue
     if (token.includes("=")) selected.push(token)
-    else if (tokens[index + 1]) selected.push(token, tokens[++index])
+    else {
+      const next = tokens[index + 1]
+      if (next !== undefined) {
+        selected.push(token, next)
+        index++
+      }
+    }
   }
   return selected
 }

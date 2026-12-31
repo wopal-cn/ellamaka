@@ -9,7 +9,7 @@
     "test": "bun test",
     "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-core}\" && bun test --timeout 30000 --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-core}\"/junit.xml",
     "typecheck": "tsgo --noEmit",
-    "test:unit": "bun test"
+    "test:unit": "bun test --timeout 30000"
   },
   "exports": {
     "./*": "./src/*.ts"

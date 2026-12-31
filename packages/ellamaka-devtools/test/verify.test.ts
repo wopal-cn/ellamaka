@@ -37,7 +37,7 @@ async function waitForFile(path: string, timeoutMs = 5_000) {
 }
 
 test("selects only supported scopes and preserves explicit package selection", () => {
-  expect(select(["check", "--package", "wopalspace", "--layer", "integration"])).toMatchObject({
+  expect(select(["run", "integration", "--package", "wopalspace"])).toMatchObject({
     steps: [{ id: "wopalspace:integration" }],
   })
   expect(() => select(["check", "--package", "ellamaka-app", "--layer", "integration"])).toThrow()
@@ -51,31 +51,125 @@ test("selects only supported scopes and preserves explicit package selection", (
   ])
 })
 
-test("selects an exact repository test file and anchors a literal Bun case name", () => {
+test("run selects each documented layer and never bundles them into a fast group", () => {
+  expect(select(["run", "gate"]).steps.map((step) => step.id)).toEqual([
+    "typecheck",
+    "test-isolation",
+    "lint",
+    "format-check",
+    "css-check",
+  ])
+  expect(() => select(["run", "gate", "--package", "opencode"])).toThrow(/repository-wide/)
+  expect(select(["run", "unit", "--package", "opencode"]).steps.map(({ id }) => id)).toEqual(["opencode:unit"])
+  expect(select(["run", "unit"]).steps.every((step) => step.parallelGroup === "unit")).toBe(true)
+  expect(select(["run", "integration", "--package", "opencode"]).steps.map(({ id }) => id)).toEqual([
+    "opencode:integration:routine",
+  ])
+  expect(select(["run", "integration"]).steps.map(({ id }) => id)).toEqual([
+    "opencode:integration:routine",
+    "ellamaka-cordis:integration:routine",
+    "ellamaka-devtools:integration:routine",
+    "wopalspace:integration",
+    "wopal-gateway-client:integration",
+  ])
+  expect(select(["run", "system", "--package", "opencode"], "darwin").steps.map(({ id }) => id)).toEqual([
+    "pty",
+    "opencode:integration:pty",
+    "dsh-sandbox",
+    "opencode:integration:sandbox",
+  ])
+  expect(select(["run", "system", "--package", "ellamaka-cordis"], "darwin").steps.map(({ id }) => id)).toEqual([
+    "dsh-sandbox",
+    "ellamaka-cordis:integration:sandbox",
+  ])
+  expect(select(["run", "e2e"]).steps.map(({ id }) => id)).toEqual(["opencode:e2e", "ellamaka-app:e2e"])
+  expect(() => select(["fast"])).toThrow()
+  expect(() => select(["run", "unit", "--bogus"])).toThrow()
+  expect(() => select(["run", "unit", "--case", "x"])).toThrow(/requires --file/)
+})
+
+test("run file selects one test file or case and validates it", () => {
   const path = "packages/ellamaka-devtools/test/verify.test.ts"
-  const selection = select(["check", "--file", path, "--case", "outer > handles a.b?"])
+  const selection = select(["run", "file", path, "--case", "outer > handles a.b?"])
   expect(selection.steps).toHaveLength(1)
   const step = selection.steps[0]!
   expect(step.cwd).toBe("packages/ellamaka-devtools")
   expect(step.command).toContain("./test/verify.test.ts")
   expect(step.command).toContain("^outer(?: | > )handles a\\.b\\?$")
-  expect(() =>
-    select(["check", "--file", "packages/ellamaka-devtools/../ellamaka-devtools/test/verify.test.ts"]),
-  ).toThrow()
-  expect(() => select(["check", "--file", "packages/ellamaka-devtools/test/not-found.test.ts"])).toThrow()
-  expect(() => select(["check", "--case", "something without a file"])).toThrow()
+  expect(() => select(["run", "file", "packages/ellamaka-devtools/test/not-found.test.ts"])).toThrow()
+  expect(select(["run", "unit", "--file", path]).steps).toHaveLength(1)
+  expect(() => select(["run", "unit", "--file", path, "--package", "opencode"])).toThrow()
+})
+
+test("system group keeps probes out of routine integration and runs them with matching capability", () => {
+  const ids = new Set(select(["run", "integration"], "darwin").steps.map(({ id }) => id))
+  expect(ids).not.toContain("process-inspection")
+  expect(ids).not.toContain("pty")
+  expect(ids).not.toContain("dsh-sandbox")
+  expect(ids).not.toContain("opencode:integration:pty")
+  expect(ids).not.toContain("opencode:integration:sandbox")
+  expect(ids).toContain("opencode:integration:routine")
+  expect(ids).toContain("ellamaka-devtools:integration:routine")
+  const system = select(["run", "system"], "darwin").steps.map(({ id }) => id)
+  expect(system).toEqual(
+    expect.arrayContaining([
+      "process-inspection",
+      "ellamaka-devtools:integration:processes",
+      "pty",
+      "opencode:integration:pty",
+      "dsh-sandbox",
+      "opencode:integration:sandbox",
+    ]),
+  )
+})
+
+test("system group blocks only the process checks when process inspection is unavailable", async () => {
+  const routine = select(["run", "integration", "--package", "ellamaka-devtools"], "darwin")
+  expect(routine.steps.map(({ id }) => id)).toEqual(["ellamaka-devtools:integration:routine"])
+  const selection = select(["run", "system", "--package", "ellamaka-devtools"], "darwin")
+  expect(selection.steps.map(({ id }) => id)).toEqual(["process-inspection", "ellamaka-devtools:integration:processes"])
+  const calls: string[] = []
+  const lines: string[] = []
+  const result = await runVerification(
+    selection,
+    async (step) => {
+      calls.push(step.id)
+      return step.id === "process-inspection"
+        ? { code: 1, output: "Cannot read a real process table" }
+        : { code: 0, output: "1 pass\n0 fail\nRan 1 test across 1 file." }
+    },
+    (line) => lines.push(line),
+  )
+  expect(result).toBe(2)
+  expect(new Set(calls)).toEqual(new Set(["process-inspection"]))
+  expect(lines.at(-1)).toContain("ellamaka-devtools:integration:processes (BLOCKED")
+  const file = "packages/ellamaka-devtools/test/dev/processes-integration.test.ts"
+  expect(select(["run", "file", file]).steps.map(({ id }) => id)).toEqual(["process-inspection", file])
+})
+
+test("selects an exact repository test file and anchors a literal Bun case name", () => {
+  const path = "packages/ellamaka-devtools/test/verify.test.ts"
+  const selection = select(["run", "file", path, "--case", "outer > handles a.b?"])
+  expect(selection.steps).toHaveLength(1)
+  const step = selection.steps[0]!
+  expect(step.cwd).toBe("packages/ellamaka-devtools")
+  expect(step.command).toContain("./test/verify.test.ts")
+  expect(step.command).toContain("^outer(?: | > )handles a\\.b\\?$")
+  expect(() => select(["run", "file", "packages/ellamaka-devtools/../ellamaka-devtools/test/verify.test.ts"])).toThrow()
+  expect(() => select(["run", "file", "packages/ellamaka-devtools/test/not-found.test.ts"])).toThrow()
+  expect(() => select(["run", "file", "packages/ellamaka-devtools/test/verify.test.ts", "--case"])).toThrow()
   const passingCase = "(pass) outer > handles a.b? [0.15ms]\n1 pass\n0 fail\nRan 1 test across 1 file."
   expect(evidenceFailure(step, passingCase)).toBeUndefined()
   expect(evidenceFailure(step, passingCase.replace("1 pass", "2 pass").replace("1 test", "2 tests"))).toBeDefined()
   expect(evidenceFailure(step, passingCase.replace("outer > handles a.b?", "outer handles a.b?"))).toBeDefined()
-  const wholeFile = select(["check", "--file", path]).steps[0]!
+  const wholeFile = select(["run", "file", path]).steps[0]!
   expect(evidenceFailure(wholeFile, passingCase.replace("1 file", "2 files"))).toContain("exactly one test file")
 })
 
 test("Playwright point runs require the complete browser test title and exactly one pass", () => {
   const file = "packages/ellamaka-app/e2e/regression/workbench-chat-reliability.spec.ts"
   const name = "Workbench chat reliability (V02/V03/T04/T05/T08) > a specific case"
-  const step = select(["check", "--file", file, "--case", name]).steps[0]!
+  const step = select(["run", "file", file, "--case", name]).steps[0]!
   expect(step.command.slice(0, 3)).toEqual(["bun", "run", "test:e2e"])
   const report =
     "[1/1] [chromium] › e2e/regression/workbench-chat-reliability.spec.ts:90:3 › Workbench chat reliability (V02/V03/T04/T05/T08) › a specific case\n  1 passed (2.4s)"
@@ -85,7 +179,7 @@ test("Playwright point runs require the complete browser test title and exactly 
 })
 
 test("zero cases and unexecuted commands cannot produce PASS", async () => {
-  const command = select(["check", "--package", "wopalspace", "--layer", "integration"])
+  const command = select(["run", "integration", "--package", "wopalspace"])
   const capture: string[] = []
   for (const observation of [
     { code: 0, output: "0 pass\nRan 0 tests across 0 files." },

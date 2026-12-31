@@ -128,7 +128,11 @@ describe("ci workflow — jobs", () => {
     const job = getJob(ci, "slow")
     expect(job.strategy).toBeUndefined()
     expectStepOrder(job, "slow", ["bun install", "verify.sh job slow"])
-    expect(verificationSteps("slow").map(({ id }) => id)).toEqual(["dsh-sandbox", "dsh-tools"])
+    expect(verificationSteps("slow").map(({ id }) => id)).toEqual([
+      "dsh-sandbox",
+      "dsh-tools",
+      "opencode:integration:sandbox",
+    ])
     const step = jobSteps(job, "slow").find((item) => item.run?.includes("verify.sh job slow"))
     expect(step?.if).toBeUndefined()
     expect(step?.["continue-on-error"]).toBeUndefined()
