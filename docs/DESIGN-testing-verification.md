@@ -38,7 +38,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | `opencode:integration:pty` | 真实 PTY（`pty` 探针） | 提供 PTY 的环境，Linux CI 优先 |
 | `opencode:integration:sandbox`、`ellamaka-cordis:integration:sandbox`、`dsh-tools` | OS 沙箱（`dsh-sandbox` 探针） | Linux：通过 `prepare-dsh-sandbox.sh` 真实探针的 CI；macOS：宿主权限下的 `sandbox-exec` |
 
-能力探测失败时只 `BLOCKED` 依赖该能力的组，其余组照常运行，全量结果不因此报绿。本机默认沙箱不提供这些能力时，不得自行提权重试；`system` 优先交给具备能力的已授权 LAN CI（首个目标为 Spark Linux/ARM64），确需本机宿主能力时只为匹配组申请审批。macOS 专属能力不能由 Linux 结果代替。`system` 组不以提升宿主权限作为默认选项；等局域网 CI 的实测效率确定后再定默认执行位置。
+各组执行前先做一次能力检查：试读系统进程列表（`process-inspection`）、试开一个真实终端会话（`pty`）、试启用一次 OS 沙箱（`dsh-sandbox`）。检查失败只让依赖该能力的组 `BLOCKED`，其余组照常运行，全量不因此报绿。默认沙箱里这些检查会失败，因为普通权限进程不允许读系统进程表、开 PTY 或启用 `sandbox-exec`；这不是测试或代码的问题，不得借此提权重试。`system` 优先交给具备能力的已授权 LAN CI（首个目标为 Spark Linux/ARM64）；只有 macOS 才有的能力在 macOS 宿主机上按组申请宿主权限。平台证据不能互替。`system` 组不以提升宿主权限作为默认选项；等局域网 CI 的实测效率确定后再定默认执行位置。
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。根 `test:unit` 的包清单含 `ellamaka-release`，其 `test:unit` 以 `--path-ignore-patterns="**/*-integration.test.ts"` 只运行非集成测试（含从引擎脚本目录迁入的 `test/model-catalog.test.ts`）；release 不声明 integration/e2e 层。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 

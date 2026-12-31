@@ -129,9 +129,9 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 - **唯一入口**：`scripts/ci/verify.sh` —— `run gate`（L0）、`run unit`（L1）、`run integration`（L2a）、`run system`（L2b）、`run e2e`（L3）。`--package <name>`（`gate` 不支持）收窄到某个包；`run file <path> [--case '<name>']` 跑单个文件或用例；`--list` 看每层含哪些包，`--dry-run` 看计划步骤。
 - **最小够用层**：单个文件或用例 → `run file`；单个包 → `run <layer> --package <pkg>`；跨包、共享测试基座、交付或合并前 → `full`。
-- **在哪跑、什么权限**：`gate`、`unit`、`integration`、`e2e` 在本机默认沙箱按默认权限运行，不提权。`system` 依赖真实系统能力（进程表、PTY、OS 沙箱），探针失败报 `BLOCKED` 表示环境缺少该能力，不是产品失败——不得提权或换环境重试。
-- **`system` 在匹配环境跑**：Linux 能力交给已授权的局域网 CI（Spark，Linux/ARM64）；macOS 专属能力在 macOS 宿主按组申请宿主审批。执行位置不改变测试定义与通过标准；Linux 结果不能替代 macOS 或 Windows 证据。
-- **如实报告**：写明候选（干净提交或标明的调试快照）、环境与权限、实际执行范围、每个 `BLOCKED` 或未运行项；任一必跑组被跳过或阻断时，`full` 不算通过。
+- **在哪跑、什么权限**：`gate`、`unit`、`integration`、`e2e` 在本机不用任何提权就能跑。`system` 要的是真实的系统功能：读系统进程列表、开终端会话（PTY）、真正启用操作系统沙箱。这些功能在默认沙箱里用不了（只有普通权限的进程跑不了），报 `BLOCKED` 说明当前环境没这个条件，不是测试或代码坏了。不要为了它去提权或在别的环境重跑。
+- **`system` 去有相应能力的环境跑**：Linux 能提供的系统功能交给已授权的局域网 CI（Spark，Linux/ARM64）；只有 macOS 才有的能力，在本机 macOS 上按组申请一次宿主权限。换个环境跑不改测试内容和通过标准；Linux 上跑过不能当作 macOS 或 Windows 的证据。
+- **如实报告**：写清候选（干净提交或标明的调试快照）、在哪跑、什么权限、跑了哪些、哪些 `BLOCKED` 或没跑；必跑的部分有跳过或阻断时，`full` 不算通过。
 
 ### Test Isolation Rules
 

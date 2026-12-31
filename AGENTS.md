@@ -130,10 +130,9 @@ Widen verification to the risk boundary instead of running the whole suite after
 
 - **One entry**: `scripts/ci/verify.sh` — `run gate` (L0), `run unit` (L1), `run integration` (L2a), `run system` (L2b), `run e2e` (L3). `--package <name>` (not `gate`) narrows a layer; `run file <path> [--case '<name>']` runs one file or case; `--list` shows packages per layer, `--dry-run` the planned steps.
 - **Smallest sufficient layer**: one file or case → `run file`; one package → `run <layer> --package <pkg>`; cross-package, shared test infrastructure, or delivery/merge → `full`.
-- **Where and with what permission**: `gate`, `unit`, `integration`, `e2e` run on this machine in the default sandbox with default permissions; no elevation. `system` needs real system capabilities (process table, PTY, OS sandbox); a failed probe reports `BLOCKED` — an environment gap, not a failure — and must not be retried by elevating or switching environments.
-- **`system` runs in a matching environment**: Linux capabilities on the authorized LAN CI (Spark, Linux/ARM64); macOS-only capabilities on the macOS host with per-group host approval. Execution location does not change test definitions or pass criteria, and Linux results never replace macOS or Windows evidence.
-- **Report the facts**: name the candidate (clean commit or marked debug snapshot), environment and permissions, executed scope, and every `BLOCKED` or unrun item; `full` does not pass while a required group was skipped or blocked.
-
+- **Where and with what permission**: `gate`, `unit`, `integration`, and `e2e` run on this machine without any elevation. `system` needs real system features — reading the OS process list, opening terminal sessions (PTY), and really enabling the OS sandbox. Those do not work inside the default sandbox (an ordinary-permission process is not allowed), so `BLOCKED` means the current environment lacks the condition, not that the test or code is broken. Do not elevate or rerun elsewhere just to get past it.
+- **`system` runs where that capability exists**: system features Linux provides go to the authorized LAN CI (Spark, Linux/ARM64); capabilities only macOS has are requested from the macOS host once per group. Changing environment does not change the test content or pass criteria; a run on Linux never counts as macOS or Windows evidence.
+- **Report the facts**: name the candidate (clean commit or marked debug snapshot), where and with what permission it ran, what ran, and every `BLOCKED` or unrun item; `full` does not pass while a required part was skipped or blocked.
 ### Test Isolation Rules
 
 These rules apply repository-wide. `bun run check:test-isolation` checks statically detectable violations;
