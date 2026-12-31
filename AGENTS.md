@@ -67,7 +67,7 @@ Keep these boundaries in mind when choosing an owner:
 
 Run package-local tests from their owning package. Repository-root test commands are reserved for the explicit cross-package orchestration and repository-wide gates listed above; see package rules and script help for the full matrix and artifact checks.
 
-Select supported checks with `scripts/ci/verify.sh --list`. Run layers by name: `run gate` (L0 static), `run unit` (L1, packages in parallel), `run integration` (L2a routine, default dev sandbox), `run system` (L2b, real PTY/OS sandbox/process table), `run e2e` (L3). Narrow with `--package <name>` (not for `gate`) or `run file <path> [--case '<name>']`; add `--dry-run` to see the plan first. `bun run ci:local` is the compatibility entry that prepares dependencies and Chromium.
+Run the smallest layer that proves the change with `scripts/ci/verify.sh --list`; `bun run ci:local` is the compatibility entry that prepares dependencies and Chromium. See [Verification Layers and Execution Environments](#verification-layers-and-execution-environments).
 
 ## Quality Gates
 
@@ -125,6 +125,14 @@ Widen verification to the risk boundary instead of running the whole suite after
 - The pre-commit hook runs the same lint and formatting judgements on the staged files plus the secret scan, and each check runs even when an earlier one fails. It reads the working tree, not the index: a partially staged file can be judged on content other than what is being committed. That gap is accepted; the fix is an explicit `bun run format` / `bun run lint:fix`, not a hook that rewrites the index.
 - Derived facts do not get a second copy. A package's integration test files are read from its own `package.json` `test:integration` script at scan time (`deriveIntegrationFiles`), so there is no gate-owned list to keep in sync. When a new file's layer must be known, add it to the script it already runs under; never to a parallel list.
 - TypeScript changes must typecheck. Package-local tests run from the owning package; repo-root runs are only the explicit cross-package orchestration or repository-wide gates above.
+
+### Verification Layers and Execution Environments
+
+- **One entry**: `scripts/ci/verify.sh` — `run gate` (L0), `run unit` (L1), `run integration` (L2a), `run system` (L2b), `run e2e` (L3). `--package <name>` (not `gate`) narrows a layer; `run file <path> [--case '<name>']` runs one file or case; `--list` shows packages per layer, `--dry-run` the planned steps.
+- **Smallest sufficient layer**: one file or case → `run file`; one package → `run <layer> --package <pkg>`; cross-package, shared test infrastructure, or delivery/merge → `full`.
+- **Where and with what permission**: `gate`, `unit`, `integration`, `e2e` run on this machine in the default sandbox with default permissions; no elevation. `system` needs real system capabilities (process table, PTY, OS sandbox); a failed probe reports `BLOCKED` — an environment gap, not a failure — and must not be retried by elevating or switching environments.
+- **`system` runs in a matching environment**: Linux capabilities on the authorized LAN CI (Spark, Linux/ARM64); macOS-only capabilities on the macOS host with per-group host approval. Execution location does not change test definitions or pass criteria, and Linux results never replace macOS or Windows evidence.
+- **Report the facts**: name the candidate (clean commit or marked debug snapshot), environment and permissions, executed scope, and every `BLOCKED` or unrun item; `full` does not pass while a required group was skipped or blocked.
 
 ### Test Isolation Rules
 

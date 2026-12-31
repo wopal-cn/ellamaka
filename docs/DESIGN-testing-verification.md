@@ -28,6 +28,18 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 
 `run` 按架构层直接选择：`gate`（L0）、`unit`（L1）、`integration`（L2a）、`system`（L2b）、`e2e`（L3）。不存在把多层打包成一个固定“快速验证”组的入口；Agent 按最小范围选跑：单文件 `run file`，单包 `run <层> --package`，跨包不带 `--package`，交付前再跑 `full`。`unit` 与 `integration` 的包间互相独立，可并行执行。`gate`、`e2e`、`check --package <包名> --layer <unit|integration|e2e>`、`check --file` 作为兼容别名保留，`--list` 只展示 `run` 形式。`--dry-run` 打印将执行的步骤与依赖关系后退出 0。
 
+### Layer Execution Environments
+
+`gate`、`unit`、`integration`、`e2e` 在本机默认沙箱按默认权限运行，不提权。`system` 需要真实进程表、PTY 或 OS 沙箱，按所需能力选执行环境：
+
+| 组 | 所需能力 | 执行环境 |
+| --- | --- | --- |
+| `ellamaka-devtools:integration:processes` | 真实进程表（`process-inspection`） | 提供进程表的 Linux CI 或宿主 |
+| `opencode:integration:pty` | 真实 PTY（`pty` 探针） | 提供 PTY 的环境，Linux CI 优先 |
+| `opencode:integration:sandbox`、`ellamaka-cordis:integration:sandbox`、`dsh-tools` | OS 沙箱（`dsh-sandbox` 探针） | Linux：通过 `prepare-dsh-sandbox.sh` 真实探针的 CI；macOS：宿主权限下的 `sandbox-exec` |
+
+能力探测失败时只 `BLOCKED` 依赖该能力的组，其余组照常运行，全量结果不因此报绿。本机默认沙箱不提供这些能力时，不得自行提权重试；`system` 优先交给具备能力的已授权 LAN CI（首个目标为 Spark Linux/ARM64），确需本机宿主能力时只为匹配组申请审批。macOS 专属能力不能由 Linux 结果代替。`system` 组不以提升宿主权限作为默认选项；等局域网 CI 的实测效率确定后再定默认执行位置。
+
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。根 `test:unit` 的包清单含 `ellamaka-release`，其 `test:unit` 以 `--path-ignore-patterns="**/*-integration.test.ts"` 只运行非集成测试（含从引擎脚本目录迁入的 `test/model-catalog.test.ts`）；release 不声明 integration/e2e 层。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 
 私有 `packages/ellamaka-devtools/` 承载开发编排、质量门禁、测试 runner 与契约生成；不进入产品运行时依赖或发布制品。其 unit 与 integration 可分别选择，不支持 e2e。两项根门禁自测委托包脚本并保留 Home preload；夜间 CI 与本地全量都在全部包测试之前执行门禁自测。指定报告根时，本包写入 `ellamaka-devtools/junit.xml`。

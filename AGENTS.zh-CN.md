@@ -67,7 +67,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 包内测试从所属 package 执行；仓库根只用于上表明确列出的跨包编排与全仓门禁。完整命令和制品验证方式看各包规范与脚本 help。
 
-从 `scripts/ci/verify.sh --list` 选择实际支持的检查组合。按层直接选跑：`run gate`（L0 静态门禁）、`run unit`（L1 单元，各包并行）、`run integration`（L2a 常规集成，默认开发沙箱）、`run system`（L2b 系统集成，需真实 PTY/系统沙箱/进程表）、`run e2e`（L3 端到端）；用 `--package <包名>`（`gate` 不支持）或 `run file <路径> [--case '<用例名>']` 收窄，加 `--dry-run` 先看计划。`bun run ci:local` 是准备依赖和浏览器的兼容命令。
+用 `scripts/ci/verify.sh --list` 选能证明本次改动的最小层；`bun run ci:local` 是准备依赖和浏览器的兼容命令。详见 [验证分层与执行环境](#verification-layers-and-execution-environments)。
 
 ## Quality Gates
 
@@ -87,7 +87,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 
 | 变更范围                                   | 验证方式                                                                                      |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| 单文件、无跨模块契约变化                   | 该文件的测试（`scripts/ci/verify.sh run file <路径>`）、`bun run lint:files <files>`、`bun run check:test-isolation -- --files <files>` |
+| 单文件、无跨模块契约变化                   | 该文件的测试（`scripts/ci/verify.sh run file <path>`）、`bun run lint:files <files>`、`bun run check:test-isolation -- --files <files>` |
 | 同一包内多个文件                           | 该包的 `test:ci`、`bun run lint`、`bun run format:check`                                      |
 | 跨包改动或类型契约变化                     | 以上再加 `bun run typecheck`                                                                  |
 | 测试基座、preload、门禁脚本、CI 配置或依赖 | `bun run check:test-isolation`、`bun run test:isolation-gate`                                 |
@@ -124,6 +124,14 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - 提交钩子对暂存文件运行同一套 lint 与格式化判定，并执行密钥扫描；任一项失败时其余检查仍会执行。钩子读工作区内容而非索引：部分暂存的文件可能按与提交内容不同的版本判定。该缺口是已接受的取舍，修复路径是显式运行 `bun run format` / `bun run lint:fix`，不接受改写索引的钩子。
 - 派生事实不存第二份。某包的集成测试文件在扫描时从其自身 `package.json` 的 `test:integration` 脚本读出（`deriveIntegrationFiles`），门禁不保留自己的清单来同步。需要让新文件的分层被识别时，把它加进它本来就该跑的脚本里，而不是另建一份平行清单。
 - 改 TypeScript 必须 typecheck 通过。包内测试从所属 package 运行；仓库根只运行上表明确列出的跨包编排或全仓门禁。
+
+### Verification Layers and Execution Environments
+
+- **唯一入口**：`scripts/ci/verify.sh` —— `run gate`（L0）、`run unit`（L1）、`run integration`（L2a）、`run system`（L2b）、`run e2e`（L3）。`--package <name>`（`gate` 不支持）收窄到某个包；`run file <path> [--case '<name>']` 跑单个文件或用例；`--list` 看每层含哪些包，`--dry-run` 看计划步骤。
+- **最小够用层**：单个文件或用例 → `run file`；单个包 → `run <layer> --package <pkg>`；跨包、共享测试基座、交付或合并前 → `full`。
+- **在哪跑、什么权限**：`gate`、`unit`、`integration`、`e2e` 在本机默认沙箱按默认权限运行，不提权。`system` 依赖真实系统能力（进程表、PTY、OS 沙箱），探针失败报 `BLOCKED` 表示环境缺少该能力，不是产品失败——不得提权或换环境重试。
+- **`system` 在匹配环境跑**：Linux 能力交给已授权的局域网 CI（Spark，Linux/ARM64）；macOS 专属能力在 macOS 宿主按组申请宿主审批。执行位置不改变测试定义与通过标准；Linux 结果不能替代 macOS 或 Windows 证据。
+- **如实报告**：写明候选（干净提交或标明的调试快照）、环境与权限、实际执行范围、每个 `BLOCKED` 或未运行项；任一必跑组被跳过或阻断时，`full` 不算通过。
 
 ### Test Isolation Rules
 
