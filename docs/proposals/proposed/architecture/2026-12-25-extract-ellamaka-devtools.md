@@ -140,6 +140,51 @@ packages/ellamaka-devtools/
 - **快照、隔离与缓存**：开发点跑可提交包含本次改动的源码快照，无须先提交或推送；正式交付以干净提交为准。在执行端核对来源，区分调试快照和交付候选；仅传验证所需的文件与 Git 信息，不传真实用户配置、凭据或本地依赖目录。局域网 CI 复用锁定工具链、浏览器及依赖缓存，镜像规格或依赖变化后更新；每次从独立工作区和隔离 Home 执行当前快照，不复用测试结果。用现有获授权的 Spark 连接，不改变宿主或业务服务配置，不以特权容器放宽测试条件。
 - **前置检查与结果**：按测试组验证所需能力，依赖该能力的组选不中或不能启动时按原因报告 `FAIL` 或 `BLOCKED`；缺运行条件时只阻断该组，不阻断不依赖它的检查。远程回传实际运行的范围、代码身份、环境、结果、日志及退出状态；点跑通过只代表所选范围，任一必跑组失败或未执行时不得报告全量通过。容器里的 Linux 系统沙箱必须通过真实隔离探针后才能执行及计入该组。
 
+### Completing LAN CI: Spark Remote Verification
+
+本提案的验证逻辑（L0/L1、L2a/L2b 分组、能力探测、`run` 层入口、`--dry-run`、`run file`、缺能力只阻本组、`BLOCKED` 语义）已经实现并在本机实跑通过。剩余工作是把 **Spark 局域网 CI** 补齐，使同一入口能在 Spark 上跑 `system` 等需要 Linux 能力的组，并让 Agent 在默认沙箱内就能提交它。
+
+#### 现状与差距
+
+- 已有：`scripts/ci/verify.sh` 的分层选择、L2a/L2b 分组、能力探测（`process-inspection` / `pty` / `dsh-sandbox`）、单文件/单用例选择、`--dry-run`、`--list`、`ELLAMAKA_VERIFY_CANDIDATE_SHA/STATE` 身份标记。
+- 没有：把候选代码送到 Spark、在 Spark 上调用同一入口、把结果和日志回传的远程入口；`.github/workflows/ci.yml` 也还是旧的三作业（`checks`/`slow`/`e2e`），没有接 `run` 入口和手动选跑。
+- 已验证：宿主权限下本机 `run system` 7 步全过（约 1 分钟）；默认沙箱里 `run system` 三项探针失败并如实 `BLOCKED`。
+
+#### 远程执行入口（`scripts/ci/remote.sh`）
+
+一个薄壳：只负责**送入候选、在 Spark 上调用 `scripts/ci/verify.sh`、回传结果与日志**，不重复验证逻辑，不维护第二套测试清单。
+
+- 用法：`scripts/ci/remote.sh <verify 参数...>`，参数原样交给 Spark 上的 `scripts/ci/verify.sh`，例如 `run system`、`run integration`、`run unit --package opencode`、`run file packages/opencode/test/server/httpapi-listen.test.ts --case '...'`、`full`、`--dry-run`。
+- 默认目标 `spark`（现有授权 SSH 连接，linux/aarch64）；`--target <name>` 可换另一台已授权机器。
+- 工具链与缓存在 Spark 上预置（Bun 锁定版本、Node、ripgrep、Playwright 浏览器、Bun install 缓存）；镜像规格或依赖变化时由同一个入口更新。源码每次都从独立工作区开始，不复用上一次的源码或结果。
+- 退出码与本地一致：0 PASS、1 FAIL、2 BLOCKED；远程回传范围、代码身份、环境、日志、成败与退出码。
+
+#### 候选代码的送入方式
+
+- 不要求先提交或推送：默认把当前工作树打成快照（含未提交改动），连同 `git rev-parse HEAD` 和 dirty 标记一起送到 Spark 的临时工作区；在 Spark 上执行 `git status` 校验来源，报告标为 `dirty-snapshot` 或 `clean`，与本地 `verify.ts` 的身份标记一致。
+- 只送验证所需内容：受跟踪文件加未跟踪文件（排除 `.git`、`node_modules`、构建产物、`.wopal-space/.tmp` 等）；不送真实用户配置、凭据或本地依赖目录。
+- 正式交付用干净提交跑（工作树干净且与 HEAD 一致时标 `clean`）；快照结果只算调试证据，不能顶替正式交付验证。
+
+#### 隔离、缓存与并发
+
+- 每次运行在 Spark 上新建临时工作区和隔离 Home（沿用 `verify.sh` 现有行为），结束清理工作区与进程；同一时刻允许一个活跃任务，后到者等待或明确报冲突。
+- 依赖缓存（`bun install` 缓存、Playwright 浏览器）跨运行复用，但**测试结果不复用**：每次真实重新执行用例，返回输出必须包含实际执行的用例数和文件数。
+- 不改变 Spark 宿主与业务服务配置；不以特权容器放宽测试条件（Linux 系统沙箱探针不通过就如实 `BLOCKED`，不能拿特权容器冒充）。
+
+#### GitHub CI 对齐
+
+- `.github/workflows/ci.yml` 保留夜间全量 + `workflow_dispatch`；作业不再各自维护测试清单，改为调用同一 `scripts/ci/verify.sh` 入口（如 `job checks/slow/e2e` 映射到对应层的定义，或直接 `run` 各层）。
+- `workflow_dispatch` 增加手动选跑参数（层 / 包 / 文件 / 用例），与本机、Spark 共用同一参数集；`ci-workflow.test.ts` 与 `ci-local-parity-integration.test.ts` 同步断言。
+
+#### 后续工作清单（完成本提案所需的全部剩余项）
+
+1. **远程入口**：新增 `scripts/ci/remote.sh`（送入快照 → Spark 上跑 `verify.sh` → 回传结果/日志/退出码），并在 `scripts/README.md` 与 `docs/DESIGN-testing-verification.md` 登记它。
+2. **Spark 环境**：确认/准备 Spark 上的工具链与缓存（Bun 锁定版本、Node、ripgrep、Playwright 浏览器），记录一次冷/热耗时；验证 Linux 沙箱探针（`prepare-dsh-sandbox.sh` 在 Spark 容器内真实探针）与 PTY 是否可用，不可用就如实记为 `BLOCKED` 并用符合条件的 Linux CI 补验。
+3. **Spark 实跑**：用统一入口在 Spark 上跑 `run system`、`run integration`、`run unit`、`run file`、`full`，记录端到端耗时；确认热运行复用工具链与依赖、不重新准备环境，且用例确实重新执行。
+4. **GitHub CI 对齐**：`.github/workflows/ci.yml` 接入 `run` 入口与 `workflow_dispatch` 手动选跑；更新 `ci-workflow.test.ts`、`ci-local-parity-integration.test.ts`。
+5. **默认执行方式决定**：拿到 Spark 与本机提权两种路径的实测耗时后，再决定 `system` 组默认走哪条（写进 `AGENTS.md` 与 `DESIGN-testing-verification.md`）；决定之前不写死默认。
+6. **验证与收口**：按验收第 9–11 项实跑取证（干净候选、隔离 Home、临时工作区），更新 `docs/DESIGN-testing-verification.md` 的可执行入口、适用环境与未覆盖范围；提交评审并走验收/集成。
+
 ## Design Decisions
 
 1. **开发工具与构建发布分属两个包，彻底移除引擎 script 目录**
