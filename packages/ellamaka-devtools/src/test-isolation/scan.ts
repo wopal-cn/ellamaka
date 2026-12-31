@@ -10,6 +10,7 @@
 import path from "node:path"
 import ts from "typescript"
 import { INTEGRATION_DIRS } from "../testing/run-tests"
+import { integrationScriptFiles } from "../testing/integration-scripts"
 import { ALLOWED_MODULE_REPLACERS, TISO010_WHITELIST, type RuleId } from "./rules"
 
 export type Violation = {
@@ -68,21 +69,14 @@ export function isIntegrationLayer(relative: string, integrationFiles?: Readonly
  */
 export function deriveIntegrationFiles(manifestText: string | undefined, packageDir: string): string[] {
   if (!manifestText) return []
-  let command: string | undefined
   try {
-    const manifest = JSON.parse(manifestText) as { scripts?: Record<string, string> }
-    command = manifest.scripts?.["test:integration"]
+    const { scripts } = JSON.parse(manifestText) as { scripts?: Record<string, string> }
+    return scripts
+      ? integrationScriptFiles(scripts, "test:integration").map((file) => path.posix.join(packageDir, file))
+      : []
   } catch {
     return []
   }
-  if (!command) return []
-  const files = new Set<string>()
-  for (const match of command.matchAll(/(?:^|\s)((?:src|script|test)\/[A-Za-z0-9_./-]+\.test\.ts)(?=\s|$)/g)) {
-    const relative = match[1]
-    if (!relative) continue
-    files.add(packageDir === "." ? relative : path.posix.join(packageDir, relative))
-  }
-  return [...files]
 }
 
 /**

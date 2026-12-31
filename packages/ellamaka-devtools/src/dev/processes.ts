@@ -59,9 +59,15 @@ export function inOwnedProcess(pid: number, owner: ProcessRecord, table = proces
 }
 
 function processComm(pid: number) {
-  const out = Bun.spawnSync(["/bin/ps", "-o", "comm=", "-p", String(pid)], { env: { LC_ALL: "C" }, stderr: "pipe" })
-  const text = out.exitCode === 0 ? out.stdout.toString().trim() : ""
-  return text ? text.split("/").at(-1) : undefined
+  try {
+    const out = Bun.spawnSync(["/bin/ps", "-o", "comm=", "-p", String(pid)], { env: { LC_ALL: "C" }, stderr: "pipe" })
+    const text = out.exitCode === 0 ? out.stdout.toString().trim() : ""
+    return text ? text.split("/").at(-1) : undefined
+  } catch (error) {
+    if (error instanceof Error && "code" in error && ["EPERM", "EACCES", "ENOENT"].includes(String(error.code)))
+      return undefined
+    throw error
+  }
 }
 
 export function describeListeners(entries: readonly { pid: number; address: string }[]) {

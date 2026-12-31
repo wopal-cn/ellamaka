@@ -9,7 +9,9 @@
     "typecheck": "tsgo --noEmit",
     "test": "bun test --timeout 30000 --force-exit",
     "test:unit": "bun test --timeout 30000 --force-exit --path-ignore-patterns=\"**/*-integration.test.ts\"",
-    "test:integration": "bun test --timeout 30000 --force-exit test/dev/cli-integration.test.ts test/dev/environment-integration.test.ts test/dev/frontend-integration.test.ts test/dev/ontology-integration.test.ts test/dev/process-integration.test.ts test/dev/processes-integration.test.ts test/dev/services-integration.test.ts test/dev/source-integration.test.ts test/dev/watcher-integration.test.ts test/dev/web-reload-integration.test.ts test/lint-gate/baseline-integration.test.ts test/test-isolation/preload-exit-integration.test.ts",
+    "test:integration": "bun run test:integration:routine && bun run test:integration:processes",
+    "test:integration:routine": "bun test --timeout 30000 --force-exit test/dev/cli-options-integration.test.ts test/dev/environment-integration.test.ts test/dev/frontend-integration.test.ts test/dev/ontology-integration.test.ts test/dev/process-fixture-integration.test.ts test/dev/service-state-integration.test.ts test/dev/source-integration.test.ts test/lint-gate/baseline-integration.test.ts test/test-isolation/preload-exit-integration.test.ts",
+    "test:integration:processes": "bun test --timeout 30000 --force-exit test/dev/cli-integration.test.ts test/dev/process-integration.test.ts test/dev/processes-integration.test.ts test/dev/services-integration.test.ts test/dev/watcher-integration.test.ts test/dev/web-reload-integration.test.ts",
     "test:ci": "mkdir -p \"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-devtools}\" && bun test --timeout 30000 --force-exit --reporter=junit --reporter-outfile=\"${ELLAMAKA_TEST_RESULTS_DIR:-test-results/unit}${ELLAMAKA_TEST_RESULTS_DIR:+/ellamaka-devtools}/junit.xml\"",
     "test:isolation-gate": "bun test --timeout 30000 --force-exit test/test-isolation/",
     "test:lint-gate": "bun test --timeout 30000 --force-exit test/lint-gate/"

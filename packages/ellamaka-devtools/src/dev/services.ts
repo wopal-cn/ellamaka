@@ -100,7 +100,7 @@ export function serviceFacts(paths: EnvironmentPaths, service: Service) {
   try {
     const record = readRegistration(paths, service)
     if (!record) return { state: "stopped" as const, record, live: [] }
-    const table = processTable()
+    const table = record.processes.length ? processTable() : new Map()
     const states = record.processes.map((item) => ({ item, state: identityState(item, table) }))
     const live = states.filter(({ state }) => state === "live").map(({ item }) => item)
     if (states.some(({ state }) => state === "unknown")) {
