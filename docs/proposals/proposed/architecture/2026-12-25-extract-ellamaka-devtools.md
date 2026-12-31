@@ -178,3 +178,51 @@ packages/ellamaka-devtools/
    - 实际运行 SDK/OpenAPI 和 App BFF 生成与检查、配置 Schema 生成（输出临时目录）及 release npm packed contract/smoke；复用 contract-export-purity 集成测试及正式 CLI generate 路径，确认生成内容与迁移前语义一致、公开/私有接口不串漏、Home 无写入、失败非零。不要求重复运行诊断工具的长时间性能采样；验证命令能启动、正确选择目标并传播失败即可。
 8. **文档与规则校验（自动化门禁，Agent 执行）**：
    - 同步上述有效文档、规则及主设计 Source Carrier；使用 `verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main`、`verify-proposals.py docs/proposals` 与 `git diff --check` 核验，通过后方可交付。
+
+## Review and Verification
+
+- **Verdict**: PASS
+- **Scope**: partial — 完整交付代码复审及可执行验证；本轮候选的宿主 integration/full 验证待补
+- **Findings**: 0 Blocker / 0 Warning
+- **Candidate**: `de6e704174034d86f8b9147edb620d70fc19899c` → `c39a3007546cbebe4b94c52f089471afe722239e`（`codex/extract-devtools`，approved / direct；本轮修复增量 `40bbf5942525b463158694424e812765f74f8470..c39a3007546cbebe4b94c52f089471afe722239e`）
+- **Date**: 2026-12-29（独立实施复审，替换上一轮实施评审记录；设计 Review 不变）
+- **Verification status**: PENDING — 两项原 Blocker 已关闭，代码复审通过；本轮候选的宿主集成及 full 验证仍因工具审批能力受阻，尚不能认定完整交付验证通过。
+
+### Review dimensions and results
+
+| Dimension | Actual scope | Status and finding IDs |
+| --- | --- | --- |
+| Code correctness | 复用上一轮完整交付审查；逐项审查本轮 10 文件修复 diff、根测试分层及真实文件集、CLI 到 App 的渠道传递、基线/候选契约和制品 | passed；B-01、B-02 均关闭，无新增发现 |
+| Code quality | 修复保持原包边界，回归断言、参数传递及文档规则一致性 | passed |
+| Delivery quality | 当前候选静态门禁、根 unit、冻结安装、CLI/Node/Desktop 实际构建及产物、文档校验；前轮宿主证据复用范围及本轮环境限制 | partially verified；宿主 integration 与 full 待补 |
+
+### Previous findings disposition
+
+- **B-01 — CLOSED**：`packages/ellamaka-devtools/src/run-tests-root.ts` 将 release 接入根 unit，并保持 integration/e2e 不支持；`packages/ellamaka-release/package.json` 的 unit 排除 `*-integration.test.ts`。根 runner 与 policy 回归测试保护 10 个原脚本单元测试文件的归属，且不改变既有 test:ci 入口。独立实际运行根 `bun run test:unit` 退出 0：8 个包合计 4661 个测试、457 个文件；其中 release 415/415（33 文件）、devtools 181/181（9 文件）；按运行日志逐项确认原 10 个文件全部执行，`model-catalog.test.ts` 的 13 个用例均通过，release unit 未执行 integration 文件。新隔离门禁回归断言独立通过；实施方移除 release unit 接线的变异失败证据与代码一致。
+- **B-02 — CLOSED**：`packages/ellamaka-release/src/cli/build.ts` 以 `embeddedWebUiBuildOptions(appDir, channel)` 调用 Bun.spawn，辅助函数明确覆盖 ELLAMAKA_CHANNEL 并保留其余环境；实际 build-env 仍是渠道解析唯一来源。独立运行未显式指定 ELLAMAKA_CHANNEL 的 stable/beta 版本解析与 App 解析探针，分别得到 stable/stable、beta/beta。release 中的四项回归测试随实际 unit 通过；独立在精确候选的临时 clone 执行真实 `--source-build --single --skip-install --sourcemaps` stable 构建，未设置渠道，版本 2.3.0，DSH manifest 校验、App 555 文件内嵌、CLI smoke 全部通过。产物 JS 中 GlobalHandlers 计数 2，与实施方 stable/local 对照（2/1）一致。未发布、上传或安装产品。
+
+### Verification results
+
+**本轮独立执行**
+
+- worktree 身份、分支、修复提交父提交及完整交付范围核对正确；除本评审记录外无未提交源码变更。新修复未改变上一轮确认的迁移归属、依赖方向、私有接口边界、CI 入口及债务基线。
+- `check:test-isolation` PASS（815 test files，564 baselined，0 new / 0 stale）；`test:isolation-gate` 105/105；`test:lint-gate` 37/37；`typecheck --force` 17/17，0 cache；全量 lint、format:check 均通过。根 runner 真实执行两相关 unit 层、随后完整根 unit 均通过，分层规划不将 release 加入 integration/e2e。
+- 临时 clone 分别检出精确基线与候选，冻结依赖安装均退出 0；候选根 postinstall 实际执行。上一轮独立冷 checkout 的权限修复检查仍有效（本轮 bun.lock 与 postinstall 无变化）。
+- **CLI generate 差异归因完成**：独立构建基线正式 CLI（2.3.0 stable）及候选正式 CLI（同版本/渠道），使用各自源码 generator 与 CLI generate，四份 JSON 均可解析。基线 CLI 与候选 CLI 完全相等，基线源码与候选源码完全相等；均为 152 paths、294 schemas。基线和候选各自的 CLI/source Event.anyOf 数量同为 101/75，引用集合无增减，差异在重构前即存在；不属于本交付回归。不将 CLI/source 本身不等误报为已解决的历史问题。
+- **制品隔离补证完成**：实际候选 CLI 构建成功；从同一临时候选 checkout 运行 Desktop build，真实 prebuild 调用迁移后的 Node sidecar 构建，DSH manifest、22 migrations、Node-only 检查、electron-vite 构建全部通过。检查 CLI 及 Node 实际产物、CLI 各 sourcemap、Node sourcemap（3141 source entries）及 Desktop out/main 的 5 个 JS 文件；未发现 devtools、dev-setup-client、dev-contracts 源码路径进入 CLI/Node sourcemap，未发现 Setup 专有字符串或 devtools 包/源码路径标记进入 CLI/Node/Desktop JS 制品。结合前轮静态无产品反向依赖、npm packed contract/clean-install smoke 证据，满足本次工具迁移的构建闭包核查；不等同于跨平台签名安装包和 GUI 原生宿主验收。
+- 文档同步、提案树、AGENTS 及完整范围 `git diff --check` 通过。仅临时验证目录用于构建和测试，均已清理；未创建额外 git worktree、未动主 checkout 或用户命名环境。
+
+**核验并复用的证据**
+
+- 原候选 `40bbf59425` 的宿主 full 日志（clean、darwin/arm64、RESULT: PASS）真实有效：当时 devtools 243/243、release 471/471、宿主 devtools integration 64/64。上一轮 61 项迁移清单、22 个迁移测试文件映射、实际 CI 文件覆盖、Public/Server/App BFF/Config/TUI 源码生成对照、SDK/App BFF 检查及 npm packed contract/clean-install smoke 结论继续用于未改变的部分。
+- 本轮实施方证据为修复提交前的工作树运行，不能独立当作新候选的宿主 full PASS。其集成失败记录为 39 pass / 25 fail（devtools test:ci 220 pass / 25 fail），代表错误为 `EPERM: operation not permitted, posix_spawn '/bin/ps'`。本轮未将这些沙箱失败认定为产品缺陷。
+
+**BLOCKED — 待补验证**
+
+- 本轮直接在当前沙箱执行 `/bin/ps` 返回 Operation not permitted，DSH 宿主探针 `sandbox-exec` 返回 71（sandbox_apply: Operation not permitted）。已请求针对当前候选宿主验证的 danger-full-access；MCP 返回 APPROVAL_UNAVAILABLE（客户端不支持交互审批），明确未执行命令。不得绕过审批或将上轮候选的 full PASS 冒充新候选结果。
+- 在支持宿主审批的执行环境中，以候选 `c39a3007546cbebe4b94c52f089471afe722239e` 的干净代码快照、隔离 Home 及临时资源执行 `scripts/ci/verify.sh check --package ellamaka-devtools --layer integration` 和 `scripts/ci/verify.sh full`，确认 12 个 devtools integration 文件实际运行且 64 个用例通过、当前全量门禁通过；随后由协调者补齐交付验证状态。无新增代码修复要求。跨平台制品与 L4 命名环境按既有授权和发布验收要求处理。
+
+### Other notes
+
+- 原两项 Blocker 均已通过真实入口复核，未发现新的 Blocker 或 Warning。代码复审 PASS 不代表宿主验证已完成，故头部 Verification 保持 PENDING，不建议在所需宿主证据补齐前正式集成交付。
+- 本轮仅替换评审记录，不修改代码、设计评审 Review、Flow Graph 或主 checkout，不提交；Flow Graph 的 reviewCommit 仍由协调者更新至本轮候选。
