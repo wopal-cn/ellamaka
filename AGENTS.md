@@ -131,8 +131,8 @@ Widen verification to the risk boundary instead of running the whole suite after
 - **One entry**: `scripts/ci/verify.sh`, one command per layer — `run gate` (static checks), `run unit` (unit tests), `run integration` (routine integration), `run system` (system integration), `run e2e` (end-to-end). `--package <name>` limits it to one package (not for `gate`); `run file <path> [--case '<name>']` runs a single file or case; `--list` shows what each layer covers, `--dry-run` prints the steps without running them.
 - **Only the layer that is enough**: one file or case → `run file`; one package → `run <layer> --package <pkg>`; cross-package work, shared test infrastructure, or delivery/merge → `full`.
 - **Four layers run here directly**: `gate`, `unit`, `integration`, and `e2e` need no extra permission on this machine.
-- **`system` gets blocked by the sandbox**: this layer needs the process list, a real terminal (PTY), and the OS sandbox, so a restricted sandbox blocks it and the result says `BLOCKED` (meaning it did not run — not a test or code problem). There are only two ways to verify it: raise to host permission and run it on this machine, or switch to the LAN CI machine (Spark).
-- **Which one becomes the default is not decided yet**: whether to raise host permission or switch to the LAN CI will be decided once the LAN CI is ready and the measured speed is compared. Until then, use whichever is convenient; list every `BLOCKED` item in the report and never count it as passed.
+- **System checks**: `system` probes the process table, real terminals (PTY) and OS sandbox by group. Report missing capabilities as `BLOCKED` and request local host permission for the affected group or `full` as needed. Never switch environments to mask an assertion failure.
+- **Platform evidence**: GitHub Actions runs nightly and manual CI on Ubuntu. Linux results cannot substitute for macOS or Windows verification.
 - **Report**: say which code was run (a clean commit, or explicitly a debug snapshot), on which machine, with what permission, what ran, and what did not run.
 
 ### Test Isolation Rules

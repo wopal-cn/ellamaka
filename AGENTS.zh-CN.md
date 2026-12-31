@@ -130,8 +130,8 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - **一个入口**：`scripts/ci/verify.sh` 按层跑 —— `run gate`（静态检查）、`run unit`（单元测试）、`run integration`（常规集成）、`run system`（系统集成）、`run e2e`（端到端）。加 `--package <name>` 只跑某个包（`gate` 不支持），`run file <path> [--case '<name>']` 只跑一个文件或用例；`--list` 看每层包含哪些包，`--dry-run` 只看要跑什么、不真跑。
 - **只跑够用的那一层**：改一个文件或一条用例 → `run file`；改一个包 → `run <layer> --package <pkg>`；改跨包的、动公共测试设施、交付或合并前 → `full`。
 - **在本机直接能跑的四层**：`gate`、`unit`、`integration`、`e2e` 直接跑，不需要额外权限。
-- **`system` 会被沙箱拦住**：这一组要用进程列表、真实终端（PTY）和系统沙箱，在一个受限的沙箱里跑会被拦住，结果会显示 `BLOCKED`（意思是没跑成，不是测试或代码有问题）。要验证它只有两条路：要么提升到宿主权限在本机跑，要么切到局域网 CI 机器（Spark）上跑。
-- **现在不写死默认走哪条**：默认是提升宿主权限，还是切到局域网 CI，要等局域网 CI 补齐后、拿实测速度对比再定。眼下未定之前，哪条方便走哪条；`BLOCKED` 的项要如实列进报告，不能当成通过。
+- **系统验证**：`system` 按组探测进程表、真实终端（PTY）和系统沙箱。缺少能力时如实记录 `BLOCKED`，按需申请本机宿主权限执行该组或 `full`。不要因断言失败切换环境。
+- **平台证据**：GitHub Actions 在 Ubuntu 上执行夜间与手动 CI。Linux 结果不能替代 macOS 或 Windows 的平台验证。
 - **报告**：写清跑的是哪份代码（干净提交，或明确标为调试快照）、在哪台机器、什么权限、跑了哪些、哪些没跑成。
 
 ### Test Isolation Rules

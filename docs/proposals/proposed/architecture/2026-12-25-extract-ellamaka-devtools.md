@@ -132,58 +132,13 @@ packages/ellamaka-devtools/
    - 失败语义不变：任一路径解析错误、缺少脚本、lint/format/隔离回归或测试未归属均须以非零退出阻断。
 4. **文档与规则同步**：交付时更新 `docs/DESIGN.md` 的 Testing and Verification Source Carrier 与 `docs/DESIGN-testing-verification.md` 的职责、入口、层级和路径；同步 `docs/DESIGN-distribution.md`、`docs/DESIGN-ellamaka-sdk.md` 与受影响的接口生成说明，以及项目双语 AGENTS、opencode 包及测试规则、release/Desktop/App/wopalspace 适用规则、`scripts/README.md`、项目开发技能及其他有效引用（含仓内现行 CI、脚本、测试）。历史决策仅按技能同步必要事实链接，不改写既有决策；未交付前不修改现行 DESIGN。
 
-### Unified Verification and LAN CI
+### Unified Project Verification
 
 - **分层与执行条件**：`ellamaka-devtools` 维护现有测试归属与选择规则，将集成测试分为 **L2a 常规集成**和 **L2b 系统集成**。前者在项目默认开发沙箱按默认权限完整执行；后者只有在断言必须依赖默认沙箱不具备的真实系统能力时才归入，并登记所需能力及必要的平台、架构。测试夹具不必要的宿主依赖应移除，而不是把相关用例整体上移。真实进程管理、PTY、系统沙箱按实际断言归组；操作系统和架构不另设测试层级。原有平台专属义务继续在匹配环境中验证，本次不建设新的 macOS 或 Windows 验证机。
-- **统一执行入口**：`scripts/ci/verify.sh` 是本机、局域网和托管 CI 共享的验证入口。命令直接按架构层选择：`run gate`（L0 静态门禁）、`run unit`（L1 单元，多包并行）、`run integration`（L2a 常规集成，默认开发沙箱即可完整执行）、`run system`（L2b 系统集成，需真实系统能力）、`run e2e`（L3）；`run --package <包名>` 收窄到单个包，`run file <仓库相对路径> [--case '<完整用例名>']` 跑单个测试文件或用例，`--dry-run` 先打印步骤计划；`full` 执行项目登记的完整常规自动化验证。不设把多层打包成一个固定“快速验证”组的入口，避免 Agent 无法判断范围与耗时。所有选择解析到同一套测试定义，由所属包的原生测试工具执行。单用例须唯一命中并实际执行；无匹配、歧义、预期用例未跑或断言失败不算通过。兼容现有 `gate`、`check`、`e2e` 和 `ci:local` 入口；内部 CI 作业可拆开执行，但不维护各自的测试清单。
-- **执行环境**：L0、L1 与 L2a 在本机默认沙箱按默认权限运行；L2b 优先派给符合运行条件的局域网 CI，首个执行目标为 Spark Linux/ARM64。`scripts/ci/` 下的轻量远程入口仅负责送入待测代码、调用同一验证入口并回传结果，支持全量、分层、文件和用例请求。GitHub Actions 使用同一套测试定义与通过标准，保留夜间全量并支持手动选跑。局域网不具备所需条件时，按项目配置选用已经授权且能取得同一份待测代码的匹配 CI；确需本机宿主时只为匹配组办理审批。不得因测试断言失败换环境重试；Linux 结果不能替代 macOS 或 Windows 专属证据。
-- **快照、隔离与缓存**：开发点跑可提交包含本次改动的源码快照，无须先提交或推送；正式交付以干净提交为准。在执行端核对来源，区分调试快照和交付候选；仅传验证所需的文件与 Git 信息，不传真实用户配置、凭据或本地依赖目录。局域网 CI 复用锁定工具链、浏览器及依赖缓存，镜像规格或依赖变化后更新；每次从独立工作区和隔离 Home 执行当前快照，不复用测试结果。用现有获授权的 Spark 连接，不改变宿主或业务服务配置，不以特权容器放宽测试条件。
-- **前置检查与结果**：按测试组验证所需能力，依赖该能力的组选不中或不能启动时按原因报告 `FAIL` 或 `BLOCKED`；缺运行条件时只阻断该组，不阻断不依赖它的检查。远程回传实际运行的范围、代码身份、环境、结果、日志及退出状态；点跑通过只代表所选范围，任一必跑组失败或未执行时不得报告全量通过。容器里的 Linux 系统沙箱必须通过真实隔离探针后才能执行及计入该组。
-
-### Completing LAN CI: Spark Remote Verification
-
-本提案的验证逻辑（L0/L1、L2a/L2b 分组、能力探测、`run` 层入口、`--dry-run`、`run file`、缺能力只阻本组、`BLOCKED` 语义）已经实现并在本机实跑通过。剩余工作是把 **Spark 局域网 CI** 补齐，使同一入口能在 Spark 上跑 `system` 等需要 Linux 能力的组，并让 Agent 在默认沙箱内就能提交它。
-
-#### 现状与差距
-
-- 已有：`scripts/ci/verify.sh` 的分层选择、L2a/L2b 分组、能力探测（`process-inspection` / `pty` / `dsh-sandbox`）、单文件/单用例选择、`--dry-run`、`--list`、`ELLAMAKA_VERIFY_CANDIDATE_SHA/STATE` 身份标记。
-- 没有：把候选代码送到 Spark、在 Spark 上调用同一入口、把结果和日志回传的远程入口；`.github/workflows/ci.yml` 也还是旧的三作业（`checks`/`slow`/`e2e`），没有接 `run` 入口和手动选跑。
-- 已验证：宿主权限下本机 `run system` 7 步全过（约 1 分钟）；默认沙箱里 `run system` 三项探针失败并如实 `BLOCKED`。
-
-#### 远程执行入口（`scripts/ci/remote.sh`）
-
-一个薄壳：只负责**送入候选、在 Spark 上调用 `scripts/ci/verify.sh`、回传结果与日志**，不重复验证逻辑，不维护第二套测试清单。
-
-- 用法：`scripts/ci/remote.sh <verify 参数...>`，参数原样交给 Spark 上的 `scripts/ci/verify.sh`，例如 `run system`、`run integration`、`run unit --package opencode`、`run file packages/opencode/test/server/httpapi-listen.test.ts --case '...'`、`full`、`--dry-run`。
-- 默认目标 `spark`（现有授权 SSH 连接，linux/aarch64）；`--target <name>` 可换另一台已授权机器。
-- 工具链与缓存在 Spark 上预置（Bun 锁定版本、Node、ripgrep、Playwright 浏览器、Bun install 缓存）；镜像规格或依赖变化时由同一个入口更新。源码每次都从独立工作区开始，不复用上一次的源码或结果。
-- 退出码与本地一致：0 PASS、1 FAIL、2 BLOCKED；远程回传范围、代码身份、环境、日志、成败与退出码。
-
-#### 候选代码的送入方式
-
-- 不要求先提交或推送：默认把当前工作树打成快照（含未提交改动），连同 `git rev-parse HEAD` 和 dirty 标记一起送到 Spark 的临时工作区；在 Spark 上执行 `git status` 校验来源，报告标为 `dirty-snapshot` 或 `clean`，与本地 `verify.ts` 的身份标记一致。
-- 只送验证所需内容：受跟踪文件加未跟踪文件（排除 `.git`、`node_modules`、构建产物、`.wopal-space/.tmp` 等）；不送真实用户配置、凭据或本地依赖目录。
-- 正式交付用干净提交跑（工作树干净且与 HEAD 一致时标 `clean`）；快照结果只算调试证据，不能顶替正式交付验证。
-
-#### 隔离、缓存与并发
-
-- 每次运行在 Spark 上新建临时工作区和隔离 Home（沿用 `verify.sh` 现有行为），结束清理工作区与进程；同一时刻允许一个活跃任务，后到者等待或明确报冲突。
-- 依赖缓存（`bun install` 缓存、Playwright 浏览器）跨运行复用，但**测试结果不复用**：每次真实重新执行用例，返回输出必须包含实际执行的用例数和文件数。
-- 不改变 Spark 宿主与业务服务配置；不以特权容器放宽测试条件（Linux 系统沙箱探针不通过就如实 `BLOCKED`，不能拿特权容器冒充）。
-
-#### GitHub CI 对齐
-
-- `.github/workflows/ci.yml` 保留夜间全量 + `workflow_dispatch`；作业不再各自维护测试清单，改为调用同一 `scripts/ci/verify.sh` 入口（如 `job checks/slow/e2e` 映射到对应层的定义，或直接 `run` 各层）。
-- `workflow_dispatch` 增加手动选跑参数（层 / 包 / 文件 / 用例），与本机、Spark 共用同一参数集；`ci-workflow.test.ts` 与 `ci-local-parity-integration.test.ts` 同步断言。
-
-#### 后续工作清单（完成本提案所需的全部剩余项）
-
-1. **远程入口**：新增 `scripts/ci/remote.sh`（送入快照 → Spark 上跑 `verify.sh` → 回传结果/日志/退出码），并在 `scripts/README.md` 与 `docs/DESIGN-testing-verification.md` 登记它。
-2. **Spark 环境**：确认/准备 Spark 上的工具链与缓存（Bun 锁定版本、Node、ripgrep、Playwright 浏览器），记录一次冷/热耗时；验证 Linux 沙箱探针（`prepare-dsh-sandbox.sh` 在 Spark 容器内真实探针）与 PTY 是否可用，不可用就如实记为 `BLOCKED` 并用符合条件的 Linux CI 补验。
-3. **Spark 实跑**：用统一入口在 Spark 上跑 `run system`、`run integration`、`run unit`、`run file`、`full`，记录端到端耗时；确认热运行复用工具链与依赖、不重新准备环境，且用例确实重新执行。
-4. **GitHub CI 对齐**：`.github/workflows/ci.yml` 接入 `run` 入口与 `workflow_dispatch` 手动选跑；更新 `ci-workflow.test.ts`、`ci-local-parity-integration.test.ts`。
-5. **默认执行方式决定**：拿到 Spark 与本机提权两种路径的实测耗时后，再决定 `system` 组默认走哪条（写进 `AGENTS.md` 与 `DESIGN-testing-verification.md`）；决定之前不写死默认。
-6. **验证与收口**：按验收第 9–11 项实跑取证（干净候选、隔离 Home、临时工作区），更新 `docs/DESIGN-testing-verification.md` 的可执行入口、适用环境与未覆盖范围；提交评审并走验收/集成。
+- **统一执行入口**：`scripts/ci/verify.sh` 是本机与 GitHub CI 共享的验证入口。命令直接按架构层选择：`run gate`（L0 静态门禁）、`run unit`（L1 单元，多包并行）、`run integration`（L2a 常规集成，默认开发沙箱即可完整执行）、`run system`（L2b 系统集成，需真实系统能力）、`run e2e`（L3）；`run <层> --package <包名>` 收窄到单个包，`run file <仓库相对路径> [--case '<完整用例名>']` 跑单个测试文件或用例，`--dry-run` 先打印步骤计划；`full` 执行项目登记的完整常规自动化验证。不设把多层打包成一个固定“快速验证”组的入口，避免 Agent 无法判断范围与耗时。所有选择解析到同一套测试定义，由所属包的原生测试工具执行。单用例须唯一命中并实际执行；无匹配、歧义、预期用例未跑或断言失败不算通过。兼容现有 `gate`、`check`、`e2e` 和 `ci:local` 入口；内部 CI 作业可拆开执行，但不维护各自的测试清单。
+- **执行条件**：默认权限执行常规验证。`run system` 按组探测进程表、PTY 和系统沙箱，只有依赖缺失能力的组被阻塞。需要时申请本机宿主权限执行系统组和完整验证。断言失败保留 FAIL，不换环境刷绿；条件不具备报告 BLOCKED，不计为通过。每次使用独立 Home 和临时目录，不复用测试结果。
+- **现有 CI**：保留 GitHub Ubuntu 夜间与手动触发、原有特殊门禁和构建发布流程。按同一干净提交核验本机与 GitHub 实跑结果，记录平台、范围、未执行项与失败原因。Linux 不替代 macOS 或 Windows 证据。
+- **职责调整**：通用远程调度、源码传输、缓存和多平台矩阵转入独立产品 verify.sh 的设计范围。Ellamaka 保留项目测试定义与入口，未来接入另案授权。本次不建设 LAN 执行环境，也不要求 GitHub 增加远程单用例调度。
 
 ## Design Decisions
 
@@ -224,7 +179,7 @@ packages/ellamaka-devtools/
 6. **开发环境行为无回退（集成测试 + 隔离临时目录冒烟，Agent 执行，禁止触碰用户 `.wopal-space/envs/ellamaka/dev`）**：
    - 迁入 `packages/ellamaka-devtools/test/dev/` 的全部单元与宿主集成测试在系统临时目录下通过（含 `NODE_ENV=test` 下随机端口、真实 shell 继承、`--cwd`、`--no-rebuild`、子命令 `-h`、本体切换与恢复对照）。
    - 复用环境初始化/重复 init、启动与停止、worktree 归属、失败清理、候选本体切换/恢复、watcher 的已有 L2 用例；使用临时夹具证明路径移动后实际启动命令、子进程和日志/登记归属正确，失败不污染真实 Home，不遗留本次资源。未改变的 GUI 与真实模型行为不新增人工回归要求；若实现改变实际宿主启动链路，按既有 L4 约定在用户授权的命名环境补验。
-   - 用户验收仅确认开发工具职责边界及交付结果，无需代替 Agent 运行自动化检查。
+   - 本次纯重构以自动化回归、构建及交付证据验收，不安排用户手工 UAT。
 7. **构建、安装及契约生成（自动化测试与实际制品核验，Agent 执行）**：
    - 通过现行 CLI 构建与发布验证入口、实际本机 CLI/Node sidecar 构建及 Desktop 构建消费链核查单一构建实现、版本/渠道/身份注入、DSH manifest、模型目录与迁移数据、目标输出和 Node-only 约束；保留已有发布目标矩阵测试、模型目录及制品门禁。不得实际发布、上传、改动真实用户环境；跨平台制品未实际构建时如实记录，按既有交付验证补验。
    - 冷 checkout 冻结依赖安装验证 root postinstall 能独立执行且权限修复正确；失败退出与原行为一致。测试诊断、HttpApi exercise 与数据库迁移检查使用目标包 cwd 及原参数；复用现有测试及最小隔离执行验证。
@@ -233,14 +188,12 @@ packages/ellamaka-devtools/
    - 同步上述有效文档、规则及主设计 Source Carrier；使用 `verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main`、`verify-proposals.py docs/proposals` 与 `git diff --check` 核验，通过后方可交付。
 
 9. **常规验证与归组（Agent 本机默认沙箱实跑）**：`run gate`（L0）、`run unit`（L1）和 `run integration`（L2a）均以默认权限完整通过，不申请宿主权限、不跳过受限用例；`run system`（L2b）缺能力时如实 `BLOCKED`，不混入常规通过。依据实际执行文件对照原根测试和 CI 覆盖，保留原用例或以等价证据说明拆分；不得因迁移漏测、重复登记或弱化断言。复用覆盖门禁与 CI 对等测试，证明未登记或漏接用例会使门禁失败。
-10. **统一选择与远程执行（Agent 在默认沙箱提交 Spark 任务）**：用统一入口实跑全量、按层、文件及单用例；从未提交快照点跑时验证改动确实生效。对同一文件用不同筛选证明实际执行范围，匹配零条或多个用例、故意失败、必要前置缺失均按约定非零退出。用 GitHub 工作流核对同一入口与参数，不以仅打印执行计划或本地模拟代替 Spark 实跑。验证结束清理本次工作区和进程；连续运行记录端到端耗时，确认热运行复用工具链与依赖、不再次准备已就绪的环境，且用例确实重新执行。
-11. **真实系统覆盖与文档同步（Agent 执行）**：先查明 Spark 试跑中进程组存活用例失败的原因，再保持原行为断言完成验证。对 Linux 沙箱运行真实隔离探针，失败时准确记录该组 `BLOCKED`，用符合条件的已授权 Linux CI 补验；不以其他平台结果替代。确认独立组仍能运行且全量不误报通过。验证通过后同步项目验证设计和工程规则，记录可执行入口、适用环境及未覆盖范围。
+10. **本机统一选择**：Agent 通过真实入口执行层、包、文件及唯一用例选择，按报告对照预览与实际命中范围。用同一文件的不同用例及零匹配、歧义、故意失败反例确认不扩大范围、不误报通过；负例使用隔离夹具，结束回收资源。
+11. **系统验证与 CI 兼容**：Agent 在获准 macOS 宿主运行系统组和干净候选 `full`，核对测试文件、特殊门禁、能力依赖与原有 GitHub 作业。对同一候选手动触发 Ubuntu CI，检查所有必跑作业与真实 Linux 沙箱探针，因本次调整导致的失败修复后重验。查明此前 Spark 进程组存活用例失败，保持原断言；无法定因时单列未决风险，不能用其他平台通过替代。同步设计与工程规则，标明证据边界。
 
 ### Verification Baseline and Remaining Scope
 
-- **原仓级工具拆分已实现**：代码候选 `c39a300754` 包含工具迁移、根 unit 覆盖和内嵌 App 渠道修复。独立评审的代码复审为 PASS，原记录由 `9021a451b6` 原样提交；它只覆盖原候选，不覆盖新增验证机制。
-- **原候选的后续实跑**：获批的 macOS 宿主运行中，devtools integration 实际执行 12 个文件、64 个用例并通过，`verify.sh full` 也通过。该轮在含未提交评审文档的工作树执行，full 日志明确标为 `dirty (local debug, not formal evidence)`；不能将其作为干净候选的正式验证或新增范围的验收。原审阅尚未要求的 Linux/macOS/Windows 平台矩阵及 L4 用户环境，不从这次实跑推定通过。
-- **新增范围尚未实现**：L2a/L2b 归组、统一选跑及快照机制、Spark 与 GitHub 共用入口、缓存与结果归档、覆盖门禁和项目验证设计以第 9–11 项为验收入口。前置探针已从默认沙箱连通 Spark 且执行真实进程测试，结果为 4 过、1 失败；未证明精确用例选择、热缓存或 Linux 沙箱能力。整份提案仍为 `Verification: PENDING`，用户验收和集成未完成。
+早期独立复审只覆盖 `c39a300754`，早期有未提交改动的全量运行仅作调试参考。新增分层与选择机制以第 9–11 项为准。Spark 前期进程试跑 4 过、1 失败，仍须区分产品、测试夹具和运行环境问题。移出通用设施建设不免除项目回归检查。
 
 ## Review and Verification
 
