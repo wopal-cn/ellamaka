@@ -553,19 +553,11 @@ describe("pre-commit test isolation gate", () => {
     writeFileSync(join(repo, "scripts", "ci", "run-gitleaks.sh"), "exit 0\n")
 
     if (options.realGate) {
-      cpSync(
-        join(root, "packages", "ellamaka-devtools", "src", "test-isolation"),
-        join(repo, "packages", "ellamaka-devtools", "src", "test-isolation"),
-        { recursive: true },
-      )
-      // The scanner derives the opencode integration directories from the
-      // runner's own INTEGRATION_DIRS, so the fixture must carry that module
-      // alongside the gate or importing the scanner fails outright.
-      mkdirSync(join(repo, "packages", "ellamaka-devtools", "src", "testing"), { recursive: true })
-      cpSync(
-        join(root, "packages", "ellamaka-devtools", "src", "testing", "run-tests.ts"),
-        join(repo, "packages", "ellamaka-devtools", "src", "testing", "run-tests.ts"),
-      )
+      // Keep the scanner and its shared test-selection helpers together in the fixture.
+      for (const directory of ["test-isolation", "testing"]) {
+        const source = join("packages", "ellamaka-devtools", "src", directory)
+        cpSync(join(root, source), join(repo, source), { recursive: true })
+      }
       symlinkSync(join(root, "node_modules"), join(repo, "node_modules"), "dir")
       const baseline = options.baseline ?? { version: 1, entries: [] }
       mkdirSync(join(repo, ".ci"), { recursive: true })
