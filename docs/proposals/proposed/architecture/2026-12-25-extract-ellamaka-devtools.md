@@ -17,12 +17,12 @@ Status: approved
 2. **门禁盲区**：`.oxlintrc.json` 与 `.prettierignore` 排除了 `packages/opencode/**`（仅保留 `src/wopal/**` 与 `src/workbench/**`），导致仓级工具和门禁自身长期处于仓库级 lint 与格式化覆盖之外。
 3. **隐式深层耦合**：`dev/setup-client.ts` 直接导入 `packages/opencode/src/` 下的 6 个内部模块（Auth、HttpApi handlers/middleware、Setup/WopalSpace host），`ellamaka-release` 的 CI 策略测试也通过相对路径深入引用 `packages/opencode/script/`。
 
-本提案一次性清理整个 `packages/opencode/script/`（当前 61 个跟踪文件，含 22 个测试文件），将开发、验证与生成工具独立为私有工作区包 `packages/ellamaka-devtools`，使 `packages/opencode` 回归核心引擎职责、`packages/ellamaka-release` 保持纯发布职责，并让仓级工具自动纳入统一 lint、格式化、类型检查与测试隔离门禁；构建逻辑统一归 release，清理无使用价值的上游工具。
+本提案一次性清理整个 `packages/opencode/script/`（当前 61 个跟踪文件，含 22 个测试文件），将开发、验证与生成工具独立为私有工作区包 `packages/ellamaka-devtools`，使 `packages/opencode` 回归核心引擎职责、`packages/ellamaka-release` 保持纯发布职责，并让仓级工具自动纳入统一 lint、格式化、类型检查与测试隔离门禁；构建逻辑统一归 release，清理无使用价值的上游工具。现有统一验证把依赖宿主能力的用例混在默认开发验证中，且宿主探针失败会挡住独立检查。本次交付同时分开常规集成与系统集成，建立可从默认开发沙箱调用的局域网 CI，并让它与 GitHub CI 共用验证入口。
 
 ## Design Basis
 
 - [Ellamaka 主设计](../../../DESIGN.md)及[工程守则](../../../../AGENTS.md)：仓级工具属于 Testing and Verification，不改变 Runtime、Server Host、WopalSpace 与 App 的领域所有权或依赖方向。遵循空间[测试规则](../../../../../../.wopal/rules/testing.md)。
-- [测试与验证设计](../../../DESIGN-testing-verification.md)：继续保持根测试分层入口、静态门禁、隔离规则（`home-preload` / `no-global-paths`）及 `.github/workflows/ci.yml` 与 `ci-local.sh` 对等契约，仅调整工具物理归属与引用路径。
+- [测试与验证设计](../../../DESIGN-testing-verification.md)：保留静态门禁、隔离规则（`home-preload` / `no-global-paths`）和 CI 与项目验证入口对等的约束。按空间测试规则细分 L2，调整执行编排及前置条件失败的影响范围；不削减既有验证覆盖。
 - [发布与分发设计](../../../DESIGN-distribution.md)：`packages/ellamaka-release` 保持仅承载构建、版本标识、清单、清理、上游锁、库存与 npm 发布；本提案收口现有 CLI/Node 构建和构建期模型目录逻辑，不迁入日常开发、测试编排或通用契约生成工具。
 - [测试质量与 CI 加固决策](../../implemented/testing/2026-11-26-test-quality-and-ci-hardening.md)：`TISO010` 及文件级 CI 覆盖防漂移门禁（`policy.test.ts`）的既定语义不变，随 `test-isolation/` 一并迁移。
 - [统一验证与隔离开发环境决策](../../implemented/testing/2026-12-21-unify-verification-environments.md)：前置依赖已交付并合入 `main`（2026-12-25 验收通过），其引入的 `dev/`、`verify.ts`/`verify.test.ts` 及 `scripts/dev.sh`、`scripts/ci/verify.sh` 成为本提案搬迁输入。同时沿用其既有约束：开发工具通过包内明确服务边界复用领域能力，不深导入领域内部实现、不新增面向正式产品的 HTTP/SDK 接口、保持真实 shell 环境继承与短时瞬态操作锁。
@@ -35,7 +35,7 @@ Status: approved
 本提案明确排除以下变更，保持既有契约不变：
 
 - 不扩大 `packages/ellamaka-release` 的职责：仅收口已有构建与发布能力及其测试，更新消费路径，不迁入日常开发工具、测试编排或接口生成。
-- 保留 `scripts/dev.sh`、`scripts/ci/verify.sh` 及根 `package.json` 的既有命令、参数、退出码与语义；根测试及统一验证入口增加 `ellamaka-devtools` 包选择，`all` 仍按支持的层级完整执行。
+- 保留 `scripts/dev.sh`、`scripts/ci/verify.sh` 和根 `package.json` 的现行调用方式及成功、失败、阻断的退出码约定；验证入口在兼容原命令的基础上增加快速验证、L2 子层及精确选跑。既有 `integration` 仍覆盖常规与系统集成，`full` 仍要求所有适用的常规自动化检查通过。
 - 不改变用户命名隔离环境（`.wopal-space/envs/ellamaka/dev`）的目录布局、`runtime/*.json` 格式或运行时行为；不修改真实用户环境。
 - 不在本提案中淘汰 `scripts/dev-legacy.sh`（待旧模式迁移完成后另行处理），但同步更新其 Node 构建入口等活跃引用。
 - 不新增面向正式产品的 HTTP、SDK 或 CLI 公共接口；不将 `@wopal/ellamaka-devtools` 引入任何产品运行时依赖或打包产物；源码 checkout 内的开发、构建和生成命令可以调用独立工具入口。
@@ -128,9 +128,17 @@ packages/ellamaka-devtools/
    - 不在 `.oxlintrc.json` 或 `.prettierignore` 中排除 `packages/ellamaka-devtools`。迁入文件若触发既有 lint 或格式化问题，在本次交付中直接修复，不抬高 `.ci/oxlint-baseline.json` 或 `.ci/test-isolation-baseline.json` 基线。
    - `packages/ellamaka-devtools` 优先满足 `no-global-paths`；如实际可达 `Global`，按扫描器契约配置包级 `bunfig.toml` 与 `test/preload.ts`，在导入前调用 core 的 `installHomePreload` 并建立 `guardProcessState`，采用本包独立前缀及必要运行时 preload。包级测试和根门禁入口均不得绕过所需 preload。原 `preload-exit-integration.test.ts` 通过子进程运行 opencode 的 `test/preload.ts` 验证退出和 SIGKILL 残留回收，搬迁后显式指定被验证的 opencode 包 cwd/preload；若新包采用 Home preload，同样覆盖新包入口的隔离和回收。
    - 门禁自身移入 `src/` 后仍按实际测试/工具职责检查，迁移所有旧文件名相关的合法规则引用、测试夹具、文件归属与基线检查。保留 TISO010 禁止通过读产品源码替代行为断言的语义；不为新包加整包豁免，不通过重新 seed 或改路径转移旧债。
-   - 所有迁移后的非 E2E 测试（含 `test/dev/*-integration.test.ts`、迁入 release 的模型目录测试）必须被无条件执行的 CI 入口覆盖，由 `policy.test.ts` 强制验证。迁移前后以实际执行的文件集合建立旧路径到新路径的一一对应，检查 `test:unit`、`test:integration`、`test:ci`、两项根门禁自测及 CI parity；既有用例不得因目录变化漏跑、误分层或新增跳过。依赖真实宿主的既有检查保持原层和执行条件，缺前置条件明确 `BLOCKED` 非零退出。
+   - 所有迁移后的非 E2E 测试（含 `test/dev/*-integration.test.ts`、迁入 release 的模型目录测试）必须被无条件执行的 CI 入口覆盖，由 `policy.test.ts` 强制验证。迁移前后以实际执行的文件集合建立旧路径到新路径的一一对应，检查 `test:unit`、`test:integration`、`test:ci`、两项根门禁自测及 CI parity；既有用例不得因目录变化漏跑、误分层或新增跳过。依赖真实宿主的既有检查保留其验证目标和所需能力，L2 用例按下节归入相应子层；缺前置条件明确 `BLOCKED`、非零退出，不得登记为通过。
    - 失败语义不变：任一路径解析错误、缺少脚本、lint/format/隔离回归或测试未归属均须以非零退出阻断。
 4. **文档与规则同步**：交付时更新 `docs/DESIGN.md` 的 Testing and Verification Source Carrier 与 `docs/DESIGN-testing-verification.md` 的职责、入口、层级和路径；同步 `docs/DESIGN-distribution.md`、`docs/DESIGN-ellamaka-sdk.md` 与受影响的接口生成说明，以及项目双语 AGENTS、opencode 包及测试规则、release/Desktop/App/wopalspace 适用规则、`scripts/README.md`、项目开发技能及其他有效引用（含仓内现行 CI、脚本、测试）。历史决策仅按技能同步必要事实链接，不改写既有决策；未交付前不修改现行 DESIGN。
+
+### Unified Verification and LAN CI
+
+- **分层与执行条件**：`ellamaka-devtools` 维护现有测试归属与选择规则，将集成测试分为 **L2a 常规集成**和 **L2b 系统集成**。前者在项目默认开发沙箱按默认权限完整执行；后者只有在断言必须依赖默认沙箱不具备的真实系统能力时才归入，并登记所需能力及必要的平台、架构。测试夹具不必要的宿主依赖应移除，而不是把相关用例整体上移。真实进程管理、PTY、系统沙箱按实际断言归组；操作系统和架构不另设测试层级。原有平台专属义务继续在匹配环境中验证，本次不建设新的 macOS 或 Windows 验证机。
+- **统一执行入口**：`scripts/ci/verify.sh` 是本机、局域网和托管 CI 共享的验证入口。`fast` 执行 L0、L1 和 L2a，无提权、无远程依赖；`full` 执行项目登记的完整常规自动化验证。支持查看范围、按层选跑，以及按仓库相对路径指定文件、按完整名称指定文件中的用例；所有选择解析到同一套测试定义，由所属包的原生测试工具执行。单用例须唯一命中并实际执行；无匹配、歧义、预期用例未跑或断言失败不算通过。兼容现有 `gate`、`check`、`e2e` 和 `ci:local` 入口；内部 CI 作业可拆开执行，但不维护各自的测试清单。
+- **执行环境**：Ellamaka 日常快速组固定在本机默认沙箱运行；L2b 优先派给符合运行条件的局域网 CI，首个执行目标为 Spark Linux/ARM64。`scripts/ci/` 下的轻量远程入口仅负责送入待测代码、调用同一验证入口并回传结果，支持全量、分层、文件和用例请求。GitHub Actions 使用同一套测试定义与通过标准，保留夜间全量并支持手动选跑。局域网不具备所需条件时，按项目配置选用已经授权且能取得同一份待测代码的匹配 CI；确需本机宿主时只为匹配组办理审批。不得因测试断言失败换环境重试；Linux 结果不能替代 macOS 或 Windows 专属证据。
+- **快照、隔离与缓存**：开发点跑可提交包含本次改动的源码快照，无须先提交或推送；正式交付以干净提交为准。在执行端核对来源，区分调试快照和交付候选；仅传验证所需的文件与 Git 信息，不传真实用户配置、凭据或本地依赖目录。局域网 CI 复用锁定工具链、浏览器及依赖缓存，镜像规格或依赖变化后更新；每次从独立工作区和隔离 Home 执行当前快照，不复用测试结果。用现有获授权的 Spark 连接，不改变宿主或业务服务配置，不以特权容器放宽测试条件。
+- **前置检查与结果**：按测试组验证所需能力，依赖该能力的组选不中或不能启动时按原因报告 `FAIL` 或 `BLOCKED`；缺运行条件时只阻断该组，不阻断不依赖它的检查。远程回传实际运行的范围、代码身份、环境、结果、日志及退出状态；点跑通过只代表所选范围，任一必跑组失败或未执行时不得报告全量通过。容器里的 Linux 系统沙箱必须通过真实隔离探针后才能执行及计入该组。
 
 ## Design Decisions
 
@@ -178,6 +186,16 @@ packages/ellamaka-devtools/
    - 实际运行 SDK/OpenAPI 和 App BFF 生成与检查、配置 Schema 生成（输出临时目录）及 release npm packed contract/smoke；复用 contract-export-purity 集成测试及正式 CLI generate 路径，确认生成内容与迁移前语义一致、公开/私有接口不串漏、Home 无写入、失败非零。不要求重复运行诊断工具的长时间性能采样；验证命令能启动、正确选择目标并传播失败即可。
 8. **文档与规则校验（自动化门禁，Agent 执行）**：
    - 同步上述有效文档、规则及主设计 Source Carrier；使用 `verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main`、`verify-proposals.py docs/proposals` 与 `git diff --check` 核验，通过后方可交付。
+
+9. **常规验证与归组（Agent 本机默认沙箱实跑）**：`fast` 以默认权限完整通过，不申请宿主权限、不跳过受限用例。依据实际执行文件对照原根测试和 CI 覆盖，保留原用例或以等价证据说明拆分；不得因迁移漏测、重复登记或弱化断言。复用覆盖门禁与 CI 对等测试，证明未登记或漏接用例会使门禁失败。
+10. **统一选择与远程执行（Agent 在默认沙箱提交 Spark 任务）**：用统一入口实跑全量、按层、文件及单用例；从未提交快照点跑时验证改动确实生效。对同一文件用不同筛选证明实际执行范围，匹配零条或多个用例、故意失败、必要前置缺失均按约定非零退出。用 GitHub 工作流核对同一入口与参数，不以仅打印执行计划或本地模拟代替 Spark 实跑。验证结束清理本次工作区和进程；连续运行记录端到端耗时，确认热运行复用工具链与依赖、不再次准备已就绪的环境，且用例确实重新执行。
+11. **真实系统覆盖与文档同步（Agent 执行）**：先查明 Spark 试跑中进程组存活用例失败的原因，再保持原行为断言完成验证。对 Linux 沙箱运行真实隔离探针，失败时准确记录该组 `BLOCKED`，用符合条件的已授权 Linux CI 补验；不以其他平台结果替代。确认独立组仍能运行且全量不误报通过。验证通过后同步项目验证设计和工程规则，记录可执行入口、适用环境及未覆盖范围。
+
+### Verification Baseline and Remaining Scope
+
+- **原仓级工具拆分已实现**：代码候选 `c39a300754` 包含工具迁移、根 unit 覆盖和内嵌 App 渠道修复。独立评审的代码复审为 PASS，原记录由 `9021a451b6` 原样提交；它只覆盖原候选，不覆盖新增验证机制。
+- **原候选的后续实跑**：获批的 macOS 宿主运行中，devtools integration 实际执行 12 个文件、64 个用例并通过，`verify.sh full` 也通过。该轮在含未提交评审文档的工作树执行，full 日志明确标为 `dirty (local debug, not formal evidence)`；不能将其作为干净候选的正式验证或新增范围的验收。原审阅尚未要求的 Linux/macOS/Windows 平台矩阵及 L4 用户环境，不从这次实跑推定通过。
+- **新增范围尚未实现**：L2a/L2b 归组、统一选跑及快照机制、Spark 与 GitHub 共用入口、缓存与结果归档、覆盖门禁和项目验证设计以第 9–11 项为验收入口。前置探针已从默认沙箱连通 Spark 且执行真实进程测试，结果为 4 过、1 失败；未证明精确用例选择、热缓存或 Linux 沙箱能力。整份提案仍为 `Verification: PENDING`，用户验收和集成未完成。
 
 ## Review and Verification
 
