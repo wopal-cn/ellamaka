@@ -130,7 +130,7 @@ Ellamaka 由 Runtime、Server 组合宿主、private WopalSpace 应用服务和�
 - **一个入口**：`scripts/ci/verify.sh` 按层跑 —— `run gate`（静态检查）、`run unit`（单元测试）、`run integration`（常规集成）、`run system`（系统集成）、`run e2e`（端到端）。加 `--package <name>` 只跑某个包（`gate` 不支持），`run file <path> [--case '<name>']` 只跑一个文件或用例；`--list` 看每层包含哪些包，`--dry-run` 只看要跑什么、不真跑。
 - **只跑够用的那一层**：改一个文件或一条用例 → `run file`；改一个包 → `run <layer> --package <pkg>`；改跨包的、动公共测试设施、交付或合并前 → `full`。
 - **在本机直接能跑的四层**：`gate`、`unit`、`integration`、`e2e` 直接跑，不需要额外权限。
-- **系统验证**：`system` 按组探测进程表、真实终端（PTY）和系统沙箱。缺少能力时如实记录 `BLOCKED`，按需申请本机宿主权限执行该组或 `full`。不要因断言失败切换环境。
+- **系统验证**：`system` 按组探测进程表、真实终端（PTY）和系统沙箱。看到 `ELEVATED_PERMISSION_REQUIRED`（需要提升权限，退出码 3）时，申请相应权限后重跑原命令。缺工具或原因不明时记录 `BLOCKED`，检查运行条件。不要因断言失败切换环境。
 - **平台证据**：GitHub Actions 在 Ubuntu 上执行夜间与手动 CI。Linux 结果不能替代 macOS 或 Windows 的平台验证。
 - **报告**：写清跑的是哪份代码（干净提交，或明确标为调试快照）、在哪台机器、什么权限、跑了哪些、哪些没跑成。
 

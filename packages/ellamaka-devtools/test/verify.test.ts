@@ -267,6 +267,45 @@ test("rejects partial passes, todo tests, and unregistered skips while allowing 
   expect(winLog.join("\n")).toContain("RESULT: PASS (full)")
 })
 
+test("permission denials request elevation once and never mask independent failures", async () => {
+  const selection = select(["run", "system"], "darwin")
+  const lines: string[] = []
+  const calls: string[] = []
+  const denied = async (step: { id: string }) => {
+    calls.push(step.id)
+    return step.id === "dsh-sandbox"
+      ? { code: 71, output: "sandbox-exec: sandbox_apply: Operation not permitted" }
+      : { code: 3, output: "" }
+  }
+  expect(await runVerification(selection, denied, (line) => lines.push(line))).toBe(3)
+  expect(calls).toEqual(["process-inspection", "pty", "dsh-sandbox"])
+  expect(lines).toContain("RESULT: ELEVATED_PERMISSION_REQUIRED (system)")
+  expect(lines.filter((line) => line.includes("需要提升权限"))).toHaveLength(1)
+  expect(lines.join("\n")).not.toContain("BLOCKED")
+  expect(lines.at(-1)).toContain("opencode:integration:pty")
+  for (const code of [1, 2]) {
+    const result = await runVerification(
+      selection,
+      async (step) => {
+        if (step.id === "pty") return { code: code === 2 ? 1 : 0, output: "PTY spawn failed" }
+        if (step.id === "opencode:integration:pty") return { code: 3, output: "EPERM assertion" }
+        return denied(step)
+      },
+      () => {},
+    )
+    expect(result).toBe(code)
+  }
+})
+
+test("full checks probe process and terminal access before the package batch", () => {
+  const { steps } = select(["full"], "darwin")
+  const batch = steps.findIndex((step) => step.id === "package-ci")
+  for (const id of ["process-inspection", "pty"]) {
+    expect(steps.slice(0, batch).some((step) => step.id === id)).toBe(true)
+    expect(steps[batch]?.requires).toContain(id)
+  }
+})
+
 test("a missing system sandbox blocks only the DSH tests and cannot pass full verification", async () => {
   const { steps } = select(["full"], "darwin")
   const selected = steps.filter(({ id }) => ["dsh-sandbox", "dsh-tools", "typecheck"].includes(id))
@@ -277,9 +316,7 @@ test("a missing system sandbox blocks only the DSH tests and cannot pass full ve
     { scope: "full", steps: selected, notVerified: [] },
     async (step) => {
       calls.push(step.id)
-      return step.id === "dsh-sandbox"
-        ? { code: 71, output: "sandbox_apply: Operation not permitted" }
-        : { code: 0, output: "" }
+      return step.id === "dsh-sandbox" ? { code: 1, output: "bubblewrap is required" } : { code: 0, output: "" }
     },
     (line) => lines.push(line),
   )

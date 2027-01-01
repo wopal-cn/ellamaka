@@ -131,7 +131,7 @@ Widen verification to the risk boundary instead of running the whole suite after
 - **One entry**: `scripts/ci/verify.sh`, one command per layer — `run gate` (static checks), `run unit` (unit tests), `run integration` (routine integration), `run system` (system integration), `run e2e` (end-to-end). `--package <name>` limits it to one package (not for `gate`); `run file <path> [--case '<name>']` runs a single file or case; `--list` shows what each layer covers, `--dry-run` prints the steps without running them.
 - **Only the layer that is enough**: one file or case → `run file`; one package → `run <layer> --package <pkg>`; cross-package work, shared test infrastructure, or delivery/merge → `full`.
 - **Four layers run here directly**: `gate`, `unit`, `integration`, and `e2e` need no extra permission on this machine.
-- **System checks**: `system` probes the process table, real terminals (PTY) and OS sandbox by group. Report missing capabilities as `BLOCKED` and request local host permission for the affected group or `full` as needed. Never switch environments to mask an assertion failure.
+- **System checks**: `system` probes the process table, real terminals (PTY) and OS sandbox by group. On `ELEVATED_PERMISSION_REQUIRED` (exit 3), request the required permissions before repeating the same command. For missing tools or unknown causes, report `BLOCKED` and check prerequisites. Never switch environments to mask an assertion failure.
 - **Platform evidence**: GitHub Actions runs nightly and manual CI on Ubuntu. Linux results cannot substitute for macOS or Windows verification.
 - **Report**: say which code was run (a clean commit, or explicitly a debug snapshot), on which machine, with what permission, what ran, and what did not run.
 

@@ -40,30 +40,40 @@ const browserInstall: Step = {
   command: ["bunx", "playwright", "install", "--with-deps", "chromium"],
   prerequisite: true,
 }
-const checks: Step[] = [
-  ...l0.slice(0, 2),
-  { id: "isolation-gate-tests", command: ["bun", "run", "test:isolation-gate"], cases: "bun" },
-  ...Array.from(
-    { length: 8 },
-    (_, i): Step => ({
-      id: `dsh-grep-cold-${i + 1}`,
-      command: ["bun", "test", "test/cli/cmd/tui/dsh-mount.test.ts", "-t", "executes grep"],
-      cwd: "packages/opencode",
+function checks(platform: NodeJS.Platform): Step[] {
+  const probes =
+    platform === "win32" ? [] : [processInspection, ...ptySteps(platform).filter((step) => step.prerequisite)]
+  return [
+    ...l0.slice(0, 2),
+    { id: "isolation-gate-tests", command: ["bun", "run", "test:isolation-gate"], cases: "bun" },
+    ...Array.from(
+      { length: 8 },
+      (_, i): Step => ({
+        id: `dsh-grep-cold-${i + 1}`,
+        command: ["bun", "test", "test/cli/cmd/tui/dsh-mount.test.ts", "-t", "executes grep"],
+        cwd: "packages/opencode",
+        cases: "bun",
+      }),
+    ),
+    l0[2],
+    { id: "lint-gate-tests", command: ["bun", "run", "test:lint-gate"], cases: "bun" },
+    ...l0.slice(3),
+    ...probes,
+    {
+      id: "package-ci",
+      requires: probes.map((step) => step.id),
+      command: ["bunx", "turbo", "run", "test:ci", "--force", "--output-logs=full"],
+      cases: "turbo",
+    },
+    {
+      id: "root-script-tests",
+      command: ["bun", "test", "--config", "/dev/null"],
+      glob: "scripts/lib/*.test.ts",
       cases: "bun",
-    }),
-  ),
-  l0[2],
-  { id: "lint-gate-tests", command: ["bun", "run", "test:lint-gate"], cases: "bun" },
-  ...l0.slice(3),
-  { id: "package-ci", command: ["bunx", "turbo", "run", "test:ci", "--force", "--output-logs=full"], cases: "turbo" },
-  {
-    id: "root-script-tests",
-    command: ["bun", "test", "--config", "/dev/null"],
-    glob: "scripts/lib/*.test.ts",
-    cases: "bun",
-  },
-  { id: "test-order-isolation", command: ["bun", "run", "check:test-order-isolation"], cwd: "packages/ellamaka-app" },
-]
+    },
+    { id: "test-order-isolation", command: ["bun", "run", "check:test-order-isolation"], cwd: "packages/ellamaka-app" },
+  ]
+}
 
 function layerSteps(layer: string, pkg: string): Step[] {
   return planLayer(layer, pkg).map(({ pkg, command }) => ({
@@ -81,7 +91,12 @@ const cordisDir = "packages/ellamaka-cordis"
 const devtoolsProcessScript = "test:integration:processes"
 const processInspection: Step = {
   id: "process-inspection",
-  command: ["bun", "--no-env-file", "-e", 'import { processTable } from "./src/dev/processes"; processTable()'],
+  command: [
+    "bun",
+    "--no-env-file",
+    "-e",
+    'import { processTable } from "./src/dev/processes"; try { processTable() } catch (error) { if (error.path === "/bin/ps" && ["EPERM", "EACCES"].includes(error.code)) process.exit(3); throw error }',
+  ],
   cwd: devtoolsDir,
   prerequisite: true,
 }
@@ -123,7 +138,7 @@ function ptySteps(platform: NodeJS.Platform): Step[] {
         "bun",
         "--no-env-file",
         "-e",
-        'import { ptyAvailable } from "./test/fixture/pty"; if (!ptyAvailable()) process.exit(1)',
+        'import { ptyAvailable } from "./test/fixture/pty"; if (!ptyAvailable()) { const fs = require("node:fs"); try { fs.closeSync(fs.openSync("/dev/ptmx", "r+")) } catch (error) { if (["EPERM", "EACCES"].includes(error.code)) process.exit(3) } process.exit(1) }',
       ],
       cwd: opencodeDir,
       prerequisite: true,
@@ -242,7 +257,7 @@ function slow(platform: NodeJS.Platform, prepareLinux = false): Step[] {
 }
 
 export function jobSteps(job: string, platform: NodeJS.Platform = "linux"): Step[] {
-  if (job === "checks") return checks
+  if (job === "checks") return checks(platform)
   if (job === "slow") return slow(platform, true)
   if (job === "e2e") return layerSteps("e2e", "all")
   throw new Error(`Unknown CI job: ${job}`)
@@ -347,7 +362,7 @@ export function select(args: string[], platform: NodeJS.Platform = process.platf
         steps: [
           ...(first?.prerequisite ? [first] : []),
           ...prep,
-          ...(command === "ci-local" ? checks.map((step) => requireStep(step, "install")) : checks),
+          ...(command === "ci-local" ? checks(platform).map((step) => requireStep(step, "install")) : checks(platform)),
           ...(command === "ci-local" ? [requireStep(browserInstall, "install")] : []),
           ...layerSteps("e2e", "all").map((step) =>
             command === "ci-local"
@@ -649,6 +664,18 @@ export async function executeProcessStep(
   }
 }
 
+function permissionRequirement(step: Step, result: Observation) {
+  if (!step.prerequisite || !result.code) return
+  if (step.id === "process-inspection" && result.code === 3) return "读取系统进程列表"
+  if (step.id === "pty" && result.code === 3) return "创建真实终端"
+  if (
+    step.id === "dsh-sandbox" &&
+    step.command[0] === "sandbox-exec" &&
+    /sandbox_apply: (Operation not permitted|Permission denied)/i.test(result.output)
+  )
+    return "使用系统沙箱"
+}
+
 export async function runVerification(
   selection: Selection,
   execute: (step: Step) => Promise<Observation>,
@@ -658,6 +685,7 @@ export async function runVerification(
   const passed = new Set<string>()
   let failed = false
   let blocked = false
+  const permissions = new Map<string, string>()
 
   const unavailable = (step: Step, result: Observation) =>
     result.code === null ||
@@ -667,6 +695,11 @@ export async function runVerification(
     )
 
   const record = (step: Step, result: Observation) => {
+    const requirement = permissionRequirement(step, result)
+    if (requirement) {
+      permissions.set(step.id, requirement)
+      return
+    }
     if (unavailable(step, result)) {
       blocked = true
       unchecked.push(`${step.id} (BLOCKED)`)
@@ -686,10 +719,12 @@ export async function runVerification(
     log(`PASS ${step.id}`)
   }
 
-  const runLine = (step: Step) =>
+  const runLine = (step: Step) => {
+    if (step.prerequisite && step.command.includes("-e")) return log(`RUN ${step.id} [${step.cwd ?? "."}]`)
     log(
       `RUN ${step.id} [${step.cwd ?? "."}]: ${[...step.command, ...(step.glob ? [step.glob] : [])].map((part) => JSON.stringify(part)).join(" ")}`,
     )
+  }
 
   const batches: Step[][] = []
   for (const step of selection.steps) {
@@ -709,6 +744,10 @@ export async function runVerification(
       }
       const missing = step.requires?.filter((id) => !passed.has(id)) ?? []
       if (missing.length) {
+        if (missing.every((id) => permissions.has(id))) {
+          unchecked.push(`${step.id} (需要权限)`)
+          continue
+        }
         const reason = `requires successful ${missing.join(", ")}`
         blocked = true
         log(`BLOCKED ${step.id}: ${reason}`)
@@ -733,9 +772,13 @@ export async function runVerification(
       record(step, result)
     }
   }
-  log(`RESULT: ${failed ? "FAIL" : blocked ? "BLOCKED" : "PASS"} (${selection.scope})`)
+  if (permissions.size) {
+    log(`需要提升权限：${[...permissions.values()].join("、")}。请申请相应权限后重新执行本次验证。`)
+  }
+  const status = failed ? "FAIL" : blocked ? "BLOCKED" : permissions.size ? "ELEVATED_PERMISSION_REQUIRED" : "PASS"
+  log(`RESULT: ${status} (${selection.scope})`)
   log(`Not Verified: ${[...unchecked, ...selection.notVerified].join("; ")}`)
-  return failed ? 1 : blocked ? 2 : 0
+  return failed ? 1 : blocked ? 2 : permissions.size ? 3 : 0
 }
 
 export function list(): void {
@@ -777,6 +820,7 @@ export function list(): void {
     "Prerequisites: repository-pinned Bun and frozen dependencies, Node and ripgrep; Playwright Chromium for App e2e; sandbox-exec (macOS) or the Linux DSH sandbox preparation for system.",
   )
   console.log("")
+  console.log("Exit: 0 PASS, 1 FAIL, 2 BLOCKED, 3 ELEVATED_PERMISSION_REQUIRED (需要提升权限)")
   console.log("full verification steps:")
   for (const step of select(["full"]).steps)
     console.log(
@@ -898,7 +942,7 @@ async function main(args: string[]) {
   } finally {
     process.off("SIGINT", interrupt)
     process.off("SIGTERM", interrupt)
-    if (result === 0) rmSync(run, { recursive: true, force: true })
+    if (result === 0 || result === 3) rmSync(run, { recursive: true, force: true })
     else console.error(`Preserved verification resources: ${run}`)
   }
 }

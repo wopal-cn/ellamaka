@@ -128,7 +128,7 @@ packages/ellamaka-devtools/
    - 不在 `.oxlintrc.json` 或 `.prettierignore` 中排除 `packages/ellamaka-devtools`。迁入文件若触发既有 lint 或格式化问题，在本次交付中直接修复，不抬高 `.ci/oxlint-baseline.json` 或 `.ci/test-isolation-baseline.json` 基线。
    - `packages/ellamaka-devtools` 优先满足 `no-global-paths`；如实际可达 `Global`，按扫描器契约配置包级 `bunfig.toml` 与 `test/preload.ts`，在导入前调用 core 的 `installHomePreload` 并建立 `guardProcessState`，采用本包独立前缀及必要运行时 preload。包级测试和根门禁入口均不得绕过所需 preload。原 `preload-exit-integration.test.ts` 通过子进程运行 opencode 的 `test/preload.ts` 验证退出和 SIGKILL 残留回收，搬迁后显式指定被验证的 opencode 包 cwd/preload；若新包采用 Home preload，同样覆盖新包入口的隔离和回收。
    - 门禁自身移入 `src/` 后仍按实际测试/工具职责检查，迁移所有旧文件名相关的合法规则引用、测试夹具、文件归属与基线检查。保留 TISO010 禁止通过读产品源码替代行为断言的语义；不为新包加整包豁免，不通过重新 seed 或改路径转移旧债。
-   - 所有迁移后的非 E2E 测试（含 `test/dev/*-integration.test.ts`、迁入 release 的模型目录测试）必须被无条件执行的 CI 入口覆盖，由 `policy.test.ts` 强制验证。迁移前后以实际执行的文件集合建立旧路径到新路径的一一对应，检查 `test:unit`、`test:integration`、`test:ci`、两项根门禁自测及 CI parity；既有用例不得因目录变化漏跑、误分层或新增跳过。依赖真实宿主的既有检查保留其验证目标和所需能力，L2 用例按下节归入相应子层；缺前置条件明确 `BLOCKED`、非零退出，不得登记为通过。
+   - 所有迁移后的非 E2E 测试（含 `test/dev/*-integration.test.ts`、迁入 release 的模型目录测试）必须被无条件执行的 CI 入口覆盖，由 `policy.test.ts` 强制验证。迁移前后以实际执行的文件集合建立旧路径到新路径的一一对应，检查 `test:unit`、`test:integration`、`test:ci`、两项根门禁自测及 CI parity；既有用例不得因目录变化漏跑、误分层或新增跳过。依赖真实宿主的既有检查保留其验证目标和所需能力，L2 用例按下节归入相应子层；前置条件不足非零退出，按下节区分权限与其他阻塞，不得登记为通过。
    - 失败语义不变：任一路径解析错误、缺少脚本、lint/format/隔离回归或测试未归属均须以非零退出阻断。
 4. **文档与规则同步**：交付时更新 `docs/DESIGN.md` 的 Testing and Verification Source Carrier 与 `docs/DESIGN-testing-verification.md` 的职责、入口、层级和路径；同步 `docs/DESIGN-distribution.md`、`docs/DESIGN-ellamaka-sdk.md` 与受影响的接口生成说明，以及项目双语 AGENTS、opencode 包及测试规则、release/Desktop/App/wopalspace 适用规则、`scripts/README.md`、项目开发技能及其他有效引用（含仓内现行 CI、脚本、测试）。历史决策仅按技能同步必要事实链接，不改写既有决策；未交付前不修改现行 DESIGN。
 
@@ -136,7 +136,7 @@ packages/ellamaka-devtools/
 
 - **分层与执行条件**：`ellamaka-devtools` 维护现有测试归属与选择规则，将集成测试分为 **L2a 常规集成**和 **L2b 系统集成**。前者在项目默认开发沙箱按默认权限完整执行；后者只有在断言必须依赖默认沙箱不具备的真实系统能力时才归入，并登记所需能力及必要的平台、架构。测试夹具不必要的宿主依赖应移除，而不是把相关用例整体上移。真实进程管理、PTY、系统沙箱按实际断言归组；操作系统和架构不另设测试层级。原有平台专属义务继续在匹配环境中验证，本次不建设新的 macOS 或 Windows 验证机。
 - **统一执行入口**：`scripts/ci/verify.sh` 是本机与 GitHub CI 共享的验证入口。命令直接按架构层选择：`run gate`（L0 静态门禁）、`run unit`（L1 单元，多包并行）、`run integration`（L2a 常规集成，默认开发沙箱即可完整执行）、`run system`（L2b 系统集成，需真实系统能力）、`run e2e`（L3）；`run <层> --package <包名>` 收窄到单个包，`run file <仓库相对路径> [--case '<完整用例名>']` 跑单个测试文件或用例，`--dry-run` 先打印步骤计划；`full` 执行项目登记的完整常规自动化验证。不设把多层打包成一个固定“快速验证”组的入口，避免 Agent 无法判断范围与耗时。所有选择解析到同一套测试定义，由所属包的原生测试工具执行。单用例须唯一命中并实际执行；无匹配、歧义、预期用例未跑或断言失败不算通过。兼容现有 `gate`、`check`、`e2e` 和 `ci:local` 入口；内部 CI 作业可拆开执行，但不维护各自的测试清单。
-- **执行条件**：默认权限执行常规验证。`run system` 按组探测进程表、PTY 和系统沙箱，只有依赖缺失能力的组被阻塞。需要时申请本机宿主权限执行系统组和完整验证。断言失败保留 FAIL，不换环境刷绿；条件不具备报告 BLOCKED，不计为通过。每次使用独立 Home 和临时目录，不复用测试结果。
+- **执行条件**：默认权限执行常规验证。`run system` 按组探测进程表、PTY 和系统沙箱，只有依赖缺失能力的组被阻塞。系统能力探测明确被权限拒绝时合并提示 `ELEVATED_PERMISSION_REQUIRED`（需要提升权限，退出码 3），由调用者申请权限，入口不自行提权。未知原因或缺工具仍为 `BLOCKED`（2），真实失败为 `FAIL`（1）；混合时失败优先于阻塞，阻塞优先于权限提示，未执行项不计通过。每次使用独立 Home 和临时目录，不复用测试结果。
 - **现有 CI**：保留 GitHub Ubuntu 夜间与手动触发、原有特殊门禁和构建发布流程。按同一干净提交核验本机与 GitHub 实跑结果，记录平台、范围、未执行项与失败原因。Linux 不替代 macOS 或 Windows 证据。
 - **职责调整**：通用远程调度、源码传输、缓存和多平台矩阵转入独立产品 verify.sh 的设计范围。Ellamaka 保留项目测试定义与入口，未来接入另案授权。本次不建设 LAN 执行环境，也不要求 GitHub 增加远程单用例调度。
 
@@ -187,7 +187,7 @@ packages/ellamaka-devtools/
 8. **文档与规则校验（自动化门禁，Agent 执行）**：
    - 同步上述有效文档、规则及主设计 Source Carrier；使用 `verify-docset.py docs --main DESIGN.md --strict --check-sync --base origin/main`、`verify-proposals.py docs/proposals` 与 `git diff --check` 核验，通过后方可交付。
 
-9. **常规验证与归组（Agent 本机默认沙箱实跑）**：`run gate`（L0）、`run unit`（L1）和 `run integration`（L2a）均以默认权限完整通过，不申请宿主权限、不跳过受限用例；`run system`（L2b）缺能力时如实 `BLOCKED`，不混入常规通过。依据实际执行文件对照原根测试和 CI 覆盖，保留原用例或以等价证据说明拆分；不得因迁移漏测、重复登记或弱化断言。复用覆盖门禁与 CI 对等测试，证明未登记或漏接用例会使门禁失败。
+9. **常规验证与归组（Agent 本机默认沙箱实跑）**：`run gate`（L0）、`run unit`（L1）和 `run integration`（L2a）均以默认权限完整通过，不申请宿主权限、不跳过受限用例；`run system`（L2b）验证明确拒绝权限时返回 3，其他缺能力时返回 2，不混入常规通过。依据实际执行文件对照原根测试和 CI 覆盖，保留原用例或以等价证据说明拆分；不得因迁移漏测、重复登记或弱化断言。复用覆盖门禁与 CI 对等测试，证明未登记或漏接用例会使门禁失败。
 10. **本机统一选择**：Agent 通过真实入口执行层、包、文件及唯一用例选择，按报告对照预览与实际命中范围。用同一文件的不同用例及零匹配、歧义、故意失败反例确认不扩大范围、不误报通过；负例使用隔离夹具，结束回收资源。
 11. **系统验证与 CI 兼容**：Agent 在获准 macOS 宿主运行系统组和干净候选 `full`，核对测试文件、特殊门禁、能力依赖与原有 GitHub 作业。对同一候选手动触发 Ubuntu CI，检查所有必跑作业与真实 Linux 沙箱探针，因本次调整导致的失败修复后重验。查明此前 Spark 进程组存活用例失败，保持原断言；无法定因时单列未决风险，不能用其他平台通过替代。同步设计与工程规则，标明证据边界。
 

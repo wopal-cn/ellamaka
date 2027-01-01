@@ -119,6 +119,8 @@ CLI 与 Desktop 各自按已成功发布的 namespaced tag 独立推进版本；
 
 用 `--list` 看各层和可选的包。按层直接选跑：`run gate` 静态门禁（L0）、`run unit` 单元测试（L1，各包并行）、`run integration` 常规集成（L2a）、`run system` 系统集成（L2b）、`run e2e` 端到端（L3）；加 `--package <name>` 收窄到单个包，`run file <path> [--case '<name>']` 跑单个测试文件或用例，`--dry-run` 先看步骤再跑，`full` 跑全量自动化。旧的 `gate`、`e2e`、`check --package <name> --layer <layer>`、`check --file` 仍可用。`bun run ci:local` 保留为全量验证兼容入口。实际环境验收不在全量自动化内，详见 [验证设计](../docs/DESIGN-testing-verification.md)。
 
+看到 `ELEVATED_PERMISSION_REQUIRED`（需要提升权限，退出码 3）时，申请提示中列出的权限后重新执行同一命令。脚本不会自动提权。`BLOCKED`（2）表示还需排查工具或运行条件，`FAIL`（1）表示验证失败。
+
 ### `dev-legacy.sh` — 原有开发组合
 
 ```bash

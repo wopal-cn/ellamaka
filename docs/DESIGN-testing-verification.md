@@ -38,7 +38,7 @@ Ellamaka 的日常验证回答两个问题：**这次改动该跑什么，改了
 | `opencode:integration:pty` | 真实 PTY（`pty` 探针） | 获准的宿主或提供 PTY 的 Linux CI |
 | `opencode:integration:sandbox`、`ellamaka-cordis:integration:sandbox`、`dsh-tools` | OS 沙箱（`dsh-sandbox` 探针） | Linux：通过 `prepare-dsh-sandbox.sh` 真实探针的 CI；macOS：宿主权限下的 `sandbox-exec` |
 
-`system` 分别探测进程表、真实终端和系统沙箱。缺少能力时，仅依赖该能力的组报告 `BLOCKED`，其他组照常运行，整体不算通过。需要时申请本机宿主权限运行受影响组或 `full`。断言失败应在原条件下排查。GitHub Actions 的夜间和手动 CI 在 Ubuntu 上运行；Linux 结果不能替代 macOS 或 Windows 证据。
+`system` 分别探测进程表、真实终端和系统沙箱。明确拒绝访问进程表或终端设备、或 macOS 拒绝启用系统沙箱时，入口合并提示“需要提升权限”。请申请相应权限后重跑原命令。缺工具或原因不明仍报告 `BLOCKED`。依赖未满足的步骤不运行，独立步骤继续。`full` 和 `job checks` 的 `package-ci` 批次包含进程与终端用例，在 POSIX 系统上先探测这两项能力；任一不足时整个批次标为未验证。断言失败应在原条件下排查。GitHub Actions 的夜间和手动 CI 在 Ubuntu 上运行；Linux 结果不能替代 macOS 或 Windows 证据。
 
 开发过程的局部测试与正式交付证据不是同一概念。根 `test:unit`、`test:integration`、`test:e2e` 分别选择 all；根 `test` 明确拒绝裸运行。根 `test:unit` 的包清单含 `ellamaka-release`，其 `test:unit` 以 `--path-ignore-patterns="**/*-integration.test.ts"` 只运行非集成测试（含从引擎脚本目录迁入的 `test/model-catalog.test.ts`）；release 不声明 integration/e2e 层。全部包 CI 使用各包 `test:ci`，范围不等同于根分层入口。
 
@@ -191,7 +191,7 @@ integration 分层由 packages/ellamaka-devtools/src/testing/run-tests.ts 的 `I
 
 夜间与手动 CI 在 Linux 按 `checks`、`slow`、`e2e` 拆作业。三者与本地 `full` 消费同一套执行定义，文件级 CI 覆盖检查追踪各无条件作业执行的实际命令。`full` 包含 L0、门禁自身测试、DSH 冷进程回归、所有包的 `test:ci`、根脚本测试、顺序隔离、端到端和适用宿主的 DSH 工具检查。Turbo 强制执行任务；有缓存命中、无用例或缺包的输出不是新的通过证据。
 
-验证入口按运行分配 OS Home、临时目录、缓存和包级 JUnit 路径。Linux CI 的系统沙箱准备留在慢作业；本地 Linux 入口只探测已准备宿主。macOS 需要真实 `sandbox-exec` 能力，探测失败报告 `BLOCKED` 和未执行项，由宿主权限决定能否继续，验证程序不另起脱离当前权限的进程。执行器拒绝部分通过与未登记跳过（Playwright 不允许 `skipped`/`failed`/`flaky`/`interrupted`/`did not run`；Bun/Turbo 不允许 `fail`/`todo` 及未在 `verify.ts` 显式登记的 `skip`，目前仅登记 `@wopal/ellamaka` 的 18 个既有跳过用例）；收到 `SIGINT`/`SIGTERM` 时对子进程组执行有界 `SIGTERM → SIGKILL` 并回收管道后以非零状态退出。
+验证入口按运行分配 OS Home、临时目录、缓存和包级 JUnit 路径。Linux CI 的系统沙箱准备留在慢作业；本地 Linux 入口只探测已准备宿主。macOS 需要真实 `sandbox-exec` 能力，明确拒绝权限时提示 `ELEVATED_PERMISSION_REQUIRED` 并列出未执行项，验证程序不另起脱离当前权限的进程。执行器拒绝部分通过与未登记跳过（Playwright 不允许 `skipped`/`failed`/`flaky`/`interrupted`/`did not run`；Bun/Turbo 不允许 `fail`/`todo` 及未在 `verify.ts` 显式登记的 `skip`，目前仅登记 `@wopal/ellamaka` 的 18 个既有跳过用例）；收到 `SIGINT`/`SIGTERM` 时对子进程组执行有界 `SIGTERM → SIGKILL` 并回收管道后以非零状态退出。
 
 ## Data and State Model
 
@@ -208,7 +208,7 @@ integration 分层由 packages/ellamaka-devtools/src/testing/run-tests.ts 的 `I
 
 ## Delivery Evidence
 
-记录候选与交付基线、运行环境、实际执行命令、测试结果和未验证项。入口区分 `PASS`、`FAIL`、`BLOCKED`、`N/A`；失败或阻断非零退出。未提交内容只作为调试证据。检查输出应能证明预期测试真实执行；门禁失败必须阻止交付，不能将零用例、静态检查通过或依赖缺失误报为行为测试通过。夜间与本地验证的步骤由实际脚本和策略测试核对；在 macOS 受限沙箱中不能可靠验证系统 sandbox 时，应在获授权的目标宿主另验，不借用真实用户环境。
+记录候选与交付基线、运行环境、实际执行命令、测试结果和未验证项。入口通过返回 0；同时出现多种情况时，依次优先返回 `FAIL`（1）、`BLOCKED`（2）、`ELEVATED_PERMISSION_REQUIRED`（3）。权限提示不是最终通过结论。平台不适用的步骤标为 `N/A`。未提交内容只作为调试证据。检查输出应能证明预期测试真实执行；门禁失败必须阻止交付，不能将零用例、静态检查通过或依赖缺失误报为行为测试通过。夜间与本地验证的步骤由实际脚本和策略测试核对；在 macOS 受限沙箱中不能可靠验证系统 sandbox 时，应在获授权的目标宿主另验，不借用真实用户环境。
 
 同一候选且验证范围与环境未改变时可复用可信证据；候选或影响范围变化后补验受影响项。自动化结果不等于用户验收或授权发布。未运行的测试、真实 GUI、原生宿主和外部依赖行为必须明确标注。
 

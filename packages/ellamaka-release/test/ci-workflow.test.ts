@@ -118,6 +118,8 @@ describe("ci workflow — jobs", () => {
       "lint-gate-tests",
       "format-check",
       "css-check",
+      "process-inspection",
+      "pty",
       "package-ci",
       "root-script-tests",
       "test-order-isolation",
