@@ -98,10 +98,12 @@ test("a surviving process group member is unknown, is refused, and is cleaned in
         "--no-env-file",
         "-e",
         `
-        const { existsSync, writeFileSync } = require("node:fs")
+        const { existsSync, renameSync, writeFileSync } = require("node:fs")
         const { join } = require("node:path")
         const spawned = Bun.spawn([process.execPath, "--no-env-file", "-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", "ignore", "ignore"] })
-        writeFileSync(join(process.cwd(), "child.pid"), String(spawned.pid))
+        const file = join(process.cwd(), "child.pid")
+        writeFileSync(file + ".tmp", String(spawned.pid))
+        renameSync(file + ".tmp", file)
         const timer = setInterval(() => { if (existsSync(join(process.cwd(), "release"))) { clearInterval(timer); process.exit(0) } }, 10)
       `,
       ],
@@ -151,11 +153,13 @@ test("stopProcess removes the owned leader and its descendant without touching a
         "--no-env-file",
         "-e",
         `
-        const { writeFileSync } = require("node:fs")
+        const { renameSync, writeFileSync } = require("node:fs")
         const { join } = require("node:path")
         const spawned = Bun.spawn([process.execPath, "--no-env-file", "-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", "ignore", "ignore"] })
-        writeFileSync(join(process.cwd(), "owned-child.pid"), String(spawned.pid))
         process.on("SIGTERM", () => { spawned.kill("SIGTERM"); process.exit(0) })
+        const file = join(process.cwd(), "owned-child.pid")
+        writeFileSync(file + ".tmp", String(spawned.pid))
+        renameSync(file + ".tmp", file)
         setInterval(() => {}, 1000)
       `,
       ],
